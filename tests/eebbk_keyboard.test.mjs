@@ -43,6 +43,10 @@ function inputHarness() {
   const sent = [];
   const context = {
     global: events(), document, realisticDevice, started: true, exited: false, deviceAsleep: false,
+    BBK: globalThis.BBK4988Glue, currentRom: { id: '' },
+    KEY_0: 0x31, KEY_9: 0x30, KEY_SPK: 0x07, KEY_EXIT: 0x2e,
+    KEY_SHIFT: 0x28, KEY_SHIFT_4988: 0x2d, KEY_SEARCH: 0x2a, KEY_INSERT: 0x2b, KEY_MODIFY: 0x2c,
+    KEY_DEL: 0x2d, KEY_UP: 0x35, KEY_LEFT: 0x37, KEY_DOWN: 0x38, KEY_RIGHT: 0x39,
     toggleDevicePower() { context.deviceAsleep = !context.deviceAsleep; },
     resetDevice() {},
     gamePicker: { hidden: true }, saveManager: { hidden: true },
@@ -149,6 +153,53 @@ test('search and delete shortcuts ignore browser auto-repeat', () => {
   h.keydown({ key: 'Delete', code: 'Delete' });
   h.keydown({ key: 'Delete', code: 'Delete', repeat: true });
   assert.deepEqual(h.sent, [42, 45]);
+});
+
+test('dictionary pronunciation uses the same native key from F8 and both touch surfaces', () => {
+  const h = inputHarness();
+  const utterances = [];
+  Object.assign(h.context.global, {
+    SpeechSynthesisUtterance: class { constructor(text) { this.text = text; } },
+    speechSynthesis: {
+      speak: utterance => utterances.push(utterance),
+      getVoices: () => [],
+      cancel() {},
+    },
+  });
+  Object.assign(h.context, {
+    currentRomFingerprint: '',
+    checkpointBeforeInput() {},
+    Module: { _web_keydown: key => h.sent.push(key) },
+  });
+  h.context.currentRom.id = h.context.BBK.HOME_ROM_ID;
+  vm.runInNewContext(source.slice(source.indexOf('  let speechPrimed'),
+    source.indexOf('  function launchHome(')), h.context);
+  h.keydown({ key: 'F8' });
+  assert.equal(utterances[0].volume, 0);
+  for (const surface of [h.touchpad, h.realisticDevice]) {
+    h.button.dataset.key = '49';
+    const event = { target: { closest: () => h.button }, button: 0, detail: 1 };
+    const keysBefore = h.sent.length;
+    surface.handlers.pointerdown(event);
+    assert.equal(h.sent.length, keysBefore);
+    surface.handlers.click(event);
+  }
+  assert.deepEqual(h.sent, [49, 49, 49]);
+  h.context.speakDictionaryWord(Buffer.from('*ap=pli=ca=tion2'), 0.9, 1);
+  assert.equal(utterances.length, 2);
+  assert.equal(utterances[1].text, 'application');
+  assert.equal(utterances[1].lang, 'en-GB');
+  assert.equal(utterances[1].rate, 0.9);
+  h.keydown({ key: 'Home' });
+  h.keydown({ key: 'Shift' });
+  h.keydown({ key: 'Delete' });
+  h.keydown({ key: 'Control', ctrlKey: true });
+  h.document.handlers.keyup({ key: 'Control' });
+  assert.deepEqual(h.sent.slice(3), [1, 45, 45, 55, 40]);
+  h.keydown({ key: 'Control', ctrlKey: true });
+  h.keydown({ key: 'l', ctrlKey: true });
+  h.document.handlers.keyup({ key: 'Control' });
+  assert.deepEqual(h.sent.slice(3), [1, 45, 45, 55, 40], 'Ctrl 组合键留给浏览器');
 });
 
 test('终曲 shortcut compatibility follows ROM content and reaches both input surfaces', () => {
@@ -294,11 +345,12 @@ test('settings move the same screen between interfaces, persist selection and mo
   const layer = container();
   let mounts = 0;
   const context = vm.createContext({
+    BBK: globalThis.BBK4988Glue, currentRom: { id: '' },
     interfaceToggle: { checked: false, addEventListener(name, fn) { this.change = fn; } },
     document: { documentElement: { classList: { toggle() {} } } },
     deviceSkin: null, wrapper, gameScreenHost, realisticDevice: {}, touchpad: {},
     global: { BBK4988Skin: { mount() { mounts++; return { layer, show() {} }; } } },
-    writeLS: (key, value) => storage.set(key, value), clearPressedKeys() {},
+    readLS: key => storage.get(key), writeLS: (key, value) => storage.set(key, value), clearPressedKeys() {},
   });
   vm.runInContext(source.slice(
     source.indexOf('  /* ---------- Display settings ---------- */'),
@@ -321,6 +373,14 @@ test('settings move the same screen between interfaces, persist selection and mo
     assert.equal(context.touchpad.hidden, false);
   }
   assert.equal(mounts, 1);
+  context.currentRom.id = context.BBK.HOME_ROM_ID;
+  context.syncInterfaceMode();
+  assert.equal(context.interfaceToggle.checked, true, '首次进入词典使用完整键盘');
+  context.interfaceToggle.checked = false;
+  context.interfaceToggle.change();
+  assert.equal(storage.get('bbk4988.dictionaryInterfaceMode'), 'game');
+  context.syncInterfaceMode();
+  assert.equal(context.interfaceToggle.checked, false, '记录用户的词典界面选择');
 });
 
 test('photo keys send the same input and F1 bypasses the asleep input gate without repeating', () => {

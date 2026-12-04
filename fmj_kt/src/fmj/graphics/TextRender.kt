@@ -92,7 +92,7 @@ object TextRender {
         }
 
         val bottom = if (partialBottom) {
-            r.bottom
+            r.bottom - 1
         } else {
             r.bottom-16
         }
@@ -107,10 +107,10 @@ object TextRender {
                 if (t >= 0xa1) {
                     ++i
                     val offset = (94 * (t - 0xa1) + (buf[i].toInt() and 0xFF) - 0xa1) * 32
-                    canvas.drawBitmap(getHzk(offset), tmpX, tmpY)
+                    canvas.drawBitmap(getHzk(offset), tmpX, tmpY, r.top, r.bottom)
                 } else if (t < 128) {
                     val offset = t * 16
-                    canvas.drawBitmap(getAsc(offset), tmpX, tmpY)
+                    canvas.drawBitmap(getAsc(offset), tmpX, tmpY, r.top, r.bottom)
                 }
                 tmpX += cw
                 ++i

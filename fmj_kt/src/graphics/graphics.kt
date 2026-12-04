@@ -159,6 +159,15 @@ class Canvas(b: Bitmap) {
         bg.drawImage(bitmap, left, top)
     }
 
+    fun drawBitmap(bitmap: Bitmap, left: Int, top: Int, clipTop: Int, clipBottom: Int) {
+        val visibleTop = maxOf(top, clipTop, 0)
+        val visibleBottom = minOf(top + bitmap.height, clipBottom, height)
+        if (visibleTop < visibleBottom) {
+            val offset = (visibleTop - top) * bitmap.width
+            bg.setPixels(bitmap.buffer, offset, left, visibleTop, bitmap.width, visibleBottom - visibleTop)
+        }
+    }
+
     fun drawBitmap(bitmap: Bitmap, left: Float, top: Float) {
         drawBitmap(bitmap, left.toInt(), top.toInt())
     }

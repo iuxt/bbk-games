@@ -67,6 +67,17 @@
 #define LCD_RAM_SIZE (LCD_RAM_END - LCD_RAM_START + 1)
 #define SAVE_RAM_SIZE 0x14000
 #define FLASH_SIZE 0x200000
+#define FLASH_SECTOR_SIZE 0x1000
+#define FILE_ENTRY_SIZE 0x10
+#define FILE_TYPE_GAME 0x3d
+#define FILE_TYPE_BOOK 0x3f
+#define CALENDAR_YEAR 0x2b04
+#define LCD_VOLTAGE 0x202b
+#define DEFAULT_LCD_VOLTAGE 30
+#define SYSTEM_EVENTS 0x201e
+#define SYSTEM_SLEEPING 0x08
+#define DICTIONARY_HEADWORD 0x3a74
+#define HEADWORD_CAPACITY 64
 #define ROM_BANK_SIZE 0x200000
 #define LEGACY_BIOS_SIZE (ROM_BANK_SIZE * 2)
 #define A4988_BIOS_SIZE (ROM_BANK_SIZE * 13)
@@ -79,10 +90,14 @@ static uint8_t  lcd_ram_snapshot[LCD_RAM_SIZE];
 static bool     lcd_snapshot_valid = false;
 static uint32_t rgba_bg;
 static uint32_t rgba_fg;
+static uint8_t rendered_lcd_voltage;
+static uint16_t rendered_lcd_bg;
+static uint16_t rendered_lcd_fg;
 static uint32_t save_ram_revision = 0;
 static uint8_t key_queue[KEY_QUEUE_CAPACITY];
 static uint8_t key_queue_head = 0;
 static uint8_t key_queue_size = 0;
+static uint8_t saved_headword[HEADWORD_CAPACITY];
 
 /* ---- forward declarations ---- */
 static void sys_isr(void);
@@ -94,6 +109,7 @@ static uint16_t mem_read16(uint16_t addr);
 static uint16_t mem_readx16(uint16_t addr);
 static uint16_t mem_read16_wrapped(uint16_t addr);
 static void mem_write(uint16_t addr, uint8_t val);
+static bool dictionary_speech_call(uint16_t caller, uint16_t target);
 
 #define READ8(addr)       mem_read(addr)
 #define READX8(addr)      mem_readx(addr)
@@ -101,6 +117,7 @@ static void mem_write(uint16_t addr, uint8_t val);
 #define READX16(addr)     mem_readx16(addr)
 #define READ16W(addr)     mem_read16_wrapped(addr)
 #define WRITE8(addr, val) mem_write(addr, val)
+#define JSR_HOOK(caller, target) dictionary_speech_call(caller, target)
 #define BRK_HOOK                                      \
     {                                                 \
         executed = cycles;                            \
@@ -167,6 +184,43 @@ static inline uint32_t PA(uint16_t addr)
 {
     uint8_t bank = addr >> 12;
     return (sys.bk_tab[bank] << 12) | (addr & 0x0fff);
+}
+
+static double dictionary_speech_rate(void)
+{
+    /* Firmware stores a speed-shift amount and a separate direction bit. */
+    switch (sys.ram[0x2053]) {
+    case 2: return sys.ram[0x2054] ? 1.4 : 0.7;
+    case 3: return 0.8;
+    case 4: return sys.ram[0x2054] ? 1.2 : 0.9;
+    default: return 1.0;
+    }
+}
+
+static bool dictionary_speech_call(uint16_t caller, uint16_t target)
+{
+    if (sys.game_loaded || sys.bk_sys_d != 0x0e88)
+        return false;
+
+    /* A4988's word playback routine calls the external speech DSP setup at
+       $E9F9DC, then starts playback at $E9F9DF. Hand the headword to the web
+       frontend and skip both calls so the firmware won't wait for the DSP. */
+    if (caller == 0x89dc && target == 0x7ce5 &&
+        PA(caller) == 0xe9f9dc && PA(target) == 0xe9ece5) {
+        const uint8_t *headword = sys.ram[DICTIONARY_HEADWORD] ?
+                                  sys.ram + DICTIONARY_HEADWORD : saved_headword;
+        const uint8_t *end = memchr(headword, 0, HEADWORD_CAPACITY);
+        unsigned volume = sys.ram[0x2059];
+        if (volume && end && end != headword && (sys.ram[0x2051] || sys.ram[0x2052])) {
+            EM_ASM({
+                if (Module.onDictionarySpeech)
+                    Module.onDictionarySpeech(HEAPU8.subarray($0, $0 + $1), $2, $3);
+            }, headword, (int)(end - headword), dictionary_speech_rate(), (double) volume / 6);
+        }
+        return true;
+    }
+    return caller == 0x89df && target == 0x7d57 &&
+           PA(caller) == 0xe9f9df && PA(target) == 0xe9ed57;
 }
 
 static uint8_t flash_read(uint32_t addr)
@@ -289,6 +343,8 @@ static void ram_write(uint16_t addr, uint8_t val)
 {
     uint8_t old_channel = sys.ram[_PB] >> 6;
     sys.ram[addr] = val;
+    if (addr == DICTIONARY_HEADWORD && val != 0)
+        saved_headword[0] = 0;
     if (addr == _PB && old_channel != (val >> 6)) {
         /* A4988 uses PB[7:6] to select one of four 4/6 MiB dictionary banks. */
         for (int i = 1; i < 16; i += 1)
@@ -503,6 +559,16 @@ static void sys_timer(uint32_t n)
     }
 }
 
+static unsigned calendar_year(void)
+{
+    return sys.ram[CALENDAR_YEAR] | (sys.ram[CALENDAR_YEAR + 1] << 8);
+}
+
+static unsigned days_in_year(unsigned year)
+{
+    return 365 + (year % 4 == 0 && (year % 100 != 0 || year % 400 == 0));
+}
+
 static void sys_rtc()
 {
     if ((sys.ram[_STCTCON] & 0x40) == 0x00) return;
@@ -517,6 +583,15 @@ static void sys_rtc()
                         sys.ram[_RTCDAYH] = 0;
                     }
                 }
+                unsigned year = calendar_year();
+                unsigned day = sys.ram[_RTCDAYL] | (sys.ram[_RTCDAYH] << 8);
+                if (!sys.game_loaded && year >= 1900 && year < 2099 && day == days_in_year(year) + 1) {
+                    year += 1;
+                    sys.ram[CALENDAR_YEAR] = year;
+                    sys.ram[CALENDAR_YEAR + 1] = year >> 8;
+                    sys.ram[_RTCDAYL] = 1;
+                    sys.ram[_RTCDAYH] = 0;
+                }
             }
         }
     }
@@ -526,6 +601,8 @@ static void sys_rtc()
         (sys.ram[_RTCDAYL] == sys.ram[_ALMDAYL]) &&
         (sys.ram[_RTCDAYH] == sys.ram[_ALMDAYH])) {
         sys.ram[_ISR] |= 0x01;
+        if (sys.ram[_IER] & 0x01)
+            sys.ram[_SYSCON] &= 0xf7;
     }
 }
 
@@ -666,6 +743,9 @@ enum _key {
 static void sys_keydown(uint8_t key)
 {
     if (key == 0) return;
+    /* The speed chooser reuses the RAM occupied by the displayed headword. */
+    if (!sys.game_loaded && key == KEY_7 && sys.ram[DICTIONARY_HEADWORD])
+        memcpy(saved_headword, sys.ram + DICTIONARY_HEADWORD, sizeof(saved_headword));
 
     sys.ram[_SYSCON] &= 0xf7;
     sys.ram[_KEYCODE] = key | 0x80;
@@ -722,10 +802,34 @@ static uint32_t rgb565_to_rgba32(uint16_t c)
     return r | (g << 8) | (b << 16) | 0xff000000u;
 }
 
+static uint8_t lcd_voltage(void)
+{
+    return !sys.game_loaded && sys.ram[LCD_VOLTAGE] ?
+           sys.ram[LCD_VOLTAGE] : DEFAULT_LCD_VOLTAGE;
+}
+
+static uint16_t mix_lcd_colors(uint16_t from, uint16_t to, unsigned percent)
+{
+    unsigned red = ((from >> 11) * (100 - percent) + (to >> 11) * percent) / 100;
+    unsigned green = (((from >> 5) & 0x3f) * (100 - percent) + ((to >> 5) & 0x3f) * percent) / 100;
+    unsigned blue = ((from & 0x1f) * (100 - percent) + (to & 0x1f) * percent) / 100;
+    return (red << 11) | (green << 5) | blue;
+}
+
 static void update_rgba_colors(void)
 {
-    rgba_bg = rgb565_to_rgba32(vars.lcd_bg);
-    rgba_fg = rgb565_to_rgba32(vars.lcd_fg);
+    rendered_lcd_voltage = lcd_voltage();
+    rendered_lcd_bg = vars.lcd_bg;
+    rendered_lcd_fg = vars.lcd_fg;
+    /* The stock brightness menu changes the LCD voltage from 20 to 50.
+       Lower settings fade the ink and higher settings darken the LCD background. */
+    int delta = rendered_lcd_voltage - DEFAULT_LCD_VOLTAGE;
+    if (delta < 0) rendered_lcd_fg = mix_lcd_colors(vars.lcd_fg, vars.lcd_bg, -delta * 4);
+    if (delta > 0 && delta <= 33)
+        rendered_lcd_bg = mix_lcd_colors(vars.lcd_bg, vars.lcd_fg, delta * 2);
+    rgba_bg = rgb565_to_rgba32(rendered_lcd_bg);
+    rgba_fg = rgb565_to_rgba32(rendered_lcd_fg);
+    lcd_snapshot_valid = false;
 }
 
 static inline void pp8_direct(int y, int x, uint8_t p8)
@@ -751,12 +855,12 @@ static inline void pp8_ghost(int y, int x, uint8_t p8)
 static void blend_frame(void)
 {
     /* RGB565: R[15:11] G[10:5] B[4:0]. Green is 6 bits at bit 5. */
-    uint8_t bg_r = (vars.lcd_bg >> 11) & 0x1f;
-    uint8_t bg_g = (vars.lcd_bg >>  5) & 0x3f;
-    uint8_t bg_b = (vars.lcd_bg >>  0) & 0x1f;
-    uint8_t fg_r = (vars.lcd_fg >> 11) & 0x1f;
-    uint8_t fg_g = (vars.lcd_fg >>  5) & 0x3f;
-    uint8_t fg_b = (vars.lcd_fg >>  0) & 0x1f;
+    uint8_t bg_r = (rendered_lcd_bg >> 11) & 0x1f;
+    uint8_t bg_g = (rendered_lcd_bg >>  5) & 0x3f;
+    uint8_t bg_b = (rendered_lcd_bg >>  0) & 0x1f;
+    uint8_t fg_r = (rendered_lcd_fg >> 11) & 0x1f;
+    uint8_t fg_g = (rendered_lcd_fg >>  5) & 0x3f;
+    uint8_t fg_b = (rendered_lcd_fg >>  0) & 0x1f;
 
     for (int i = 0; i < LCD_HEIGHT; i += 1) {
         for (int j = 0; j < LCD_WIDTH; j += 1) {
@@ -815,6 +919,7 @@ static int sys_init(const uint8_t *bios, size_t size)
     sys.flash_cycles = 0;
     sys.game_loaded = false;
     save_ram_revision = 0;
+    saved_headword[0] = 0;
     key_queue_clear();
     sys.ram[_INCR] = 0x0f;
 
@@ -913,14 +1018,86 @@ int web_init(const uint8_t *bios, size_t size)
     return (sys.bk_sys_d == 0x0ea8 || sys.bk_sys_d == 0x0e88) ? 0 : -1;
 }
 
+static bool valid_game(const uint8_t *data, size_t size)
+{
+    return data && size >= 0x46 && size <= 0x1e0000 && memcmp(data, "GAM\0", 4) == 0;
+}
+
+/* The A4988's file directory and two allocation tables use logical Flash
+   addresses. The core stores Flash with its last 32 KiB rotated to the front. */
+static uint8_t *logical_flash(uint32_t addr)
+{
+    return sys.flash + ((addr + 0x8000) % FLASH_SIZE);
+}
+
+static uint8_t *flash_sector_flag(unsigned sector)
+{
+    return logical_flash(sector < 0x100 ? 0x1000 + sector : 0x8000 + sector - 0x100);
+}
+
+EMSCRIPTEN_KEEPALIVE
+int web_install_file(const uint8_t *data, size_t size)
+{
+    if (sys.game_loaded || sys.bk_sys_d != 0x0e88 || sys.flash_cycles || sys.flash_cmd)
+        return -3;
+    if (!data || size <= 0x40 || size > 0x1e0000)
+        return -1;
+
+    uint8_t type = valid_game(data, size) ? FILE_TYPE_GAME : FILE_TYPE_BOOK;
+    if (type == FILE_TYPE_BOOK && memcmp(data, "TXT\0", 4) != 0)
+        return -1;
+
+    uint8_t *directory = logical_flash(0);
+    uint8_t *free_entry = NULL;
+    for (unsigned offset = 0; offset < FLASH_SECTOR_SIZE; offset += FILE_ENTRY_SIZE) {
+        uint8_t *entry = directory + offset;
+        if (entry[15] == 0x00 || entry[15] == 0xff) {
+            if (!free_entry) free_entry = entry;
+            if (entry[15] == 0xff) break;
+            continue;
+        }
+        size_t stored_size = entry[12] | (entry[13] << 8) | (entry[14] << 16);
+        unsigned addr = (entry[0] << 8) | (entry[1] << 16);
+        if (entry[15] == type && stored_size == size && addr >= 0xf000 &&
+            addr + size <= 0x1f0000 && memcmp(logical_flash(addr), data, size) == 0)
+            return 0; /* Already installed. */
+    }
+    if (!free_entry) return -2;
+
+    unsigned needed = (size + FLASH_SECTOR_SIZE - 1) / FLASH_SECTOR_SIZE;
+    unsigned available = 0;
+    for (unsigned sector = 0x0f; sector < 0x1f0; sector += 1) {
+        available = *flash_sector_flag(sector) == 0xff ? available + 1 : 0;
+        if (available != needed) continue;
+
+        unsigned first = sector + 1 - needed;
+        unsigned addr = first * FLASH_SECTOR_SIZE;
+        uint8_t *payload = logical_flash(addr);
+        memcpy(payload, data, size);
+        memset(payload + size, 0xff, needed * FLASH_SECTOR_SIZE - size);
+        for (unsigned allocated = first; allocated <= sector; allocated += 1)
+            *flash_sector_flag(allocated) = 1;
+
+        free_entry[0] = addr >> 8;
+        free_entry[1] = addr >> 16;
+        memcpy(free_entry + 2, data + 6, 10);
+        free_entry[12] = size;
+        free_entry[13] = size >> 8;
+        free_entry[14] = size >> 16;
+        free_entry[15] = type;
+        save_ram_revision += 1;
+        return type;
+    }
+    return -2;
+}
+
 EMSCRIPTEN_KEEPALIVE
 int web_load_game(const uint8_t *data, size_t size)
 {
     /* sys_load reads through byte 0x45 and only accepts native GAM packages.
        Validate before clearing the current Flash image so a bad local import
        cannot destroy the game that is already running. */
-    if (data == NULL || size < 0x46 || size > 0x1e0000 ||
-        memcmp(data, "GAM\0", 4) != 0)
+    if (!valid_game(data, size))
         return 0;
     /* The web UI can hot-switch ROMs inside one wasm instance. Start every ROM from a
        clean Flash image, then let glue.js restore that ROM's isolated native save. */
@@ -938,6 +1115,8 @@ int web_run_frame(void)
 {
     key_queue_pump();
     sys_step();
+    if (rendered_lcd_voltage != lcd_voltage())
+        update_rgba_colors();
 
     /* Draw screen — copied from retro_run */
     uint8_t *v = sys.ram + 0x400;
@@ -975,11 +1154,54 @@ int web_run_frame(void)
     return 1;
 }
 
+static void align_minute_interrupt(void)
+{
+    /* While awake, the OS uses the alarm comparator for its recurring minute
+       interrupt. In hardware sleep it instead holds the user's wake alarm. */
+    if (sys.ram[SYSTEM_EVENTS] & SYSTEM_SLEEPING) return;
+    sys.ram[_ALMMIN] = sys.ram[_RTCMIN];
+    sys.ram[_ALMHR] = sys.ram[_RTCHR];
+    sys.ram[_ALMDAYL] = sys.ram[_RTCDAYL];
+    sys.ram[_ALMDAYH] = sys.ram[_RTCDAYH];
+}
+
 EMSCRIPTEN_KEEPALIVE
 void web_tick_rtc(uint32_t seconds)
 {
     for (uint32_t i = 0; i < seconds; i += 1)
         sys_rtc();
+    if (!sys.game_loaded && seconds > 1 && (sys.ram[_ISR] & 1))
+        align_minute_interrupt();
+}
+
+EMSCRIPTEN_KEEPALIVE
+double web_get_clock(void)
+{
+    unsigned year = calendar_year();
+    unsigned day = sys.ram[_RTCDAYL] | (sys.ram[_RTCDAYH] << 8);
+    if (sys.game_loaded || year < 1900 || year > 2099 || day == 0 || day > 511 ||
+        sys.ram[_RTCHR] > 23 || sys.ram[_RTCMIN] > 59 || sys.ram[_RTCSEC] > 59)
+        return 0;
+    /* 512 slots per year match the RTC's nine-bit day register. */
+    return (year * 512 + day - 1) * 86400.0 +
+           sys.ram[_RTCHR] * 3600 + sys.ram[_RTCMIN] * 60 + sys.ram[_RTCSEC];
+}
+
+EMSCRIPTEN_KEEPALIVE
+int web_set_clock(unsigned year, unsigned day, unsigned seconds)
+{
+    if (!web_get_clock() || year < 1900 || year > 2099 ||
+        day == 0 || day > days_in_year(year) || seconds >= 86400)
+        return 0;
+    sys.ram[CALENDAR_YEAR] = year;
+    sys.ram[CALENDAR_YEAR + 1] = year >> 8;
+    sys.ram[_RTCDAYL] = day;
+    sys.ram[_RTCDAYH] = day >> 8;
+    sys.ram[_RTCHR] = seconds / 3600;
+    sys.ram[_RTCMIN] = (seconds / 60) % 60;
+    sys.ram[_RTCSEC] = seconds % 60;
+    align_minute_interrupt();
+    return 1;
 }
 
 EMSCRIPTEN_KEEPALIVE
@@ -1005,7 +1227,6 @@ void web_set_lcd_bg(uint8_t r, uint8_t g, uint8_t b)
                              ((uint16_t)(g >> 2) << 5)  |
                              (uint16_t)(b >> 3));
     update_rgba_colors();
-    lcd_snapshot_valid = false;
 }
 
 EMSCRIPTEN_KEEPALIVE
@@ -1108,5 +1329,6 @@ int web_load(const uint8_t *buf, size_t size)
         mem_bs(i);
     key_queue_clear();
     lcd_snapshot_valid = false;
+    saved_headword[0] = 0;
     return 1;
 }

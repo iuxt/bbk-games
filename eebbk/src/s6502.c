@@ -334,6 +334,15 @@ uint32_t s6502_exec(s6502_t *u, uint32_t cycles) {
     NEXT;
   _20:
     ea = READX16(pc);
+#ifdef JSR_HOOK
+    if (JSR_HOOK((uint16_t)(pc - 1), ea)) {
+      pc += 2;
+      ac = 0;
+      SET_NZ(ac);
+      CYCLES(6);
+      EXIT;
+    }
+#endif
     pc = (pc + 2);
     pc = (pc - 1);
     PUSH((pc >> 8));

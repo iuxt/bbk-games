@@ -80743,7 +80743,7 @@ window["game.core"] = function(_, Typescript) {
       return 0;
     }
     if (partialBottom) {
-      tmp$ = r.bottom;
+      tmp$ = r.bottom - 1 | 0;
     } else {
       tmp$ = r.bottom - 16 | 0;
     }
@@ -80758,10 +80758,10 @@ window["game.core"] = function(_, Typescript) {
         if (t_0 >= 161) {
           i = i + 1 | 0;
           var offset = ((94 * (t_0 - 161 | 0) | 0) + (buf[i] & 255) - 161 | 0) * 32 | 0;
-          canvas.drawBitmap_t8cslu$(this.getHzk_0(offset), tmpX_0, tmpY);
+          canvas.drawBitmap_u7qqvm$(this.getHzk_0(offset), tmpX_0, tmpY, r.top, r.bottom);
         } else if (t_0 < 128) {
           var offset_0 = t_0 * 16 | 0;
-          canvas.drawBitmap_t8cslu$(this.getAsc_0(offset_0), tmpX_0, tmpY);
+          canvas.drawBitmap_u7qqvm$(this.getAsc_0(offset_0), tmpX_0, tmpY, r.top, r.bottom);
         }
         tmpX_0 = tmpX_0 + cw_0 | 0;
         i = i + 1 | 0;
@@ -87593,7 +87593,7 @@ window["game.core"] = function(_, Typescript) {
   ScriptVM_init$cmd_showgut$lambda$ObjectLiteral.prototype.draw_9in0vv$ = function (canvas) {
     var tmp$, tmp$_0;
     canvas.drawColor_we4i00$(Global_getInstance().COLOR_WHITE);
-    var e = TextRender_getInstance().drawText_pxd6w1$(canvas, this.closure$text, this.closure$rect, this.closure$curY.v);
+    var e = TextRender_getInstance().drawText_pxd6w1$(canvas, this.closure$text, this.closure$rect, this.closure$curY.v, true);
     if (e !== 1 && e !== 2) {
       this.closure$goon.v = false;
     }
@@ -87604,9 +87604,9 @@ window["game.core"] = function(_, Typescript) {
     kind: Kind_CLASS,
     interfaces: [Operate]
   };
-  function ScriptVM_init$cmd_showgut$lambda(closure$top, closure$btm, closure$imgBottom, closure$imgTop, closure$text) {
+  function ScriptVM_init$cmd_showgut$lambda(closure$top, closure$btm, closure$imgTop, closure$imgBottom, closure$text) {
     return function (it) {
-      var tmp$;
+      var tmp$, tmp$_0;
       ScriptVM$Companion_getInstance().cmdPrint_61zpoe$('cmd_showgut topimg = ' + closure$top + ', btmimg = ' + closure$btm);
       var goon = {v: true};
       var interval = {v: L50};
@@ -87614,8 +87614,8 @@ window["game.core"] = function(_, Typescript) {
       var step = {v: 1};
       var centerOffsetX = (Global_getInstance().SCREEN_WIDTH - 160 | 0) / 2 | 0;
       var centerOffsetY = (Global_getInstance().SCREEN_HEIGHT - 96 | 0) / 2 | 0;
-      var curY = {v: closure$imgBottom != null ? 96 - closure$imgBottom.height | 0 : 96};
-      var rect = new Rect(centerOffsetX, ((tmp$ = closure$imgTop != null ? closure$imgTop.height : null) != null ? tmp$ : 0) + centerOffsetY | 0, 160 + centerOffsetX | 0, curY.v + centerOffsetY | 0);
+      var rect = new Rect(centerOffsetX, ((tmp$ = closure$imgTop != null ? closure$imgTop.height : null) != null ? tmp$ : 0) + centerOffsetY | 0, 160 + centerOffsetX | 0, 96 - ((tmp$_0 = closure$imgBottom != null ? closure$imgBottom.height : null) != null ? tmp$_0 : 0) + centerOffsetY | 0);
+      var curY = {v: rect.bottom};
       return new ScriptVM_init$cmd_showgut$lambda$ObjectLiteral(goon, timeCnt, interval, curY, step, closure$text, rect, closure$imgTop, centerOffsetX, centerOffsetY, closure$imgBottom);
     };
   }
@@ -87627,7 +87627,7 @@ window["game.core"] = function(_, Typescript) {
     var imgTop = DatLib$Companion_getInstance().getPic_ydzd23$(5, top, true);
     var imgBottom = DatLib$Companion_getInstance().getPic_ydzd23$(5, btm, true);
     var desc = 'showgut .. ' + text;
-    return new makeCommand$ObjectLiteral(ScriptVM_init$cmd_showgut$lambda(top, btm, imgBottom, imgTop, text), desc, bytes.length + 4 | 0);
+    return new makeCommand$ObjectLiteral(ScriptVM_init$cmd_showgut$lambda(top, btm, imgTop, imgBottom, text), desc, bytes.length + 4 | 0);
   }
   function ScriptVM_init$cmd_usegoodsnum$lambda(closure$code, closure$start) {
     return function (it) {
@@ -88961,6 +88961,16 @@ window["game.core"] = function(_, Typescript) {
   });
   Canvas.prototype.drawBitmap_t8cslu$ = function (bitmap, left, top) {
     this.bg_0.drawImage_t8cslu$(bitmap, left, top);
+  };
+  Canvas.prototype.drawBitmap_u7qqvm$ = function (bitmap, left, top, clipTop, clipBottom) {
+    var visibleTop = JsMath.max(top, clipTop, 0);
+    var a = top + bitmap.height | 0;
+    var c = this.height;
+    var visibleBottom = JsMath.min(a, clipBottom, c);
+    if (visibleTop < visibleBottom) {
+      var offset = Typescript.imul(visibleTop - top | 0, bitmap.width);
+      this.bg_0.setPixels_khhbfk$(bitmap.buffer, offset, left, visibleTop, bitmap.width, visibleBottom - visibleTop | 0);
+    }
   };
   Canvas.prototype.drawBitmap_2map2q$ = function (bitmap, left, top) {
     this.drawBitmap_t8cslu$(bitmap, numberToInt(left), numberToInt(top));

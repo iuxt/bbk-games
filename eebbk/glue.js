@@ -28,6 +28,38 @@
       /^[A-Za-z0-9+/]+={0,2}$/.test(value);
   }
 
+  function makeDictionaryBook(title, text, gbkIndex) {
+    const codes = new Map();
+    if (gbkIndex) gbkIndex.forEach(function(code, index) {
+      if (code !== null && !codes.has(code)) codes.set(code, index);
+    });
+    function encode(value, limit, replaceUnsupported) {
+      const result = [];
+      for (const char of value) {
+        const code = char.codePointAt(0);
+        let bytes = code < 0x80 ? [code] : null;
+        if (!bytes && codes.has(code)) {
+          const index = codes.get(code);
+          const trail = index % 190;
+          bytes = [0x81 + Math.floor(index / 190), trail + (trail < 0x3f ? 0x40 : 0x41)];
+        }
+        if (!bytes && replaceUnsupported) bytes = [0x3f];
+        if (!bytes) throw new Error('词典字库无法显示字符「' + char + '」。');
+        if (result.length + bytes.length > limit) break;
+        result.push(...bytes);
+      }
+      return result;
+    }
+    const body = encode(text.replace(/\x00/g, ''), Infinity, false);
+    if (!body.length) throw new Error('电子图书没有可读内容。');
+    // 4988 电子图书的 64 字节文件头内，偏移 6 处是 10 字节的 GBK 标题。
+    const file = new Uint8Array(0x40 + body.length + 1);
+    file.set([0x54, 0x58, 0x54, 0], 0);
+    file.set(encode(title.replace(/[\x00-\x1f]/g, '').trim() || 'BOOK', 10, true), 6);
+    file.set(body, 0x40);
+    return file;
+  }
+
   function romStorageId(bytes, catalogId) {
     if (!(bytes instanceof Uint8Array)) bytes = new Uint8Array(bytes);
     if (catalogId) return catalogId;
@@ -160,6 +192,7 @@
 
   /* ---------- 电子词典（home）作为可启动条目的纯逻辑 ---------- */
   const HOME_ROM_ID = '__home__';
+  const DICTIONARY_CLOCK_KEY = 'bbk4988.dictionaryClockOffset';
   const HOME_ROM_NAME = '电子词典系统';
   const HOME_ROM = {
     id: HOME_ROM_ID,
@@ -331,6 +364,7 @@
   const KEY_DEL    = 0x2d;
   const KEY_SPACE  = 0x36;
   const KEY_SHIFT  = 0x28;
+  const KEY_SHIFT_4988 = 0x2d;
   const KEY_INPUT  = 0x20;
 
   const KEY_ON_OFF    = 0x00;
@@ -341,6 +375,8 @@
   const KEY_DLG       = 0x05;
   const KEY_DOWNLOAD  = 0x06;
   const KEY_SPK       = 0x07;
+  const KEY_9         = 0x30;
+  const KEY_0         = 0x31;
 
   function letterKey(ch) {
     if (typeof ch !== 'string' || ch.length !== 1) return 0;
@@ -353,15 +389,17 @@
       return map[base - 65] || 0;
     }
     if (base >= 48 && base <= 57) {
-      const map = [0x31,0x08,0x09,0x0a,0x0b,0x0c,0x0d,0x0e,0x0f,0x30];
+      const map = [KEY_0,0x08,0x09,0x0a,0x0b,0x0c,0x0d,0x0e,0x0f,KEY_9];
       return map[base - 48];
     }
     return 0;
   }
 
-  function pcKeyToEmuKey(e) {
+  function pcKeyToEmuKey(e, dictionary) {
     switch (e.key) {
       case 'F1': return KEY_ON_OFF;
+      case 'Pause': return dictionary ? KEY_ON_OFF : 0;
+      case 'Home': return dictionary ? KEY_HOME_MENU : 0;
       case 'F2': return KEY_HOME_MENU;
       case 'F3': return KEY_EC_SJ;
       case 'F4': return KEY_EC_SW;
@@ -383,7 +421,7 @@
       case 'PageDown': return KEY_PGDN;
       case 'Backspace': case 'Delete': return KEY_DEL;
       case ' ': return KEY_SPACE;
-      case 'Shift': return KEY_SHIFT;
+      case 'Shift': return dictionary ? KEY_SHIFT_4988 : KEY_SHIFT;
       case 'CapsLock': return KEY_INPUT;
       default: return letterKey(e.key);
     }
@@ -392,6 +430,7 @@
   global.BBK4988Glue = {
     pcKeyToEmuKey: pcKeyToEmuKey,
     gameKeySequence: gameKeySequence,
+    makeDictionaryBook: makeDictionaryBook,
     bytesToBase64: bytesToBase64,
     base64ToBytes: base64ToBytes,
     isValidBase64: isValidBase64,
@@ -428,6 +467,7 @@
   const ctx       = canvas.getContext('2d');
   const wrapper   = document.getElementById('screen-wrapper');
   const placeholder = document.getElementById('placeholder');
+  const openDictionary = document.getElementById('open-dictionary');
   const errorOverlay = document.getElementById('error-overlay');
   const errorTitle   = document.getElementById('error-title');
   const errorDetail  = document.getElementById('error-detail');
@@ -453,6 +493,14 @@
   const saveInput        = document.getElementById('save-input');
   const currentGameName  = document.getElementById('current-game-name');
   const dictRow          = document.getElementById('dict-row');
+  const dictionarySpeakKey = document.getElementById('dictionary-speak');
+  const dictionaryKeys = document.getElementById('dictionary-keys');
+  const touchShift = document.getElementById('touch-shift');
+  const dictionaryFileButton = document.getElementById('dictionary-import');
+  const dictionaryFileInput = document.getElementById('dictionary-file');
+  const dictionaryFileStatus = document.getElementById('dictionary-file-status');
+  const dictionaryMap = document.getElementById('dictionary-map');
+  const gameMap = document.getElementById('game-map');
   const gameRow          = document.getElementById('game-row');
   const speedSelect      = document.getElementById('speed-rate');
   const interfaceToggle  = document.getElementById('interface-mode');
@@ -640,20 +688,29 @@
     writeLS('currentRomId', currentRom.id);
     writeLS('currentRomName', currentRom.name);
     currentGameName.textContent = currentRom.name;
-    saveManagerOpen.disabled = !BBK.saveManagerEnabledFor(currentRom.id);
     const dictionarySystem = BBK.isDictionarySystem(currentRom.id);
+    saveManagerOpen.disabled = !BBK.saveManagerEnabledFor(currentRom.id);
+    saveManagerOpen.hidden = dictionarySystem;
+    dictionaryFileButton.hidden = !dictionarySystem;
+    dictionaryFileStatus.hidden = true;
     resetGameBtn.textContent = dictionarySystem ? '恢复出厂' : '重置游戏';
     resetGameBtn.title = dictionarySystem
       ? '删除电子词典系统在浏览器中的数据并恢复出厂状态（不影响其他游戏存档）'
       : '清除自动续玩的运行进度并冷启动当前游戏';
     resetGameBtn.disabled = dictionarySystem ? false : !BBK.shouldAutosave(currentRom.id);
     syncTouchpadMode();
+    syncInterfaceMode();
   }
 
-  /* 三行主按键的中间位置按词典 / 游戏模式切换输入法与 R。 */
+  /* 根据词典 / 游戏模式切换触屏按键。 */
   function syncTouchpadMode() {
     const dictMode = BBK.isDictionarySystem(currentRom.id);
     if (dictRow) dictRow.hidden = !dictMode;
+    dictionarySpeakKey.hidden = !dictMode;
+    dictionaryKeys.hidden = !dictMode;
+    touchShift.dataset.key = dictMode ? '45' : '40';
+    dictionaryMap.hidden = !dictMode;
+    gameMap.hidden = dictMode;
     if (gameRow) gameRow.hidden = dictMode;
   }
 
@@ -767,7 +824,7 @@
     if (runtimeScriptPromise) return runtimeScriptPromise;
     runtimeScriptPromise = new Promise(function (resolve, reject) {
       const script = document.createElement('script');
-      script.src = 'gam4988.js?v=1';
+      script.src = 'gam4988.js?v=3';
       script.async = true;
       script.onload = function () { resolve(); };
       script.onerror = function () { reject(new Error('模拟器核心下载失败')); };
@@ -794,8 +851,9 @@
       .then(function () {
         return global.Gam4988Module({
           locateFile: function (path) {
-            return path === 'gam4988.wasm' ? 'gam4988.wasm?v=1' : path;
+            return path === 'gam4988.wasm' ? 'gam4988.wasm?v=3' : path;
           },
+          onDictionarySpeech: speakDictionaryWord,
           print: function(text) { console.log('[C] ' + text); },
           printErr: function(text) {
             if (typeof text === 'string' && text.indexOf('Program terminated with exit(') !== -1) return;
@@ -948,6 +1006,7 @@
           global.alert('恢复出厂失败：本地存档删除未完成，请重试。');
           return;
         }
+        removeLS(DICTIONARY_CLOCK_KEY);
         location.reload();
       });
   }
@@ -960,10 +1019,62 @@
     }
   }
 
-  function sendEmulatorKey(key) {
+  let speechPrimed = false;
+  const dictionaryUtterances = new Set();
+
+  function primeDictionarySpeech() {
+    if (speechPrimed || !global.speechSynthesis || !global.SpeechSynthesisUtterance) return;
+    // iOS requires the first speak() in the input handler. The firmware supplies
+    // the actual word when it processes the queued key on the next frame.
+    const silent = new global.SpeechSynthesisUtterance('a');
+    silent.lang = 'en-GB';
+    silent.volume = 0;
+    global.speechSynthesis.speak(silent);
+    speechPrimed = true;
+  }
+
+  function stopDictionarySpeech() {
+    if (!dictionaryUtterances.size) return;
+    dictionaryUtterances.clear();
+    global.speechSynthesis.cancel();
+  }
+
+  function speakDictionaryWord(bytes, rate, volume) {
+    if (!speechPrimed || document.hidden || !canAcceptKey() || !BBK.isDictionarySystem(currentRom.id)) return;
+    if (dictionaryUtterances.size >= 6) return;
+    // The Longman firmware inserts syllable breaks, a leading asterisk and
+    // homograph numbers in its English headwords.
+    const word = String.fromCharCode.apply(null, bytes).split(',')[0]
+      .replace(/=|^\*|\d+$/g, '').trim();
+    if (!/^[A-Za-z][A-Za-z .'-]*$/.test(word)) return;
+
+    const utterance = new global.SpeechSynthesisUtterance(word);
+    utterance.lang = 'en-GB';
+    utterance.rate = rate;
+    utterance.volume = Math.min(1, volume);
+    const voices = global.speechSynthesis.getVoices();
+    utterance.voice = voices.find(voice => voice.localService && voice.lang === 'en-GB') ||
+      voices.find(voice => voice.localService && /^en\b/i.test(voice.lang)) || null;
+    utterance.onend = utterance.onerror = function() {
+      dictionaryUtterances.delete(utterance);
+    };
+    dictionaryUtterances.add(utterance);
+    global.speechSynthesis.speak(utterance);
+  }
+
+  function sendEmulatorKey(key, nextKey) {
+    if (BBK.isDictionarySystem(currentRom.id)) {
+      if (key === KEY_SPK) key = KEY_0;
+      if (key === KEY_0 || key === KEY_9) {
+        stopDictionarySpeech();
+        primeDictionarySpeech();
+      }
+      if (key === KEY_EXIT) stopDictionarySpeech();
+    }
     checkpointBeforeInput();
     // wasm 的输入队列逐帧投递，让固件先处理修饰键，再处理方向键。
-    BBK.gameKeySequence(key, currentRomFingerprint).forEach(function (nativeKey) {
+    const keys = nextKey === undefined ? BBK.gameKeySequence(key, currentRomFingerprint) : [key, nextKey];
+    keys.forEach(function (nativeKey) {
       Module._web_keydown(nativeKey);
     });
   }
@@ -1298,10 +1409,67 @@
   }
 
   function pauseEmulator() {
+    stopDictionarySpeech();
     if (!running) return;
     running = false;
     if (animId) cancelAnimationFrame(animId);
     animId = 0;
+  }
+
+  let dictionaryClockReady = false;
+  let lastDictionaryClockTick = 0;
+
+  function localClockSeconds(timestamp) {
+    const date = new Date(timestamp);
+    return Math.floor(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate(),
+      date.getHours(), date.getMinutes(), date.getSeconds()) / 1000);
+  }
+
+  function dictionaryClockOffset(timestamp) {
+    const clock = Module._web_get_clock();
+    if (!clock) return null;
+    const packedDay = Math.floor(clock / 86400);
+    const year = Math.floor(packedDay / 512);
+    const day = packedDay % 512;
+    return Date.UTC(year, 0, 1) / 1000 + day * 86400 + clock % 86400 -
+      localClockSeconds(timestamp);
+  }
+
+  function setDictionaryClock(timestamp, offset) {
+    const seconds = localClockSeconds(timestamp) + offset;
+    const year = new Date(seconds * 1000).getUTCFullYear();
+    const day = Math.floor((seconds - Date.UTC(year, 0, 1) / 1000) / 86400) + 1;
+    return !!Module._web_set_clock(year, day, ((seconds % 86400) + 86400) % 86400);
+  }
+
+  function advanceDictionaryClock(now) {
+    if (!dictionaryClockReady) {
+      const offset = Number(readLS(DICTIONARY_CLOCK_KEY));
+      dictionaryClockReady = (offset && Number.isSafeInteger(offset) && setDictionaryClock(now, offset)) ||
+        setDictionaryClock(now, 0);
+      lastDictionaryClockTick = now - now % 1000;
+      return;
+    }
+    if (now < lastDictionaryClockTick) lastDictionaryClockTick = now;
+    const seconds = Math.floor((now - lastDictionaryClockTick) / 1000);
+    if (seconds <= 0) return;
+    if (seconds > 86400) {
+      // 跳过离线多日的历史闹钟，直接把时钟拨到当前时间。
+      const offset = dictionaryClockOffset(lastDictionaryClockTick);
+      if (offset !== null) setDictionaryClock(now, offset);
+      lastDictionaryClockTick = now - now % 1000;
+    } else {
+      Module._web_tick_rtc(seconds);
+      lastDictionaryClockTick += seconds * 1000;
+    }
+  }
+
+  function saveDictionaryClock() {
+    if (!dictionaryClockReady || nativeSaveResetPending || !BBK.isDictionarySystem(nativeSaveRomId)) return;
+    const now = Date.now();
+    advanceDictionaryClock(now);
+    const offset = dictionaryClockOffset(now);
+    if (offset !== null) writeLS(DICTIONARY_CLOCK_KEY, String(offset));
   }
 
   function resumeEmulator() {
@@ -1367,11 +1535,15 @@
   let frameAcc = 0;
   function frame(ts) {
     if (!running || !started) return;
-    if (!lastRtcTs || ts < lastRtcTs) lastRtcTs = ts;
-    const rtcSeconds = Math.min(86400, Math.floor((ts - lastRtcTs) / 1000));
-    if (rtcSeconds > 0) {
-      Module._web_tick_rtc(rtcSeconds);
-      lastRtcTs += rtcSeconds * 1000;
+    if (BBK.isDictionarySystem(nativeSaveRomId)) {
+      advanceDictionaryClock(Date.now());
+    } else {
+      if (!lastRtcTs || ts < lastRtcTs) lastRtcTs = ts;
+      const rtcSeconds = Math.min(86400, Math.floor((ts - lastRtcTs) / 1000));
+      if (rtcSeconds > 0) {
+        Module._web_tick_rtc(rtcSeconds);
+        lastRtcTs += rtcSeconds * 1000;
+      }
     }
     if (!lastFrameTs) lastFrameTs = ts;
     const plan = planLogicSteps(ts - lastFrameTs, frameAcc, { speed: speedRate });
@@ -1408,6 +1580,7 @@
   /* ---------- Fatal error / power-off: stop the loop and surface in the UI ---------- */
   function fatalError(title, detail) {
     if (exited) return;
+    stopDictionarySpeech();
     flushRecoveryCheckpoints();
     persistNativeSave();
     exited = true;
@@ -1533,6 +1706,7 @@
     const wasRunning = running;
     const wasGameLoaded = gameLoaded;
     pauseEmulator();
+    saveDictionaryClock();
 
     /* Capture the old ROM's Flash before web_load_game overwrites it. */
     return persistNativeSave().then(function () {
@@ -1754,12 +1928,100 @@
     reader.readAsArrayBuffer(f);
   });
 
+  let dictionaryImportPending = false;
+  let gbkIndexPromise = null;
+
+  function loadGbkIndex() {
+    if (!gbkIndexPromise) gbkIndexPromise = new Promise(function(resolve, reject) {
+      const script = document.createElement('script');
+      script.src = '../js/encoding-indexes.js';
+      script.onload = function() { resolve(global['encoding-indexes'].gb18030); };
+      script.onerror = function() {
+        gbkIndexPromise = null;
+        reject(new Error('中文字库编码表读取失败。'));
+      };
+      document.head.appendChild(script);
+    });
+    return gbkIndexPromise;
+  }
+
+  async function dictionaryFileBytes(file) {
+    if (!/\.(gam|txt)$/i.test(file.name)) throw new Error('请选择 .gam 游戏或 .txt 电子图书。');
+    if (!file.size || file.size > 0x1e0000) throw new Error('文件为空或超出词典容量。');
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (/\.gam$/i.test(file.name)) {
+      if (bytes[0] !== 0x47 || bytes[1] !== 0x41 || bytes[2] !== 0x4d || bytes[3] !== 0)
+        throw new Error('请选择朗文 4988 支持的 .gam 游戏。');
+      return bytes;
+    }
+    if (bytes[0] === 0x54 && bytes[1] === 0x58 && bytes[2] === 0x54 && bytes[3] === 0) return bytes;
+    let text;
+    try {
+      text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    } catch (err) {
+      try {
+        text = new TextDecoder('gbk', { fatal: true }).decode(bytes);
+      } catch (err) {
+        throw new Error('请使用 UTF-8 或 GBK 编码的纯文本文件。');
+      }
+    }
+    const title = file.name.slice(0, -4);
+    const index = /[^\x00-\x7f]/.test(title) || /[^\x00-\x7f]/.test(text) ? await loadGbkIndex() : null;
+    return BBK.makeDictionaryBook(title, text, index);
+  }
+
+  async function importDictionaryFile(file) {
+    if (dictionaryImportPending) return;
+    const session = nativeSaveSession;
+    if (exited || !started || !gameLoaded || nativeSaveResetPending ||
+        !BBK.isDictionarySystem(nativeSaveRomId)) return;
+    dictionaryImportPending = true;
+    dictionaryFileButton.disabled = true;
+    dictionaryFileStatus.textContent = '正在传入词典…';
+    dictionaryFileStatus.hidden = false;
+    try {
+      const bytes = await dictionaryFileBytes(file);
+      if (nativeSaveSession !== session || exited || nativeSaveResetPending) return;
+      const ptr = Module._malloc(bytes.length);
+      if (!ptr) throw new Error('词典内存不足。');
+      let result;
+      try {
+        Module.HEAPU8.set(bytes, ptr);
+        result = Module._web_install_file(ptr, bytes.length);
+      } finally {
+        Module._free(ptr);
+      }
+      if (result === -1) throw new Error('文件格式无效或超出词典容量。');
+      if (result === -2) throw new Error('词典空间不足，可在「存储」里删除旧资料或整理碎片。');
+      if (result === -3) throw new Error('词典正在使用存储，请稍后重试。');
+      const saved = await persistNativeSave();
+      if (nativeSaveSession !== session || nativeSaveResetPending) return;
+      const place = /\.gam$/i.test(file.name) ? '游戏' : '下载 → 电子图书';
+      const message = result === 0 ? '此文件已在词典中' : '已传入';
+      dictionaryFileStatus.textContent = message + '，可在「' + place + '」中打开。' +
+        (saved === false ? '浏览器存储写入失败，本次可用。' : '');
+    } catch (err) {
+      if (nativeSaveSession === session && !nativeSaveResetPending) dictionaryFileStatus.textContent = err.message;
+    } finally {
+      dictionaryImportPending = false;
+      dictionaryFileButton.disabled = false;
+    }
+  }
+
   restartBtn.addEventListener('click', function() { location.reload(); });
+  openDictionary.addEventListener('click', toggleDevicePower);
+  dictionaryFileButton.addEventListener('click', function() { dictionaryFileInput.click(); });
+  dictionaryFileInput.addEventListener('change', function() {
+    const file = dictionaryFileInput.files[0];
+    dictionaryFileInput.value = '';
+    if (file) importDictionaryFile(file);
+  });
 
   function handleAutoSave() {
     flushRecoveryCheckpoints();
     if (!gameLoaded || exited) return;
     if (!suppressSnapshotAutosave) autosaveCurrent();
+    saveDictionaryClock();
     persistNativeSave();
   }
   document.addEventListener('visibilitychange', function () {
@@ -1782,6 +2044,10 @@
     wrapper.classList.remove('drag-over');
     const f = e.dataTransfer.files[0];
     if (!f) return;
+    if (BBK.isDictionarySystem(currentRom.id)) {
+      importDictionaryFile(f);
+      return;
+    }
     const reader = new FileReader();
     reader.onload = function () {
       const bytes = new Uint8Array(reader.result);
@@ -1796,7 +2062,7 @@
   });
 
   /* ---------- Display settings ---------- */
-  function setInterfaceMode(value) {
+  function setInterfaceMode(value, storageKey = 'bbk4988.interfaceMode') {
     const realistic = value === 'realistic';
     interfaceToggle.checked = realistic;
     document.documentElement.classList.toggle('realistic-interface', realistic);
@@ -1810,17 +2076,25 @@
     realisticDevice.hidden = !realistic;
     touchpad.hidden = realistic;
     if (realistic) deviceSkin.show();
-    writeLS('bbk4988.interfaceMode', realistic ? 'realistic' : 'game');
+    if (storageKey) writeLS(storageKey, realistic ? 'realistic' : 'game');
     clearPressedKeys();
   }
+  function interfaceStorageKey() {
+    return BBK.isDictionarySystem(currentRom.id) ? 'bbk4988.dictionaryInterfaceMode' : 'bbk4988.interfaceMode';
+  }
+  function syncInterfaceMode() {
+    const fallback = BBK.isDictionarySystem(currentRom.id) ? 'realistic' : 'game';
+    setInterfaceMode(readLS(interfaceStorageKey()) || fallback, null);
+  }
   interfaceToggle.addEventListener('change', function() {
-    setInterfaceMode(interfaceToggle.checked ? 'realistic' : 'game');
+    setInterfaceMode(interfaceToggle.checked ? 'realistic' : 'game', interfaceStorageKey());
   });
 
   /* ---------- Touchpad + physical keyboard ---------- */
   const touchpad = document.getElementById('touchpad');
   const pressedKeys = new Map();
   let navigatingPageControls = false;
+  let dictionaryControlPending = false;
 
   // 只有 Tab 导航主动选中的按钮才接收 Enter / Space；点击或弹窗恢复的焦点
   // 不应抢走游戏输入。使用捕获阶段，以覆盖弹窗里停止冒泡的指针事件。
@@ -1842,23 +2116,26 @@
   }
 
   function clearPressedKeys() {
+    dictionaryControlPending = false;
     pressedKeys.clear();
     syncPressedKeys();
   }
 
-  /* 指针按下即发送一次，不做长按连发；click 保留键盘/辅助技术激活。
-     已处理的指针 click 只清理焦点，避免松手时再发一次。电源/重置仍由 click 激活。 */
+  /* 普通按键按下即发送一次；click 支持键盘和辅助技术。
+     电源、重置和词典发音通过 click 激活。 */
   const pointerActivatedKeys = new WeakSet();
   [touchpad, realisticDevice].forEach(function(surface) {
     surface.addEventListener('pointerdown', function(e) {
       if (e.button !== 0) return;
       const btn = e.target.closest('[data-key]');
       if (!btn || !surface.contains(btn) || btn.disabled || btn.dataset.deviceAction) return;
+      const key = Number(btn.dataset.key);
+      // Touch browsers grant audio activation on release.
+      if ((key === KEY_0 || key === KEY_9) && BBK.isDictionarySystem(currentRom.id)) return;
       pointerActivatedKeys.add(btn);
       e.preventDefault();
       btn.blur();
       if (!canAcceptKey()) return;
-      const key = Number(btn.dataset.key);
       if (Number.isInteger(key) && key > 0 && key <= 0x3b) sendEmulatorKey(key);
     });
     surface.addEventListener('click', function(e) {
@@ -1885,8 +2162,10 @@
   });
 
   document.addEventListener('keydown', function(e) {
+    const dictionary = BBK.isDictionarySystem(currentRom.id);
+    if (e.key !== 'Control') dictionaryControlPending = false;
     if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
-    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    if ((e.ctrlKey && e.key !== 'Control') || e.altKey || e.metaKey) return;
     if (e.key === 'Tab') {
       navigatingPageControls = true;
       return;
@@ -1895,13 +2174,17 @@
     if (target && (target.isContentEditable || target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])'))) return;
     const control = target && target.closest('button, a, summary');
     if (navigatingPageControls && control && (e.key === 'Enter' || e.key === ' ')) return;
-    if (e.key === 'F1') {
+    if (e.key === 'F1' || (dictionary && e.key === 'Pause')) {
       e.preventDefault();
       if (!e.repeat) toggleDevicePower();
       return;
     }
     if (!canAcceptKey()) return;
-    const key = pcKeyToEmuKey(e);
+    if (dictionary && e.key === 'Control') {
+      dictionaryControlPending = !e.shiftKey;
+      return;
+    }
+    const key = pcKeyToEmuKey(e, dictionary);
     if (key !== undefined && key !== 0) {
       e.preventDefault();
       navigatingPageControls = false;
@@ -1909,23 +2192,36 @@
       pressedKeys.set(e.code || e.key, key);
       syncPressedKeys();
       // 功能快捷键是一次性动作；浏览器的按住自动连发会重复开关游戏功能。
-      if (e.repeat && (key === 0x2a || key === 0x2d)) return;
-      sendEmulatorKey(key);
+      if (e.repeat && (key === 0x2a || key === 0x2d || key === KEY_SPK ||
+        (dictionary && (key === KEY_INSERT || key === KEY_MODIFY)))) return;
+      const editDirection = dictionary && e.key !== 'Shift' && ({
+        [KEY_SEARCH]: KEY_DOWN, [KEY_INSERT]: KEY_RIGHT,
+        [KEY_MODIFY]: KEY_UP, [KEY_DEL]: KEY_LEFT,
+      })[key];
+      if (editDirection) sendEmulatorKey(KEY_SHIFT_4988, editDirection);
+      else sendEmulatorKey(key);
     }
   });
 
   document.addEventListener('keyup', function(e) {
+    if (e.key === 'Control' && dictionaryControlPending) {
+      dictionaryControlPending = false;
+      if (canAcceptKey()) sendEmulatorKey(KEY_SHIFT);
+    }
     pressedKeys.delete(e.code || e.key);
     syncPressedKeys();
   });
   global.addEventListener('blur', clearPressedKeys);
   document.addEventListener('visibilitychange', function() {
-    if (document.hidden) clearPressedKeys();
+    if (document.hidden) {
+      clearPressedKeys();
+      stopDictionarySpeech();
+    }
   });
 
   /* ---------- Bootstrap ----------
      目录先独立加载；仅当需要进入词典或 ROM 时才下载核心、wasm 与完整 A4988 数据包。 */
-  setInterfaceMode(readLS('bbk4988.interfaceMode'));
+  syncInterfaceMode();
   setSpeedRate(readLS(SPEED_STORAGE_KEY), false);
   restoreCurrentRomFromStorage();
   syncTouchpadMode();

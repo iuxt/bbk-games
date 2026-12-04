@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 
 // Regression test for the 伏魔记 opening scroll (cmd_showgut) line-wrap bug.
 //
@@ -124,4 +125,52 @@ test("old right-16 wrap splits 道+魔 across lines (documents the bug)", () => 
         "the old right-16 rule splits 道魔 across lines");
     assert.equal(someLineContains(lines, ZHENG_ER), false,
         "the old right-16 rule splits 正而 across lines");
+});
+
+test("showgut scrolls partial glyph rows through both edges of the text area", async (t) => {
+    const sandbox = {
+        BBKRomHex: lib.toString("hex"),
+        localStorage: { getItem: () => null, setItem() {} },
+        document: { addEventListener() {}, body: {} },
+        setInterval: () => 1,
+        setTimeout: () => 1,
+    };
+    sandbox.window = sandbox;
+    runInNewContext(readFileSync(new URL("../rpg/core.js", import.meta.url), "utf8"), sandbox);
+    const { fmj, graphics } = sandbox["game.core"];
+    const script = new fmj.script.ScriptVM(null);
+    const showGut = script.instructions_0[0x3d];
+    const delta = sandbox.typescript.Long.fromInt(50);
+    const text = [0x41, 0xd6, 0xd0]; // A中, exercising both font widths.
+    const glyphs = graphics.Canvas_init_vux9f0$(24, 16);
+    fmj.graphics.TextRender.drawText_pbrmiz$(glyphs, Int8Array.from(text), 0, 0);
+
+    const cases = [
+        { name: "full LCD", topPic: 0, bottomPic: 0, top: 0, bottom: 96 },
+        { name: "between ROM decorations", topPic: 1, bottomPic: 2, top: 16, bottom: 80 },
+    ];
+    for (const { name, topPic, bottomPic, top, bottom } of cases) {
+        await t.test(name, () => {
+            const command = showGut(Int8Array.of(topPic, 0, bottomPic, 0, ...text, 0), 0);
+            const scroll = command.run_fhed9o$(null);
+            const canvas = graphics.Canvas_init();
+            scroll.draw_9in0vv$(canvas);
+            const backdrop = canvas.buffer.slice();
+
+            for (let y = bottom - 1; y >= top - glyphs.height; y--) {
+                assert.equal(scroll.update_s8cxhz$(delta), true, `update at y=${y}`);
+                scroll.draw_9in0vv$(canvas);
+                const expected = backdrop.slice();
+                for (let row = Math.max(y, top); row < Math.min(y + glyphs.height, bottom); row++) {
+                    for (let col = 0; col < glyphs.width; col++) {
+                        expected[row * canvas.width + col] = glyphs.buffer[(row - y) * glyphs.width + col];
+                    }
+                }
+                assert.equal(canvas.buffer.findIndex((pixel, i) => pixel !== expected[i]), -1, `frame at y=${y}`);
+            }
+
+            assert.equal(Object.hasOwn(canvas.buffer, `-${canvas.width}`), false, "no writes above the LCD");
+            assert.equal(scroll.update_s8cxhz$(delta), false, "the scroll ends once its last row exits");
+        });
+    }
 });

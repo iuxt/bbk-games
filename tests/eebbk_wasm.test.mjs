@@ -13,7 +13,7 @@ const biosBytes = new Uint8Array(Buffer.concat([
   fs.readFileSync("eebbk/gam4988.data.1"),
 ]));
 
-async function createModule() {
+async function createModule(options = {}) {
   const factory = vm.runInThisContext(runtimeSource + ";Gam4988Module");
   return factory({
     instantiateWasm(imports, receive) {
@@ -22,6 +22,7 @@ async function createModule() {
     },
     print() {},
     printErr() {},
+    ...options,
   });
 }
 
@@ -30,6 +31,137 @@ test("EEBBK runtime stays lazy and excludes the MEMFS preload runtime", () => {
   assert.doesNotMatch(markup, /<script[^>]+gam4988\.js/);
   assert.doesNotMatch(runtimeSource, /MEMFS|FS_createDataFile|gam4988\.data/);
   assert.equal(biosBytes.byteLength, 13 * 0x200000, "A4988 数据包应包含 13 个 2 MiB 区段");
+});
+
+test("A4988 reports the opened Longman headword when the firmware requests pronunciation", async () => {
+  const words = [];
+  const rates = [];
+  const mod = await createModule({
+    onDictionarySpeech(bytes, rate) {
+      words.push(Buffer.from(bytes).toString("ascii"));
+      rates.push(rate);
+    },
+  });
+  const biosPtr = mod._malloc(biosBytes.byteLength);
+  mod.HEAPU8.set(biosBytes, biosPtr);
+  assert.equal(mod._web_init(biosPtr, biosBytes.byteLength), 0);
+  mod._free(biosPtr);
+
+  function frames(count) {
+    for (let i = 0; i < count; i++) mod._web_run_frame();
+  }
+  function key(code, count = 200) {
+    mod._web_keydown(code);
+    frames(count);
+  }
+
+  frames(240);
+  key(0x26, 1700); // N at the initial memory prompt.
+  key(0x02); // 双解
+  key(0x2f);
+  for (const char of "apple") key(globalThis.BBK4988Glue.pcKeyToEmuKey({ key: char }));
+  assert.deepEqual(words, []);
+  key(0x2f);
+  key(0x31, 4); // 0 发音
+  assert.deepEqual(words, ["ap=ple"]);
+  assert.deepEqual(rates, [1]);
+  key(0x0e); // 7 语速
+  key(0x38);
+  key(0x2f);
+  key(0x30); // 9 复读
+  assert.deepEqual(words.splice(1), ["ap=ple", "ap=ple", "ap=ple"]);
+  assert.deepEqual(rates.slice(1), [0.9, 0.9, 0.9]);
+
+  key(0x2e);
+  key(0x38);
+  key(0x2f);
+  key(0x31, 4);
+  assert.deepEqual(words, ["ap=ple", "ap=pli=ance"]);
+});
+
+test("A4988 calendar accepts local civil time and ticks across a leap-year boundary", async () => {
+  const mod = await createModule();
+  const ptr = mod._malloc(biosBytes.byteLength);
+  mod.HEAPU8.set(biosBytes, ptr);
+  assert.equal(mod._web_init(ptr, biosBytes.byteLength), 0);
+  mod._free(ptr);
+  assert.equal(mod._web_set_clock(2024, 366, 86398), 0, "Wait for the firmware to initialize its clock");
+  for (let i = 0; i < 240; i++) mod._web_run_frame();
+  assert.equal(mod._web_set_clock(2026, 366, 0), 0);
+  assert.equal(mod._web_set_clock(2024, 366, 86398), 1);
+  mod._web_tick_rtc(4);
+  assert.equal(mod._web_get_clock(), 2025 * 512 * 86400 + 2);
+});
+
+test("The A4988 system brightness menu changes the LCD palette", async () => {
+  const mod = await createModule();
+  const ptr = mod._malloc(biosBytes.byteLength);
+  mod.HEAPU8.set(biosBytes, ptr);
+  assert.equal(mod._web_init(ptr, biosBytes.byteLength), 0);
+  mod._free(ptr);
+  function frames(count) {
+    for (let i = 0; i < count; i++) mod._web_run_frame();
+  }
+  function key(code, count = 120) {
+    mod._web_keydown(code);
+    frames(count);
+  }
+  function distinctColors() {
+    const framebuffer = mod._web_get_framebuffer_rgba();
+    const pixels = new Uint32Array(mod.HEAPU8.buffer, framebuffer, 159 * 96);
+    return new Set(pixels);
+  }
+  frames(240);
+  key(0x26, 1800); // N at the memory prompt.
+  key(0x01, 600); // 目录
+  key(0x3a); // 工具
+  key(0x09); // 系统设置
+  key(0x08); // 屏幕亮度
+  const original = distinctColors();
+  for (let i = 0; i < 5; i++) key(0x39);
+  assert.notDeepEqual(distinctColors(), original);
+  for (let i = 0; i < 5; i++) key(0x37);
+  assert.deepEqual(distinctColors(), original);
+});
+
+test("A4988 installs books and games into device Flash without replacing existing files", async () => {
+  const mod = await createModule();
+  function withBytes(bytes, action) {
+    const ptr = mod._malloc(bytes.byteLength);
+    try {
+      mod.HEAPU8.set(bytes, ptr);
+      return action(ptr, bytes.byteLength);
+    } finally {
+      mod._free(ptr);
+    }
+  }
+  assert.equal(withBytes(biosBytes, mod._web_init), 0);
+  const encodingContext = {};
+  vm.runInNewContext(fs.readFileSync("js/encoding-indexes.js", "utf8"), encodingContext);
+  const book = globalThis.BBK4988Glue.makeDictionaryBook("测试图书名太长", "步步高 4988",
+    encodingContext["encoding-indexes"].gb18030);
+  const gbk = new TextDecoder("gbk");
+  assert.equal(gbk.decode(book.subarray(6, 16)), "测试图书名");
+  assert.equal(gbk.decode(book.subarray(0x40, -1)), "步步高 4988");
+  assert.equal(withBytes(Uint8Array.of(0x54), mod._web_install_file), -1);
+  assert.equal(withBytes(book, mod._web_install_file), 0x3f);
+  assert.equal(withBytes(book, mod._web_install_file), 0);
+  const game = fs.readFileSync("eebbk/roms/扫雷.gam");
+  assert.equal(withBytes(game, mod._web_install_file), 0x3d);
+  assert.equal(mod._web_save_ram_revision(), 2);
+
+  const flashPtr = mod._malloc(0x200000);
+  mod._web_save_ram(flashPtr);
+  const flash = mod.HEAPU8.slice(flashPtr, flashPtr + 0x200000);
+  mod._free(flashPtr);
+  assert.deepEqual(flash.subarray(0x8000, 0x8050), biosBytes.subarray(0, 0x50));
+  for (const [entry, bytes, type] of [[0x8050, book, 0x3f], [0x8060, game, 0x3d]]) {
+    const address = ((flash[entry] << 8) | (flash[entry + 1] << 16)) + 0x8000;
+    assert.equal(flash[entry + 15], type);
+    assert.deepEqual(flash.subarray(address, address + bytes.length), new Uint8Array(bytes));
+  }
+  assert.equal(withBytes(flash, mod._web_load_save_ram), 1);
+  assert.equal(withBytes(book, mod._web_install_file), 0, "已安装文件能从原生存档恢复");
 });
 
 test("A4988 home system exposes and restores the complete 2 MiB Flash", async () => {

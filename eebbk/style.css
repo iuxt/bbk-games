@@ -345,7 +345,8 @@
 #realistic-device #placeholder .lcd-help,
 #realistic-device #error-detail { font-size: 20px; }
 #realistic-device #error-overlay strong { font-size: 25px; }
-#realistic-device #restart-btn { font-size: 22px; min-height: 48px; }
+#realistic-device #restart-btn,
+#realistic-device #open-dictionary { font-size: 22px; min-height: 48px; }
 
 .device-hotspots {
     position: absolute;
@@ -401,7 +402,8 @@
 
 #error-overlay strong { font-size: 14px; }
 
-#restart-btn {
+#restart-btn,
+#open-dictionary {
     margin-top: 8px;
     padding: 8px 18px;
     border: 0;
@@ -413,7 +415,8 @@
     cursor: pointer;
 }
 
-#restart-btn:active { transform: translateY(2px); }
+#restart-btn:active,
+#open-dictionary:active { transform: translateY(2px); }
 
 /* 游戏界面：桌面仅显示按键说明，窄屏 / 触屏显示游戏按键。 */
 #touchpad {
@@ -432,6 +435,7 @@
     margin-top: 8px;
 }
 
+#touchpad .dictionary-keys { margin-bottom: 8px; }
 #touchpad [hidden] { display: none; }
 
 #touchpad .btn {
@@ -516,6 +520,10 @@
 .utility-footer {
     flex-wrap: wrap;
 }
+
+.dictionary-file-status { flex-basis: 100%; margin: 0; }
+.key-map-group { display: contents; }
+.key-map-group[hidden] { display: none; }
 
 .footer-actions {
     display: grid;

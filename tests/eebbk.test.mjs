@@ -97,7 +97,7 @@ test("chooseLaunchSnapshot：刷新时避开可能卡死的离开快照", () => 
 });
 
 test("恢复检查点在按键送入 wasm 前捕获", () => {
-    const sendStart = glueSource.indexOf("function sendEmulatorKey(key)");
+    const sendStart = glueSource.indexOf("function sendEmulatorKey(");
     const launchHomeStart = glueSource.indexOf("function launchHome()", sendStart);
     assert.ok(sendStart >= 0 && launchHomeStart > sendStart);
     const sendBody = glueSource.slice(sendStart, launchHomeStart);

@@ -1530,8 +1530,11 @@ class ScriptVM(override val parent: GameNode): Control {
                 // 计算居中偏移量
                 val centerOffsetX = (Global.SCREEN_WIDTH - 160) / 2
                 val centerOffsetY = (Global.SCREEN_HEIGHT - 96) / 2
-                var curY = if (imgBottom != null) 96 - imgBottom.height else 96
-                val rect = Rect(centerOffsetX, (imgTop?.height ?: 0) + centerOffsetY, 160 + centerOffsetX, curY + centerOffsetY)
+                val rect = Rect(
+                    centerOffsetX, (imgTop?.height ?: 0) + centerOffsetY,
+                    160 + centerOffsetX, 96 - (imgBottom?.height ?: 0) + centerOffsetY
+                )
+                var curY = rect.bottom
 
                 object : Operate {
                     override fun update(delta: Long): Boolean {
@@ -1559,9 +1562,7 @@ class ScriptVM(override val parent: GameNode): Control {
 
                     override fun draw(canvas: Canvas) {
                         canvas.drawColor(Global.COLOR_WHITE)
-                        // 老实现调用不含 partialBottom 的重载：
-                        // 文字行只在完整位于底图之上时才绘制
-                        val e = TextRender.drawText(canvas, text, rect, curY)
+                        val e = TextRender.drawText(canvas, text, rect, curY, partialBottom = true)
                         if (e != 1 && e != 2) {
                             goon = false
                         }
