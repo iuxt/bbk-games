@@ -355,6 +355,7 @@ test('pointer keys respect disabled controls, dialogs and device state; power wa
 
 test('photo keyboard follows the physical 4988 key layout and stays inside the device without overlaps', () => {
   const skin = globalThis.BBK4988Skin;
+  const { crop } = skin.photo;
   assert.ok(Math.abs(skin.photo.screen.width / skin.photo.screen.height - 159 / 96) < 1e-9,
     'the gameplay viewport must preserve the native 159:96 aspect ratio');
   assert.ok(skin.photo.screen.width < skin.photo.lcd.width * 0.8,
@@ -373,9 +374,9 @@ test('photo keyboard follows the physical 4988 key layout and stays inside the d
   for (const key of skin.keys) {
     if (/^[A-Z0-9]$/.test(key.label)) assert.equal(pcKeyToEmuKey({ key: key.label }), key.code);
     const box = skin.position(key.rect);
-    assert.ok(box.left >= 0 && box.top >= 0);
-    assert.ok(box.left + box.width <= skin.photo.crop.width);
-    assert.ok(box.top + box.height <= skin.photo.crop.height);
+    assert.ok(box.left >= crop.x && box.top >= crop.y);
+    assert.ok(box.left + box.width <= crop.x + crop.width);
+    assert.ok(box.top + box.height <= crop.y + crop.height);
     for (const other of skin.keys.filter(other => other.code > key.code)) {
       const b = skin.position(other.rect);
       const overlap = Math.min(box.left + box.width, b.left + b.width) > Math.max(box.left, b.left)
@@ -394,12 +395,14 @@ test('photo keyboard follows the physical 4988 key layout and stays inside the d
   assert.ok(byCode(47)[2] > byCode(46)[2], 'Enter is wider than Exit');
 });
 
-test('front-view skin uses the full image coordinate system without leveling transforms', () => {
+test('front-view skin trims the photo margins and keeps the entire LCD visible', () => {
   const skin = globalThis.BBK4988Skin;
+  const { crop, lcd, width, height } = skin.photo;
   assert.equal(skin.photo.src, 'assets/4988_background.png');
-  assert.deepEqual(skin.photo.crop, { x: 0, y: 0, width: 1254, height: 1254 });
-  assert.equal(skin.photo.width, skin.photo.crop.width);
-  assert.equal(skin.photo.height, skin.photo.crop.height);
+  assert.ok(crop.x > 0 && crop.x + crop.width < width);
+  assert.ok(crop.y > 0 && crop.y + crop.height < height);
+  assert.ok(lcd.x >= crop.x && lcd.x + lcd.width <= crop.x + crop.width);
+  assert.ok(lcd.y >= crop.y && lcd.y + lcd.height <= crop.y + crop.height);
   assert.doesNotMatch(skinCss, /--photo-leveling-rotation/);
 });
 

@@ -7,11 +7,29 @@
     image-rendering: crisp-edges;
 }
 
-/* 原图以固定像素坐标排版，再整体缩放，屏幕与热区始终一起对齐。 */
+/* 拟真模式让机身尽量贴近窄屏边缘，宽屏上按视口高度限制尺寸。 */
+.realistic-interface body { padding: 10px 0; }
+
+.realistic-interface .utility-shell {
+    width: 100%;
+    max-width: 934px;
+    max-width: clamp(684px, calc(89svh - 42px), 934px);
+    padding: 12px 4px 16px;
+}
+
+.realistic-interface .device-header,
+.realistic-interface .game-title,
+.realistic-interface .utility-footer { margin-inline: 10px; }
+
+@media (min-width: 760px) {
+    .realistic-interface body { padding: 18px 16px; }
+    .realistic-interface .utility-shell { padding: 14px 16px 18px; }
+}
+
+/* 图片、屏幕与热区共用原图坐标，裁切和缩放整层以保持对齐。 */
 #realistic-device {
     position: relative;
     width: 100%;
-    aspect-ratio: 1254 / 1254;
     overflow: hidden;
     border-radius: 12px;
     background: transparent;

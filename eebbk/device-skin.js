@@ -1,5 +1,5 @@
 /* 朗文4988拟真机身图坐标。图片为正交俯拍的 1254×1254 PNG，
-   保留完整画布；rect 为键帽中心 x/y 与热区宽/高，单位均为原图像素。
+   展示时裁掉机身外的留白；rect 为键帽中心 x/y 与热区宽/高，单位均为原图像素。
    4988 的数字键兼作词典功能键，目录/双解/现汉/Shift 则是键盘下方的
    四枚独立按键，因此不能沿用旧 4980 机身图的 60 键坐标。 */
 (function(global) {
@@ -7,7 +7,7 @@
   const photo = {
     src: 'assets/4988_background.png',
     width: 1254, height: 1254,
-    crop: { x: 0, y: 0, width: 1254, height: 1254 },
+    crop: { x: 105, y: 31, width: 1044, height: 1172 },
     lcd: { x: 254, y: 129, width: 746, height: 348 },
     screen: { x: 357, y: 142, width: 543.25, height: 328 },
   };
@@ -70,14 +70,16 @@
 
   function position(rect) {
     return {
-      left: rect[0] - rect[2] / 2 - photo.crop.x,
-      top: rect[1] - rect[3] / 2 - photo.crop.y,
+      left: rect[0] - rect[2] / 2,
+      top: rect[1] - rect[3] / 2,
       width: rect[2], height: rect[3],
     };
   }
 
   function mount(host) {
     const doc = host.ownerDocument;
+    const { x, y, width: cropWidth, height: cropHeight } = photo.crop;
+    host.style.aspectRatio = `${cropWidth} / ${cropHeight}`;
     const layer = doc.createElement('div');
     layer.className = 'device-photo-layer';
     const img = doc.createElement('img');
@@ -109,7 +111,7 @@
     host.appendChild(layer);
     function resize() {
       const width = host.getBoundingClientRect().width;
-      if (width > 0) layer.style.transform = 'scale(' + width / photo.crop.width + ')';
+      if (width > 0) layer.style.transform = `scale(${width / cropWidth}) translate(${-x}px, ${-y}px)`;
     }
     const observer = new ResizeObserver(resize);
     observer.observe(host);
