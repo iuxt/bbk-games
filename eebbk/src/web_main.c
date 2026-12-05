@@ -9,10 +9,9 @@
 #define _DATA2          0x01
 #define _DATA3          0x02
 #define _DATA4          0x03
+#define _UART_STATUS    0x09
 #define _ISR            0x04
 #define _TISR           0x05
-#define _UART_DATA      0x08
-#define _UART_STATUS    0x09
 #define _BK_SEL         0x0c
 #define _BK_ADRL        0x0d
 #define _BK_ADRH        0x0e
@@ -86,22 +85,25 @@
 #define AUDIO_KEY_ENABLED 0x04
 #define AUTO_POWER_DELAY 0x2027
 #define AUTO_POWER_COUNT 0x2028
-#define SERIAL_FIFO_SIZE 2048
-#define UART_ENABLED 0x02
-#define UART_RX_INTERRUPT 0x40
 #define DICTIONARY_HEADWORD 0x3a74
 #define HEADWORD_CAPACITY 64
 #define DIALOGUE_TEXT_START 0x1800
 #define DIALOGUE_TEXT_LIMIT 0x2000
 #define DIALOGUE_SELECTED_TURN 0x1754
+#define DIALOGUE_ROW_BYTES 21
 #define DICTATION_WORD_RECORD 0x1748
 #define DICTATION_SCRIPT_BANK 0x0fe8
 #define DICTATION_FIRST_READING 0x94de
 #define IPA_EXAMPLE_RECORD 0x17a4
-#define IPA_EXAMPLE_LINE 0x2c74
+#define IPA_EXAMPLE_LINE 0x2c70
+#define IPA_EXAMPLE_BYTES 26
 #define PRACTICAL_VOCABULARY_RECORD 0x175b
 #define DOCUMENT_TEXT_POINTER 0x17e7
 #define VIEWER_TEXT_POINTER 0x1829
+#define STUDY_ARTICLE_ROM_START 0x720000
+#define STUDY_ARTICLE_ROM_LIMIT 0x742000
+#define VOCABULARY_ROM_START 0x76e000
+#define VOCABULARY_ROM_LIMIT 0x77a000
 #define REFERENCE_TEXT_POINTER 0x16b7
 #define REFERENCE_ROM_START 0x7bd000
 #define REFERENCE_ROM_LIMIT 0x7fd000
@@ -109,7 +111,10 @@
 #define BOOK_WINDOW_POINTER 0x1758
 #define BOOK_WINDOW 0x2c00
 #define BOOK_WINDOW_TEXT 0x2c0c
-#define BOOK_PAGE_BYTES 126
+#define BOOK_SCROLL_ROW 0x1c76
+#define BOOK_WINDOW_BYTES 252
+#define BOOK_LINE_BYTES 20
+#define BOOK_PAGE_BYTES (6 * BOOK_LINE_BYTES)
 #define ROM_BANK_SIZE 0x200000
 #define LEGACY_BIOS_SIZE (ROM_BANK_SIZE * 2)
 #define A4988_BIOS_SIZE (ROM_BANK_SIZE * 13)
@@ -137,9 +142,6 @@ static unsigned melody_ticks;
 static unsigned speaker_voice[2];
 static bool key_tone_irq;
 static bool key_tone_active;
-static uint8_t serial_input[SERIAL_FIFO_SIZE], serial_output[SERIAL_FIFO_SIZE];
-static unsigned serial_head, serial_size, serial_output_size;
-static unsigned serial_rx_delay;
 
 /* ---- forward declarations ---- */
 static void sys_isr(void);
@@ -196,12 +198,7 @@ static bool native_device(void)
 
 static bool uart_enabled(void)
 {
-    return native_device() && (sys.ram[_URCON1] & UART_ENABLED);
-}
-
-static bool uart_rx_ready(void)
-{
-    return serial_size && !serial_rx_delay;
+    return native_device() && (sys.ram[_URCON1] & 0x02);
 }
 
 static void reset_peripherals(void)
@@ -209,7 +206,6 @@ static void reset_peripherals(void)
     melody_counter = melody_ticks = 0;
     speaker_voice[0] = speaker_voice[1] = 0;
     key_tone_irq = key_tone_active = false;
-    serial_head = serial_size = serial_output_size = serial_rx_delay = 0;
     dialogue_speech_requested = false;
     headword_fallback_frames = headword_fallback_repeats = 0;
 }
@@ -291,7 +287,8 @@ static void speak_text(const uint8_t *text, size_t length, enum speech_format fo
 static bool dialogue_speaker_at(unsigned addr)
 {
     uint8_t role = sys.ram[addr];
-    return role >= 'A' && role <= 'Z' && sys.ram[addr + 1] == 0xa3 && sys.ram[addr + 2] == 0xba;
+    return (addr - DIALOGUE_TEXT_START) % DIALOGUE_ROW_BYTES == 0 &&
+           role >= 'A' && role <= 'Z' && sys.ram[addr + 1] == 0xa3 && sys.ram[addr + 2] == 0xba;
 }
 
 static void speak_dialogue_line(void)
@@ -313,7 +310,7 @@ static void speak_dialogue_line(void)
         if (end <= start + 3 || end > DIALOGUE_TEXT_LIMIT || !dialogue_speaker_at(start))
             return;
         unsigned selected = sys.ram[DIALOGUE_SELECTED_TURN];
-        for (unsigned addr = start; addr + 3 < end; addr += 1) {
+        for (unsigned addr = start; addr + 3 < end; addr += DIALOGUE_ROW_BYTES) {
             if (!dialogue_speaker_at(addr)) continue;
             if (start != DIALOGUE_TEXT_START) {
                 end = addr;
@@ -324,31 +321,41 @@ static void speak_dialogue_line(void)
         }
     }
     if (start == DIALOGUE_TEXT_START || start >= end) return;
-    speak_text(sys.ram + start, end - start, SPEECH_DIALOGUE, false, false);
+
+    /* The firmware writes a NUL at the end of each displayed row. Bytes
+       after it can still contain text from the previously opened lesson. */
+    uint8_t text[DIALOGUE_TEXT_LIMIT - DIALOGUE_TEXT_START];
+    memcpy(text, sys.ram + start, end - start);
+    unsigned row_end = start - 3 + DIALOGUE_ROW_BYTES;
+    for (unsigned addr = start; addr < end; addr = row_end, row_end += DIALOGUE_ROW_BYTES) {
+        size_t length = (row_end < end ? row_end : end) - addr;
+        uint8_t *row = text + (addr - start);
+        uint8_t *padding = memchr(row, 0, length);
+        if (padding) memset(padding, 0, length - (padding - row));
+    }
+    speak_text(text, end - start, SPEECH_DIALOGUE, false, false);
 }
 
 static void speak_ipa_example(void)
 {
-    /* The screen buffer uses $08/$09 to highlight the letters under study. */
-    uint8_t text[22];
+    /* Read the first example after 范例, skipping the $08/$09 highlight controls. */
+    uint8_t text[IPA_EXAMPLE_BYTES];
     size_t length = 0;
     for (size_t i = 0; i < sizeof(text); i += 1) {
         uint8_t ch = sys.ram[IPA_EXAMPLE_LINE + i];
+        if (ch == ',') break;
         if (ch >= 0x20 && ch <= 0x7e) text[length++] = ch;
     }
     speak_text(text, length, SPEECH_WORD, false, false);
 }
 
-static void speak_mapped_text(unsigned addr, bool first_line)
+static void speak_rom_text(unsigned addr, unsigned limit, bool first_line)
 {
-    uint8_t text[2048];
-    if (addr < 0x9000 || addr >= 0xd000) return;
+    const uint8_t *text = channel_rom(addr);
+    size_t available = limit - addr;
     size_t length = 0;
-    while (length < sizeof(text) && addr + length < 0xd000) {
-        uint8_t ch = mem_read(addr + length);
-        if (!ch || (first_line && ch == '\r')) break;
-        text[length++] = ch;
-    }
+    while (length < available && text[length] && (!first_line || text[length] != '\r'))
+        length += 1;
     speak_text(text, length, SPEECH_PASSAGE, false, false);
 }
 
@@ -369,8 +376,15 @@ static void speak_headword(const uint8_t *word, unsigned repeats)
 {
     const uint8_t *end = memchr(word, 0, HEADWORD_CAPACITY);
     if (!end) return;
+    enum speech_format format = SPEECH_WORD;
+    for (const uint8_t *ch = word; ch < end; ch += 1) {
+        if (*ch < 0x80) continue;
+        /* The common word viewer also hosts mixed GBK titles such as SIM卡. */
+        format = SPEECH_PASSAGE;
+        break;
+    }
     for (unsigned i = 0; i < repeats; i += 1)
-        speak_text(word, end - word, SPEECH_WORD, false, false);
+        speak_text(word, end - word, format, false, false);
 }
 
 static void speak_english_comparison(unsigned addr)
@@ -398,6 +412,7 @@ static void speak_open_dictionary_text(void)
 {
     unsigned bank = sys.bk_tab[9];
     unsigned viewer_text = ram_word(VIEWER_TEXT_POINTER);
+    unsigned viewer_addr = PA(viewer_text);
     if (bank == 0xfec && memcmp(sys.ram + 0x2c00, "un\0\x08\x09", 5) == 0) {
         /* The Hanzi entry title is bracketed by font controls. Stop before
            variant spellings and the firmware's encoded homograph number. */
@@ -409,12 +424,15 @@ static void speak_open_dictionary_text(void)
         speak_text(word, length, SPEECH_PASSAGE, false, false);
     } else if (bank == DICTATION_SCRIPT_BANK) {
         speak_english_comparison(viewer_text);
-    } else if ((bank == 0x720 || bank == 0x737) && viewer_text == ram_word(DOCUMENT_TEXT_POINTER)) {
-        /* 英语语法 and 社交礼仪 use the same ROM article reader. */
-        speak_mapped_text(viewer_text, false);
+    } else if ((sys.ram[_PB] >> 6) == 1 && viewer_text == ram_word(DOCUMENT_TEXT_POINTER) &&
+               viewer_addr >= STUDY_ARTICLE_ROM_START && viewer_addr < STUDY_ARTICLE_ROM_LIMIT) {
+        /* 英语语法 and 社交礼仪 remap the ROM window for each open article. */
+        speak_rom_text(viewer_addr, STUDY_ARTICLE_ROM_LIMIT, false);
     } else if (bank == 0x0fdc && ram_word(BOOK_WINDOW_POINTER) == BOOK_WINDOW) {
-        /* The native TXT reader fills a new text window as the book scrolls. */
-        speak_buffered_text(sys.ram + BOOK_WINDOW_TEXT, BOOK_PAGE_BYTES);
+        /* The renderer draws six rows from this offset within the cached window. */
+        unsigned offset = ram_word(BOOK_SCROLL_ROW) * BOOK_LINE_BYTES;
+        if (offset <= BOOK_WINDOW_BYTES - BOOK_PAGE_BYTES)
+            speak_buffered_text(sys.ram + BOOK_WINDOW_TEXT + offset, BOOK_PAGE_BYTES);
     } else if ((sys.ram[_PB] >> 6) == 3 &&
                bank >= (REFERENCE_ROM_START >> 12) && bank < (REFERENCE_ROM_LIMIT >> 12)) {
         /* The viewer updates this pointer and remaps its ROM window when
@@ -453,6 +471,7 @@ static bool dictionary_speech_call(uint16_t caller, uint16_t target)
 
         unsigned operand = ram_word(0x28);
         unsigned bank = sys.bk_tab[9];
+        unsigned document_addr = PA(ram_word(DOCUMENT_TEXT_POINTER));
         if (bank == DICTATION_SCRIPT_BANK && operand == DICTATION_WORD_RECORD) {
             /* 听写测验 supplies the answer after a four-byte record header.
                Its script requests two readings of each question. */
@@ -462,8 +481,9 @@ static bool dictionary_speech_call(uint16_t caller, uint16_t target)
                            ram_word(0x2f) == DICTATION_FIRST_READING, false);
         } else if (bank == DICTATION_SCRIPT_BANK && operand == IPA_EXAMPLE_RECORD) {
             speak_ipa_example();
-        } else if (bank == 0x76e && operand == PRACTICAL_VOCABULARY_RECORD) {
-            speak_mapped_text(ram_word(DOCUMENT_TEXT_POINTER), true);
+        } else if (operand == PRACTICAL_VOCABULARY_RECORD && (sys.ram[_PB] >> 6) == 1 &&
+                   document_addr >= VOCABULARY_ROM_START && document_addr < VOCABULARY_ROM_LIMIT) {
+            speak_rom_text(document_addr, VOCABULARY_ROM_LIMIT, true);
         } else {
             const uint8_t *headword = sys.ram[DICTIONARY_HEADWORD] ?
                                       sys.ram + DICTIONARY_HEADWORD : saved_headword;
@@ -592,8 +612,8 @@ static void invalid_write(uint16_t addr, uint8_t val) {}
 
 static uint8_t ram_read(uint16_t addr)
 {
-    if (addr == _URCON1 && uart_enabled())
-        return (sys.ram[addr] & 0xfe) | !uart_rx_ready();
+    /* The firmware still exposes the UART menu. Report an empty receiver. */
+    if (addr == _URCON1 && uart_enabled()) return sys.ram[addr] | 0x01;
     return sys.ram[addr];
 }
 
@@ -615,9 +635,6 @@ static void ram_write(uint16_t addr, uint8_t val)
         }
     }
     if (addr == _ML1D || (addr == _AUDCON && !(val & 0x80))) key_tone_active = false;
-    if (addr == _URCON1 && !(val & UART_ENABLED)) {
-        serial_head = serial_size = serial_rx_delay = 0;
-    }
     if (addr == DICTIONARY_HEADWORD && val != 0)
         saved_headword[0] = 0;
     if (addr == _PB && old_channel != (val >> 6)) {
@@ -665,16 +682,7 @@ static uint8_t page0_read(uint16_t addr)
     switch (addr) {
     case _DATA1: case _DATA2: case _DATA3: case _DATA4: return direct_read(addr);
     case _UART_STATUS:
-        if (uart_enabled()) return sys.ram[addr] | 0x20; /* TX ready */
-        break;
-    case _UART_DATA:
-        if (uart_enabled() && uart_rx_ready()) {
-            uint8_t data = serial_input[serial_head];
-            serial_head = (serial_head + 1) % SERIAL_FIFO_SIZE;
-            serial_size -= 1;
-            serial_rx_delay = 2;
-            return data;
-        }
+        if (uart_enabled()) return sys.ram[addr] | 0x20; /* TX ready with no cable. */
         break;
     case _BK_SEL:  return sys.bk_sel;
     case _BK_ADRL: return sys.bk_tab[sys.bk_sel] & 0xff;
@@ -687,10 +695,6 @@ static void page0_write(uint16_t addr, uint8_t val)
 {
     switch (addr) {
     case _DATA1: case _DATA2: case _DATA3: case _DATA4: direct_write(addr, val); return;
-    case _UART_DATA:
-        if (uart_enabled() && serial_output_size < SERIAL_FIFO_SIZE)
-            serial_output[serial_output_size++] = val;
-        break;
     case _ISR:   sys.ram[_ISR] &= val; return;
     case _TISR:  sys.ram[_TISR] &= val; return;
     case _BK_SEL: sys.bk_sel = val & 0x0f; return;
@@ -826,9 +830,6 @@ static void mem_write(uint16_t addr, uint8_t val)
 
 static void sys_timer(uint32_t n)
 {
-    if (serial_rx_delay) serial_rx_delay = n >= serial_rx_delay ? 0 : serial_rx_delay - n;
-    if (uart_enabled() && (sys.ram[_URCON1] & UART_RX_INTERRUPT) && uart_rx_ready())
-        sys.ram[_SYSCON] &= 0xf7;
     if (native_device() && (sys.ram[_TIER] & 0x20) && (sys.ram[_AUDCON] & 0xc0) &&
         !(sys.ram[_TISR] & 0x20)) {
         /* MT is driven separately from the four software timers. */
@@ -925,8 +926,6 @@ static void sys_isr()
         idx = 0x13;
     } else if ((sys.ram[_ISR] & 0x02) && (sys.ram[_IER] & 0x02)) {
         idx = 0x12;
-    } else if (uart_enabled() && (sys.ram[_URCON1] & UART_RX_INTERRUPT) && uart_rx_ready()) {
-        idx = 0x0c; /* UART receive vector at $0330 */
     } else if ((sys.ram[_TISR] & 0x20) && (sys.ram[_TIER] & 0x20)) {
         idx = 0x11;
         key_tone_irq = native_device() && (sys.ram[AUDIO_FLAGS] & AUDIO_KEY_PENDING);
@@ -1359,36 +1358,13 @@ static bool valid_game(const uint8_t *data, size_t size)
 }
 
 EMSCRIPTEN_KEEPALIVE
-unsigned web_serial_receive(const uint8_t *bytes, unsigned size)
-{
-    if (!bytes || !uart_enabled()) return 0;
-    if (size > SERIAL_FIFO_SIZE - serial_size) size = SERIAL_FIFO_SIZE - serial_size;
-    for (unsigned i = 0; i < size; i++)
-        serial_input[(serial_head + serial_size + i) % SERIAL_FIFO_SIZE] = bytes[i];
-    serial_size += size;
-    return size;
-}
-
-EMSCRIPTEN_KEEPALIVE
-void web_serial_disconnect(void)
-{
-    serial_head = serial_size = serial_output_size = serial_rx_delay = 0;
-}
-
-EMSCRIPTEN_KEEPALIVE
 int web_device_asleep(void)
 {
     return native_device() && (sys.ram[SYSTEM_EVENTS] & SYSTEM_SLEEPING) != 0;
 }
 
-static void output_peripherals(void)
+static void output_speaker(void)
 {
-    if (serial_output_size) {
-        EM_ASM({
-            if (Module.onSerialBytes) Module.onSerialBytes(HEAPU8.slice($0, $0 + $1));
-        }, serial_output, serial_output_size);
-        serial_output_size = 0;
-    }
     unsigned first = (sys.ram[_AUDCON] & 0x80) && !key_tone_active ? sys.ram[_ML1D] : 0;
     unsigned second = sys.ram[_AUDCON] & 0x40 ? sys.ram[_ML2D] : 0;
     if (first == speaker_voice[0] && second == speaker_voice[1]) return;
@@ -1500,7 +1476,7 @@ int web_run_frame(void)
     if (native_device()) {
         if (headword_fallback_frames && --headword_fallback_frames == 0 && english_entry_open())
             speak_headword(sys.ram + DICTIONARY_HEADWORD, headword_fallback_repeats);
-        output_peripherals();
+        output_speaker();
     }
     if (rendered_lcd_voltage != lcd_voltage())
         update_rgba_colors();
@@ -1661,8 +1637,7 @@ int web_load_save_ram(const uint8_t *buf, size_t size)
     memcpy(sys.flash, buf, size);
     save_ram_revision = 0;
     if (native_device()) {
-        /* Older Web imports had an empty TXT version field. Identify that
-           header layout before enabling those books for firmware transfer. */
+        /* Normalize the TXT version field left empty by older Web imports. */
         uint8_t *directory = logical_flash(0);
         for (unsigned offset = 0; offset < FLASH_SECTOR_SIZE; offset += FILE_ENTRY_SIZE) {
             const uint8_t *entry = directory + offset;

@@ -155,15 +155,33 @@ test('search and delete shortcuts ignore browser auto-repeat', () => {
   assert.deepEqual(h.sent, [42, 45]);
 });
 
-function installSpeechHarness(h, timers = { clearTimeout() {} }) {
+test('holding a dictionary pronunciation key does not restart the current speech', () => {
+  const h = inputHarness();
+  h.context.currentRom.id = h.context.BBK.HOME_ROM_ID;
+  for (const key of ['0', '9', 'F8', 'ArrowDown']) {
+    h.keydown({ key });
+    h.keydown({ key, repeat: true });
+  }
+  assert.deepEqual(h.sent, [49, 48, 7, 56, 56]);
+});
+
+function installSpeechHarness(h, voices = []) {
   const utterances = [];
   let cancellations = 0;
+  let now = 0;
+  let timerId = 0;
+  const timers = new Map();
   Object.assign(h.context.global, {
-    ...timers,
+    setTimeout(callback, delay) {
+      const id = ++timerId;
+      timers.set(id, { callback, at: now + Math.max(0, delay) });
+      return id;
+    },
+    clearTimeout(id) { timers.delete(id); },
     SpeechSynthesisUtterance: class { constructor(text) { this.text = text; } },
     speechSynthesis: {
       speak: utterance => utterances.push(utterance),
-      getVoices: () => [],
+      getVoices: () => voices,
       cancel() { cancellations += 1; },
     },
   });
@@ -171,11 +189,24 @@ function installSpeechHarness(h, timers = { clearTimeout() {} }) {
     currentRomFingerprint: '',
     checkpointBeforeInput() {},
     Module: { _web_keydown: key => h.sent.push(key) },
+    TextDecoder,
   });
   h.context.currentRom.id = h.context.BBK.HOME_ROM_ID;
   vm.runInNewContext(source.slice(source.indexOf('  let speechPrimed'),
     source.indexOf('  function launchHome(')), h.context);
-  return { utterances, cancellations: () => cancellations };
+  function advance(ms) {
+    const end = now + ms;
+    for (;;) {
+      const next = [...timers].sort((a, b) => a[1].at - b[1].at)[0];
+      if (!next || next[1].at > end) break;
+      const [id, { at, callback }] = next;
+      now = at;
+      timers.delete(id);
+      callback();
+    }
+    now = end;
+  }
+  return { utterances, cancellations: () => cancellations, advance };
 }
 
 test('dictionary pronunciation uses the same native key from F8 and both touch surfaces', () => {
@@ -211,30 +242,7 @@ test('dictionary pronunciation uses the same native key from F8 and both touch s
 
 test('dialogue speech cleans firmware line breaks and continues after a stalled word', () => {
   const h = inputHarness();
-  let now = 0;
-  let timerId = 0;
-  const timers = new Map();
-  const { utterances, cancellations } = installSpeechHarness(h, {
-    performance: { now: () => now },
-    setTimeout(callback, delay) {
-      const id = ++timerId;
-      timers.set(id, { callback, at: now + Math.max(0, delay) });
-      return id;
-    },
-    clearTimeout(id) { timers.delete(id); },
-  });
-  function advance(ms) {
-    const end = now + ms;
-    for (;;) {
-      const next = [...timers].sort((a, b) => a[1].at - b[1].at)[0];
-      if (!next || next[1].at > end) break;
-      const [id, { at, callback }] = next;
-      now = at;
-      timers.delete(id);
-      callback();
-    }
-    now = end;
-  }
+  const { utterances, cancellations, advance } = installSpeechHarness(h);
 
   h.keydown({ key: 'F8' });
   h.context.speakDictionaryWord(Buffer.from("I wonder if you'\x00\x01re free on the even-\x00ing of May 5th?"), 1, 1, 1);
@@ -246,11 +254,13 @@ test('dialogue speech cleans firmware line breaks and continues after a stalled 
   const first = utterances[1];
   first.onstart();
   first.onboundary({ name: 'word', charIndex: 12 });
-  advance(3199);
+  advance(1799);
   assert.equal(cancellations(), 0);
   first.onboundary({ name: 'word', charIndex: 12 });
   advance(1);
   assert.equal(cancellations(), 1);
+  assert.equal(spoken().length, 1, 'The next turn waits for the browser to release the canceled speech');
+  advance(60);
   assert.deepEqual(spoken(), [
     "I wonder if you're free on the evening of May 5th?",
     "Certainly. Just a moment. That's it.",
@@ -259,6 +269,7 @@ test('dialogue speech cleans firmware line breaks and continues after a stalled 
   assert.equal(spoken().length, 2, 'A late event from the canceled utterance cannot advance the queue');
 
   utterances[2].onend();
+  advance(0);
   assert.equal(spoken().at(-1), 'Thank you.');
   h.context.speakDictionaryWord(Buffer.from('This turn was still queued.'), 1, 1, 1);
   h.keydown({ key: 'Escape' });
@@ -266,6 +277,40 @@ test('dialogue speech cleans firmware line breaks and continues after a stalled 
   advance(10000);
   assert.equal(cancellations(), 2);
   assert.equal(spoken().length, 3, 'Exit clears both the active turn and the pending turns');
+});
+
+test('a stalled article chunk does not block the rest of the article', () => {
+  const h = inputHarness();
+  const { utterances, cancellations, advance } = installSpeechHarness(h);
+  h.keydown({ key: 'F8' });
+  h.context.speakDictionaryWord(Buffer.from('First line.\r\nSecond line.\r\nLast line.'), 1, 1, 2);
+  assert.deepEqual(utterances.map(item => item.text), ['a', 'First line.']);
+  utterances[1].onstart();
+  advance(3999);
+  assert.equal(cancellations(), 0);
+  advance(61);
+  assert.equal(cancellations(), 1);
+  assert.equal(utterances[2].text, 'Second line.');
+  utterances[2].onend();
+  assert.equal(utterances.length, 3, 'Do not reenter the browser synthesizer from its end callback');
+  advance(0);
+  assert.equal(utterances[3].text, 'Last line.');
+});
+
+test('word repetition is paced and American pronunciations skip system effect voices', () => {
+  const h = inputHarness();
+  const effect = { name: 'Albert', lang: 'en-US', localService: true };
+  const regular = { name: 'Samantha', lang: 'en-US', localService: true };
+  const { utterances, advance } = installSpeechHarness(h, [effect, regular]);
+  h.keydown({ key: '9' });
+  for (let i = 0; i < 3; i++) h.context.speakDictionaryWord(Buffer.from('around'), 1, 1, 0, false, true);
+  assert.deepEqual(utterances.map(item => item.text), ['a', 'around']);
+  assert.equal(utterances[1].voice, regular);
+  for (let i = 1; i < 3; i++) {
+    utterances[i].onend();
+    advance(0);
+    assert.equal(utterances[i + 1].text, 'around');
+  }
 });
 
 test('终曲 shortcut compatibility follows ROM content and reaches both input surfaces', () => {

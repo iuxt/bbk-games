@@ -149,6 +149,15 @@ test("A4988 listening playback passes the displayed English dialogue to browser 
   press(0x2e, 24);
   assert.notDeepEqual(screen(), secondTurn, "Escape still leaves the lesson after speaking");
 
+  press(0x38); // 接续话题
+  press(0x2f);
+  spoken.length = 0;
+  press(0x31);
+  assert.equal(spoken.length, 1);
+  assert.match(spoken[0], /^John, this is Mr\.[\s\S]*alking about\.\s*$/,
+    "Padding from the previous lesson must not be read after the new sentence");
+  press(0x2e);
+
   press(0x08);
   spoken.length = 0;
   press(0x37); // ←发音
@@ -258,6 +267,16 @@ test("A4988 speaks the current entry in additional dictionary and reading apps",
         assert.deepEqual(spoken, [], "The index must not read the last opened passage");
       }
       if (name === "英美对照") assert.deepEqual(spoken.map(word => word.american), [false, true]);
+      if (name === "国际音标") {
+        for (let i = 0; i < 7; i++) press(0x39);
+        spoken.length = 0;
+        press(0x31);
+        assert.deepEqual(spoken.map(word => word.text), ["caught"]);
+        for (let i = 0; i < 10; i++) press(0x39);
+        spoken.length = 0;
+        press(0x31);
+        assert.deepEqual(spoken.map(word => word.text), ["boy"]);
+      }
       if (name === "无内置录音的词条") {
         spoken.length = 0;
         press(0x30);
@@ -266,48 +285,125 @@ test("A4988 speaks the current entry in additional dictionary and reading apps",
         press(0x2e);
         press(0x31);
         assert.deepEqual(spoken, [], "Returning to the index must not read the old headword");
+        press(0x2f);
+        press(0x39);
+        press(0x39);
+        press(0x31);
+        assert.deepEqual(spoken.map(word => word.text), ["SIM卡"]);
       }
     });
   }
 });
 
-test("Two A4988 firmwares send a previously imported TXT book through their native UART", async () => {
-  let receiver;
-  const sender = await createDictionary({
-    onSerialBytes(bytes) { withWasmBytes(receiver, bytes, receiver._web_serial_receive); },
-  });
-  receiver = await createDictionary({
-    onSerialBytes(bytes) { withWasmBytes(sender, bytes, sender._web_serial_receive); },
-  });
-  bootDictionaries(sender, receiver);
-  const book = globalThis.BBK4988Glue.makeDictionaryBook("LINK BOOK", "Hello from unit A!");
-  const oldBook = book.slice();
-  oldBook[4] = 0;
-  assert.equal(withWasmBytes(sender, oldBook, sender._web_install_file), 0x3f);
-  function flashImage(device) {
-    return withWasmBytes(device, new Uint8Array(device._web_save_ram_size()), (ptr, length) => {
-      device._web_save_ram(ptr);
-      return Buffer.from(device.HEAPU8.slice(ptr, ptr + length));
+test("A4988 study and vocabulary speech follows articles into later ROM banks", async (t) => {
+  const cases = [
+    { name: "英语语法", page: 5, keys: [0x0d, 0x08, 0x08], next: [/^The dictionary shows/, /^Note that most proper nouns/] },
+    { name: "社交礼仪", page: 5, keys: [0x0e, 0x08, 0x08], next: [/^When you know people/] },
+    { name: "万用词汇", page: 0, keys: [0x30, 0x09, 0x08], next: [/^potato$/] },
+  ];
+  for (const { name, page, keys, next } of cases) {
+    await t.test(name, async () => {
+      const spoken = [];
+      const mod = await createDictionary({
+        onDictionarySpeech(bytes) { spoken.push(new TextDecoder("gb18030").decode(bytes)); },
+      });
+      bootDictionaries(mod);
+      function press(key) {
+        mod._web_keydown(key);
+        stepDictionaries(160, mod);
+      }
+      for (let i = 0; i < page; i++) press(0x3b);
+      for (const key of keys) press(key);
+      for (const article of next) {
+        press(0x2e);
+        press(0x38);
+        press(0x31);
+        assert.deepEqual(spoken, [], "A highlighted index item is not an open article");
+        press(0x2f);
+        press(0x31);
+        assert.equal(spoken.length, 1);
+        assert.match(spoken.pop(), article);
+      }
     });
   }
-  assert.equal(withWasmBytes(sender, flashImage(sender), sender._web_load_save_ram), 1);
-  assert.equal(sender._web_save_ram_revision(), 1, "The legacy Web book header was migrated");
-  assert.equal(flashImage(receiver).includes(book), false);
+});
 
-  function press(device, key, steps = 30) {
-    device._web_keydown(key);
-    stepDictionaries(steps, sender, receiver);
+test("A4988 reads the visible TXT window after scrolling by lines and pages", async () => {
+  const spoken = [];
+  const mod = await createDictionary({
+    onDictionarySpeech(bytes) { spoken.push(new TextDecoder("gb18030").decode(bytes).trim()); },
+  });
+  bootDictionaries(mod);
+  const body = Array.from({ length: 48 }, (_, i) =>
+    `Line ${String(i + 1).padStart(2, "0")}. Learning speech on a new page.`).join("\r\n");
+  const book = globalThis.BBK4988Glue.makeDictionaryBook("READ BOOK", body);
+  assert.equal(withWasmBytes(mod, book, mod._web_install_file), 0x3f);
+  function press(key) {
+    mod._web_keydown(key);
+    stepDictionaries(160, mod);
   }
-  for (const device of [sender, receiver]) {
-    press(device, 0x3a, 10);
-    press(device, 0x3a, 10); // 下载
+  function expectSpeech(expected) {
+    press(0x31);
+    assert.equal(spoken.length, 1);
+    assert.match(spoken.pop(), expected);
   }
-  press(receiver, 0x0a); // 接收资料
-  press(sender, 0x0b); // 发送资料
-  press(sender, 0x2f, 100);
-  press(sender, 0x2f, 400);
-  assert.equal(flashImage(receiver).includes(book), true, "Receiver Flash contains the intact native TXT");
-  assert.ok(receiver._web_save_ram_revision() > 0, "Receiving commits the book to Flash");
+  for (let i = 0; i < 10; i++) press(0x3b);
+  for (const key of [0x08, 0x08, 0x2f, 0x2f]) press(key);
+  expectSpeech(/^Line 01\./);
+  press(0x38);
+  expectSpeech(/^eech on a new page\./);
+  press(0x38);
+  expectSpeech(/^Line 02\./);
+  press(0x35);
+  expectSpeech(/^eech on a new page\./);
+  press(0x3b);
+  expectSpeech(/^speech on a new page\.\s+Line 05\./);
+  press(0x2e);
+  press(0x31);
+  assert.deepEqual(spoken, [], "Leaving the reader stops the book from being read");
+});
+
+test("A4988 restores a TXT book imported by an older Web version", async () => {
+  const mod = await createDictionary();
+  const book = globalThis.BBK4988Glue.makeDictionaryBook("OLD BOOK", "A previously imported book.");
+  const oldBook = book.slice();
+  oldBook[4] = 0;
+  assert.equal(withWasmBytes(mod, oldBook, mod._web_install_file), 0x3f);
+  function flashImage() {
+    return withWasmBytes(mod, new Uint8Array(mod._web_save_ram_size()), (ptr, length) => {
+      mod._web_save_ram(ptr);
+      return Buffer.from(mod.HEAPU8.slice(ptr, ptr + length));
+    });
+  }
+  assert.equal(withWasmBytes(mod, flashImage(), mod._web_load_save_ram), 1);
+  assert.equal(mod._web_save_ram_revision(), 1, "The legacy Web book header was migrated");
+  assert.ok(flashImage().includes(book), "Flash contains the book with the updated native TXT header");
+});
+
+test("A4988 can exit the firmware's send menu with no cable", async () => {
+  const mod = await createDictionary();
+  bootDictionaries(mod);
+  const book = globalThis.BBK4988Glue.makeDictionaryBook("A BOOK", "A local book.");
+  assert.equal(withWasmBytes(mod, book, mod._web_install_file), 0x3f);
+
+  function press(key, frames = 100) {
+    mod._web_keydown(key);
+    stepDictionaries(frames, mod);
+  }
+  function screen() {
+    const ptr = mod._web_get_framebuffer_rgba();
+    return mod.HEAPU8.slice(ptr, ptr + mod._web_get_fb_width() * mod._web_get_fb_height() * 4);
+  }
+
+  press(0x3a);
+  press(0x3a); // 下载
+  press(0x0b); // 发送资料
+  const sendMenu = screen();
+  press(0x2f); // Open the book list.
+  assert.notDeepEqual(screen(), sendMenu);
+  press(0x2f, 1200); // Attempt to send the book and wait for the timeout.
+  press(0x2e);
+  assert.deepEqual(screen(), sendMenu, "Escape returns to the send menu after the timeout");
 });
 
 test("EEBBK runtime stays lazy and excludes the MEMFS preload runtime", () => {
