@@ -54,7 +54,7 @@
     if (!body.length) throw new Error('电子图书没有可读内容。');
     // 4988 电子图书的 64 字节文件头内，偏移 6 处是 10 字节的 GBK 标题。
     const file = new Uint8Array(0x40 + body.length + 1);
-    file.set([0x54, 0x58, 0x54, 0], 0);
+    file.set([0x54, 0x58, 0x54, 0, 0x10, 0], 0); // TXT, firmware transfer version $0010.
     file.set(encode(title.replace(/[\x00-\x1f]/g, '').trim() || 'BOOK', 10, true), 6);
     file.set(body, 0x40);
     return file;
@@ -279,8 +279,8 @@
      restoreNativeSave 取较新者，因此必须两处都删。只删 __home__ 这一条记录，
      其他游戏按各自 romId 隔离，不受影响。返回 Promise<boolean>：
      true 表示删除完成（或本来就没有记录可删）。 */
-  function deleteHomeNativeSave(indexedDBLike, storageLike) {
-    try { storageLike.removeItem(nativeSaveKey(HOME_ROM_ID)); } catch (e) {}
+  function deleteHomeNativeSave(indexedDBLike, storageLike, storageId = HOME_ROM_ID) {
+    try { storageLike.removeItem(nativeSaveKey(storageId)); } catch (e) {}
     if (!indexedDBLike) return Promise.resolve(true);
     return new Promise(function (resolve) {
       let req;
@@ -306,7 +306,7 @@
         if (!db.objectStoreNames.contains(NATIVE_SAVE_STORE)) return finish(true);
         try {
           const tx = db.transaction(NATIVE_SAVE_STORE, 'readwrite');
-          tx.objectStore(NATIVE_SAVE_STORE).delete(HOME_ROM_ID);
+          tx.objectStore(NATIVE_SAVE_STORE).delete(storageId);
           tx.oncomplete = function () { finish(true); };
           tx.onerror = function () { finish(false); };
           tx.onabort = function () { finish(false); };
@@ -462,6 +462,11 @@
   /* ---------- 以下依赖 DOM / wasm，仅在浏览器执行 ---------- */
   if (!global.document) return;
 
+  const peerParam = new URLSearchParams(location.search).get('device');
+  const dictionaryPeer = /^[a-f0-9]{24}$/.test(peerParam || '') ? peerParam : '';
+  const dictionaryStorageId = dictionaryPeer ? HOME_ROM_ID + '/' + dictionaryPeer : HOME_ROM_ID;
+  const dictionaryClockKey = dictionaryPeer ? DICTIONARY_CLOCK_KEY + '/' + dictionaryPeer : DICTIONARY_CLOCK_KEY;
+
   /* ---------- DOM refs ---------- */
   const canvas    = document.getElementById('screen');
   const ctx       = canvas.getContext('2d');
@@ -497,6 +502,7 @@
   const dictionaryKeys = document.getElementById('dictionary-keys');
   const touchShift = document.getElementById('touch-shift');
   const dictionaryFileButton = document.getElementById('dictionary-import');
+  const dictionaryLinkButton = document.getElementById('dictionary-link');
   const dictionaryFileInput = document.getElementById('dictionary-file');
   const dictionaryFileStatus = document.getElementById('dictionary-file-status');
   const dictionaryMap = document.getElementById('dictionary-map');
@@ -520,6 +526,7 @@
   let gameLoaded = false;
   let exited = false;    /* runtime has exited (power-off / fatal error) */
   let animId = 0;
+  let backgroundFrame = false;
   let recoveryHasRendered = false;
   let recoveryCheckpointReady = false;
   let recoveryNeedsInitialCheckpoint = false;
@@ -604,6 +611,7 @@
 
   function readNativeSaveRecord(romId) {
     if (!romId || nativeSaveStorageDisabled) return Promise.resolve(null);
+    if (romId === HOME_ROM_ID) romId = dictionaryStorageId;
     return openNativeSaveDb().then(function (db) {
       return new Promise(function (resolve, reject) {
         const tx = db.transaction(NATIVE_SAVE_STORE, 'readonly');
@@ -619,6 +627,7 @@
 
   function writeNativeSaveRecord(romId, bytes) {
     if (!romId || nativeSaveStorageDisabled) return Promise.resolve(false);
+    if (romId === HOME_ROM_ID) romId = dictionaryStorageId;
     const data = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
     return openNativeSaveDb().then(function (db) {
       return new Promise(function (resolve, reject) {
@@ -643,6 +652,7 @@
      is durable before the next frame/pagehide returns. IndexedDB remains the binary copy. */
   function readNativeSaveFallback(romId) {
     if (!romId) return null;
+    if (romId === HOME_ROM_ID) romId = dictionaryStorageId;
     try {
       const record = JSON.parse(readLS(BBK.nativeSaveKey(romId)) || 'null');
       if (!record || record.version !== 1 || !BBK.isValidBase64(record.data)) return null;
@@ -658,6 +668,7 @@
 
   function writeNativeSaveFallback(romId, bytes, updatedAt, token) {
     if (!romId) return false;
+    if (romId === HOME_ROM_ID) romId = dictionaryStorageId;
     try {
       localStorage.setItem(BBK.nativeSaveKey(romId), JSON.stringify({
         version: 1,
@@ -673,6 +684,7 @@
   }
 
   function removeNativeSaveFallback(romId, token) {
+    if (romId === HOME_ROM_ID) romId = dictionaryStorageId;
     if (!romId || !token) return;
     try {
       const key = BBK.nativeSaveKey(romId);
@@ -685,13 +697,17 @@
 
   function setCurrentRom(id, name) {
     currentRom = { id: id || '', name: name || '电子词典模拟器' };
-    writeLS('currentRomId', currentRom.id);
-    writeLS('currentRomName', currentRom.name);
+    if (!dictionaryPeer) {
+      writeLS('currentRomId', currentRom.id);
+      writeLS('currentRomName', currentRom.name);
+    }
     currentGameName.textContent = currentRom.name;
     const dictionarySystem = BBK.isDictionarySystem(currentRom.id);
     saveManagerOpen.disabled = !BBK.saveManagerEnabledFor(currentRom.id);
     saveManagerOpen.hidden = dictionarySystem;
     dictionaryFileButton.hidden = !dictionarySystem;
+    dictionaryLinkButton.hidden = !dictionarySystem || typeof global.BroadcastChannel !== 'function';
+    if (!dictionarySystem) disconnectDictionaryLink();
     dictionaryFileStatus.hidden = true;
     resetGameBtn.textContent = dictionarySystem ? '恢复出厂' : '重置游戏';
     resetGameBtn.title = dictionarySystem
@@ -824,7 +840,7 @@
     if (runtimeScriptPromise) return runtimeScriptPromise;
     runtimeScriptPromise = new Promise(function (resolve, reject) {
       const script = document.createElement('script');
-      script.src = 'gam4988.js?v=3';
+      script.src = 'gam4988.js?v=7';
       script.async = true;
       script.onload = function () { resolve(); };
       script.onerror = function () { reject(new Error('模拟器核心下载失败')); };
@@ -851,9 +867,11 @@
       .then(function () {
         return global.Gam4988Module({
           locateFile: function (path) {
-            return path === 'gam4988.wasm' ? 'gam4988.wasm?v=3' : path;
+            return path === 'gam4988.wasm' ? 'gam4988.wasm?v=7' : path;
           },
           onDictionarySpeech: speakDictionaryWord,
+          onSpeaker: playSpeakerNotes,
+          onSerialBytes: sendDictionarySerial,
           print: function(text) { console.log('[C] ' + text); },
           printErr: function(text) {
             if (typeof text === 'string' && text.indexOf('Program terminated with exit(') !== -1) return;
@@ -998,7 +1016,7 @@
     /* 等可能仍在飞行中的 IndexedDB 写入落定，再删除 __home__ 的两处存档记录并重载。 */
     nativeSaveWriteChain = nativeSaveWriteChain
       .catch(function () {})
-      .then(function () { return BBK.deleteHomeNativeSave(global.indexedDB, global.localStorage); })
+      .then(function () { return BBK.deleteHomeNativeSave(global.indexedDB, global.localStorage, dictionaryStorageId); })
       .then(function (ok) {
         if (!ok) {
           nativeSaveResetPending = false;
@@ -1006,7 +1024,7 @@
           global.alert('恢复出厂失败：本地存档删除未完成，请重试。');
           return;
         }
-        removeLS(DICTIONARY_CLOCK_KEY);
+        removeLS(dictionaryClockKey);
         location.reload();
       });
   }
@@ -1021,6 +1039,39 @@
 
   let speechPrimed = false;
   const dictionaryUtterances = new Set();
+  const dialogueQueue = [];
+  let activeDialogue = null;
+  let dialogueTimer = 0;
+  let speakerContext = null;
+  let speakerChannels;
+
+  function unlockSpeaker() {
+    const AudioContext = global.AudioContext || global.webkitAudioContext;
+    if (!AudioContext) return;
+    if (!speakerContext) {
+      speakerContext = new AudioContext();
+      speakerChannels = [0, 1].map(function() {
+        const oscillator = speakerContext.createOscillator();
+        oscillator.type = 'square';
+        const gain = speakerContext.createGain();
+        gain.gain.value = 0;
+        oscillator.connect(gain).connect(speakerContext.destination);
+        oscillator.start();
+        return { oscillator, gain };
+      });
+    }
+    if (speakerContext.state !== 'running') speakerContext.resume().catch(function() {});
+  }
+
+  function playSpeakerNotes(first, second) {
+    if (!speakerChannels) return;
+    const now = speakerContext.currentTime;
+    [first, second].forEach(function(frequency, index) {
+      const channel = speakerChannels[index];
+      if (frequency) channel.oscillator.frequency.setValueAtTime(Math.min(frequency, 16000), now);
+      channel.gain.gain.setTargetAtTime(frequency ? 0.065 : 0, now, 0.003);
+    });
+  }
 
   function primeDictionarySpeech() {
     if (speechPrimed || !global.speechSynthesis || !global.SpeechSynthesisUtterance) return;
@@ -1035,41 +1086,110 @@
 
   function stopDictionarySpeech() {
     if (!dictionaryUtterances.size) return;
+    global.clearTimeout(dialogueTimer);
+    activeDialogue = null;
+    dialogueQueue.length = 0;
     dictionaryUtterances.clear();
     global.speechSynthesis.cancel();
   }
 
-  function speakDictionaryWord(bytes, rate, volume) {
+  function playNextDialogue() {
+    if (activeDialogue || !dialogueQueue.length) return;
+    const utterance = dialogueQueue.shift();
+    activeDialogue = utterance;
+    let deadline = 0;
+    let lastWord = -1;
+
+    function finish(stalled) {
+      if (activeDialogue !== utterance) return;
+      global.clearTimeout(dialogueTimer);
+      activeDialogue = null;
+      dictionaryUtterances.delete(utterance);
+      if (stalled) {
+        // The browser has only this turn, so canceling it keeps our remaining turns intact.
+        global.speechSynthesis.cancel();
+        global.setTimeout(playNextDialogue, 0);
+      } else {
+        playNextDialogue();
+      }
+    }
+
+    function watch(delay) {
+      global.clearTimeout(dialogueTimer);
+      dialogueTimer = global.setTimeout(function () { finish(true); }, delay);
+    }
+
+    utterance.onstart = function () {
+      if (activeDialogue !== utterance) return;
+      const words = utterance.text.split(/\s+/).length;
+      const duration = Math.max(5000, 2000 + 600 * words / utterance.rate);
+      deadline = global.performance.now() + duration;
+      watch(duration);
+    };
+    utterance.onboundary = function (event) {
+      if (activeDialogue !== utterance || !deadline || event.name !== 'word' || event.charIndex <= lastWord) return;
+      lastWord = event.charIndex;
+      watch(Math.min(deadline - global.performance.now(), 3200 / utterance.rate));
+    };
+    utterance.onend = utterance.onerror = function () { finish(false); };
+    watch(8000);
+    global.speechSynthesis.speak(utterance);
+  }
+
+  function speakDictionaryWord(bytes, rate, volume, format, newQuestion, american) {
     if (!speechPrimed || document.hidden || !canAcceptKey() || !BBK.isDictionarySystem(currentRom.id)) return;
-    if (dictionaryUtterances.size >= 6) return;
+    if (newQuestion) stopDictionarySpeech();
+    const dialogue = format === 1;
+    const passage = format === 2;
+    const limit = dialogue || passage ? 32 : 6;
+    if (dictionaryUtterances.size >= limit) return;
     // The Longman firmware inserts syllable breaks, a leading asterisk and
     // homograph numbers in its English headwords.
-    const word = String.fromCharCode.apply(null, bytes).split(',')[0]
-      .replace(/=|^\*|\d+$/g, '').trim();
-    if (!/^[A-Za-z][A-Za-z .'-]*$/.test(word)) return;
+    const raw = passage ? new TextDecoder('gb18030').decode(bytes) : String.fromCharCode.apply(null, bytes);
+    const word = dialogue
+      ? raw.replace(/([\x00-\x1f])[\x80-\xff]+/g, '$1').replace(/-[\x00-\x1f]+(?=[a-z])/gi, '')
+        .replace(/'[\x00-\x20]+(?=(?:s|m|re|ve|d|ll|t)\b)/gi, "'")
+        .replace(/[\x00-\x20\x7f]+/g, ' ').replace(/\s+([.,!?;:])/g, '$1').replace(/\.{2,}/g, '.').trim()
+      : passage ? raw.replace(/[\x00-\x09\x0b-\x0c\x0e-\x20\ufffd]+/g, ' ').trim()
+        : raw.split(',')[0].replace(/=|^\*|\d+$/g, '').trim();
+    if (!(passage ? /\p{L}/u : dialogue ? /^[A-Za-z0-9][ -~]*$/ : /^[A-Za-z][A-Za-z .'-]*$/).test(word)) return;
 
-    const utterance = new global.SpeechSynthesisUtterance(word);
-    utterance.lang = 'en-GB';
-    utterance.rate = rate;
-    utterance.volume = Math.min(1, volume);
+    // Keep long articles in short utterances and split at a word or punctuation when possible.
+    const chunks = passage
+      ? word.split(/[\r\n]+/).flatMap(line => line.trim().match(/.{1,160}(?:\s|[。！？.!?]|$)|.{1,160}/gu) || [])
+      : [word];
     const voices = global.speechSynthesis.getVoices();
-    utterance.voice = voices.find(voice => voice.localService && voice.lang === 'en-GB') ||
-      voices.find(voice => voice.localService && /^en\b/i.test(voice.lang)) || null;
-    utterance.onend = utterance.onerror = function() {
-      dictionaryUtterances.delete(utterance);
-    };
-    dictionaryUtterances.add(utterance);
-    global.speechSynthesis.speak(utterance);
+    for (const chunk of chunks.slice(0, limit - dictionaryUtterances.size)) {
+      const utterance = new global.SpeechSynthesisUtterance(chunk);
+      const chinese = passage && /\p{Script=Han}/u.test(chunk);
+      utterance.lang = chinese ? 'zh-CN' : american ? 'en-US' : 'en-GB';
+      utterance.rate = rate;
+      utterance.volume = Math.min(1, volume);
+      utterance.voice = voices.find(voice => voice.localService && voice.lang === utterance.lang) ||
+        voices.find(voice => voice.localService && (chinese ? /^zh\b/i : /^en\b/i).test(voice.lang)) || null;
+      dictionaryUtterances.add(utterance);
+      if (dialogue) {
+        dialogueQueue.push(utterance);
+        playNextDialogue();
+      } else {
+        utterance.onend = utterance.onerror = function () {
+          dictionaryUtterances.delete(utterance);
+        };
+        global.speechSynthesis.speak(utterance);
+      }
+    }
   }
 
   function sendEmulatorKey(key, nextKey) {
     if (BBK.isDictionarySystem(currentRom.id)) {
+      unlockSpeaker();
       if (key === KEY_SPK) key = KEY_0;
-      if (key === KEY_0 || key === KEY_9) {
+      if (key === KEY_0 || key === KEY_9 || key === KEY_LEFT || key === KEY_RIGHT) {
         stopDictionarySpeech();
         primeDictionarySpeech();
       }
-      if (key === KEY_EXIT) stopDictionarySpeech();
+      if (key === KEY_ENTER) primeDictionarySpeech();
+      if (key === KEY_EXIT || key === KEY_HOME_MENU) stopDictionarySpeech();
     }
     checkpointBeforeInput();
     // wasm 的输入队列逐帧投递，让固件先处理修饰键，再处理方向键。
@@ -1410,9 +1530,23 @@
 
   function pauseEmulator() {
     stopDictionarySpeech();
+    playSpeakerNotes(0, 0);
     if (!running) return;
     running = false;
-    if (animId) cancelAnimationFrame(animId);
+    cancelEmulatorFrame();
+  }
+
+  function scheduleEmulatorFrame() {
+    backgroundFrame = BBK.isDictionarySystem(nativeSaveRomId) && document.hidden;
+    animId = backgroundFrame
+      ? global.setTimeout(function () { frame(global.performance.now()); }, 100)
+      : requestAnimationFrame(frame);
+  }
+
+  function cancelEmulatorFrame() {
+    if (!animId) return;
+    if (backgroundFrame) global.clearTimeout(animId);
+    else cancelAnimationFrame(animId);
     animId = 0;
   }
 
@@ -1444,7 +1578,7 @@
 
   function advanceDictionaryClock(now) {
     if (!dictionaryClockReady) {
-      const offset = Number(readLS(DICTIONARY_CLOCK_KEY));
+      const offset = Number(readLS(dictionaryClockKey));
       dictionaryClockReady = (offset && Number.isSafeInteger(offset) && setDictionaryClock(now, offset)) ||
         setDictionaryClock(now, 0);
       lastDictionaryClockTick = now - now % 1000;
@@ -1469,15 +1603,15 @@
     const now = Date.now();
     advanceDictionaryClock(now);
     const offset = dictionaryClockOffset(now);
-    if (offset !== null) writeLS(DICTIONARY_CLOCK_KEY, String(offset));
+    if (offset !== null) writeLS(dictionaryClockKey, String(offset));
   }
 
   function resumeEmulator() {
-    if (!started || exited || deviceAsleep || running || dialogIsOpen()) return;
+    if (!started || exited || (deviceAsleep && !BBK.isDictionarySystem(nativeSaveRomId)) || running || dialogIsOpen()) return;
     lastFrameTs = 0;
     frameAcc = 0;
     running = true;
-    animId = requestAnimationFrame(frame);
+    scheduleEmulatorFrame();
   }
 
   /* ---------- Power on: show canvas + start the frame loop ---------- */
@@ -1493,11 +1627,19 @@
     resumeEmulator();
   }
 
-  /* wasm 的 0 号键不触发硬件电源：前端用熄屏/暂停保留内存，再次开机继续。 */
+  function showDevicePowerState(asleep) {
+    deviceAsleep = asleep;
+    wrapper.classList.toggle('is-asleep', asleep);
+    devicePowerStatus.textContent = asleep ? '设备已关机，按开关继续' : '设备已开机';
+    clearPressedKeys();
+    if (asleep) stopDictionarySpeech();
+  }
+
   function toggleDevicePower() {
     if (dialogIsOpen() || powerStarting) return;
     if (exited) { location.reload(); return; }
     if (!started) {
+      unlockSpeaker();
       powerStarting = true;
       ensureModule().then(function() {
         setCurrentRom(BBK.HOME_ROM_ID, BBK.HOME_ROM.name);
@@ -1505,10 +1647,12 @@
       }).catch(function() {}).finally(function() { powerStarting = false; });
       return;
     }
-    deviceAsleep = !deviceAsleep;
-    wrapper.classList.toggle('is-asleep', deviceAsleep);
-    devicePowerStatus.textContent = deviceAsleep ? '设备已关机，按开关继续' : '设备已开机';
-    clearPressedKeys();
+    if (BBK.isDictionarySystem(nativeSaveRomId)) {
+      unlockSpeaker();
+      Module._web_keydown(KEY_ON_OFF);
+      return;
+    }
+    showDevicePowerState(!deviceAsleep);
     if (deviceAsleep) {
       pauseEmulator();
       handleAutoSave();
@@ -1535,33 +1679,42 @@
   let frameAcc = 0;
   function frame(ts) {
     if (!running || !started) return;
-    if (BBK.isDictionarySystem(nativeSaveRomId)) {
-      advanceDictionaryClock(Date.now());
-    } else {
-      if (!lastRtcTs || ts < lastRtcTs) lastRtcTs = ts;
-      const rtcSeconds = Math.min(86400, Math.floor((ts - lastRtcTs) / 1000));
-      if (rtcSeconds > 0) {
-        Module._web_tick_rtc(rtcSeconds);
-        lastRtcTs += rtcSeconds * 1000;
-      }
-    }
-    if (!lastFrameTs) lastFrameTs = ts;
-    const plan = planLogicSteps(ts - lastFrameTs, frameAcc, { speed: speedRate });
-    lastFrameTs = ts;
-    frameAcc = plan.acc;
+    const dictionarySystem = BBK.isDictionarySystem(nativeSaveRomId);
     let frameChanged = false;
-    for (let i = 0; i < plan.steps; i += 1) {
-      try {
-        frameChanged = !!Module._web_run_frame() || frameChanged;
-      } catch (e) {
-        // 设备关机 / BRK 会触发 emscripten_force_exit，抛出 ExitStatus；其他异常也一并不再以
-        // uncaught 形式打到控制台，统一在前端浮层提示。status===0 视为正常关机，其余按运行出错处理。
-        if (e && e.name === 'ExitStatus' && e.status === 0) {
-          fatalError('设备已关机', '模拟器已停止运行，点击下方按钮重新开机。');
-        } else {
-          fatalError('运行出错', (e && e.message) ? String(e.message) : String(e));
+    try {
+      if (dictionarySystem) {
+        advanceDictionaryClock(Date.now());
+      } else {
+        if (!lastRtcTs || ts < lastRtcTs) lastRtcTs = ts;
+        const rtcSeconds = Math.min(86400, Math.floor((ts - lastRtcTs) / 1000));
+        if (rtcSeconds > 0) {
+          Module._web_tick_rtc(rtcSeconds);
+          lastRtcTs += rtcSeconds * 1000;
         }
-        return;
+      }
+      if (!lastFrameTs) lastFrameTs = ts;
+      const plan = planLogicSteps(ts - lastFrameTs, frameAcc, {
+        speed: speedRate,
+        maxSteps: backgroundFrame && dictionaryWire ? Math.ceil(60 * speedRate) : undefined
+      });
+      lastFrameTs = ts;
+      frameAcc = plan.acc;
+      for (let i = 0; i < plan.steps; i += 1) {
+        frameChanged = !!Module._web_run_frame() || frameChanged;
+      }
+    } catch (e) {
+      if (e && e.name === 'ExitStatus' && e.status === 0) {
+        fatalError('设备已关机', '模拟器已停止运行，点击下方按钮重新开机。');
+      } else {
+        fatalError('运行出错', (e && e.message) ? String(e.message) : String(e));
+      }
+      return;
+    }
+    if (dictionarySystem) {
+      const asleep = !!Module._web_device_asleep();
+      if (asleep !== deviceAsleep) {
+        showDevicePowerState(asleep);
+        if (asleep) handleAutoSave();
       }
     }
     scheduleNativeSaveIfDirty();
@@ -1574,20 +1727,21 @@
       recoveryHasRendered = true;
       recoveryNeedsInitialCheckpoint = false;
     }
-    animId = requestAnimationFrame(frame);
+    scheduleEmulatorFrame();
   }
 
   /* ---------- Fatal error / power-off: stop the loop and surface in the UI ---------- */
   function fatalError(title, detail) {
     if (exited) return;
     stopDictionarySpeech();
+    playSpeakerNotes(0, 0);
+    disconnectDictionaryLink();
     flushRecoveryCheckpoints();
     persistNativeSave();
     exited = true;
     running = false;
     started = false;
-    if (animId) cancelAnimationFrame(animId);
-    animId = 0;
+    cancelEmulatorFrame();
     canvas.classList.remove('show');
     errorTitle.textContent = title;
     errorDetail.textContent = detail;
@@ -1676,7 +1830,7 @@
       } finally {
         Module._free(ptr);
       }
-      nativeSavePersistedRevision = Module._web_save_ram_revision() >>> 0;
+      nativeSavePersistedRevision = 0;
       return restored;
     });
   }
@@ -1728,6 +1882,7 @@
 
       currentRomData = data.slice(0);
       currentRomFingerprint = BBK.romStorageId(new Uint8Array(data));
+      if (deviceAsleep && BBK.isDictionarySystem(nativeSaveRomId)) showDevicePowerState(false);
 
       nativeSaveSession += 1;
       nativeSaveRomId = romId || '';
@@ -2017,6 +2172,80 @@
     if (file) importDictionaryFile(file);
   });
 
+  /* The firmware still negotiates the transfer over its UART. A channel only
+     acts as the cable between these two independently saved devices. */
+  let dictionaryWire = null;
+
+  function sendDictionarySerial(bytes) {
+    if (dictionaryWire) dictionaryWire.postMessage(bytes);
+  }
+
+  function disconnectDictionaryLink() {
+    if (!dictionaryWire) return;
+    dictionaryWire.postMessage('disconnect');
+    closeDictionaryWire();
+  }
+
+  function closeDictionaryWire() {
+    dictionaryWire.close();
+    dictionaryWire = null;
+    if (Module && !exited) Module._web_serial_disconnect();
+    dictionaryLinkButton.textContent = '设备互传';
+  }
+
+  function connectDictionaryLink(id) {
+    dictionaryWire = new global.BroadcastChannel('bbk4988:serial:' + id);
+    dictionaryLinkButton.textContent = '断开互传';
+    dictionaryWire.onmessage = function(event) {
+      const bytes = event.data;
+      if (bytes === 'disconnect') {
+        closeDictionaryWire();
+        return;
+      }
+      if (!(bytes instanceof Uint8Array) || bytes.length === 0 || bytes.length > 2048 ||
+          !gameLoaded || exited || !BBK.isDictionarySystem(nativeSaveRomId)) return;
+      const ptr = Module._malloc(bytes.length);
+      if (!ptr) return;
+      try {
+        Module.HEAPU8.set(bytes, ptr);
+        Module._web_serial_receive(ptr, bytes.length);
+      } finally {
+        Module._free(ptr);
+      }
+    };
+  }
+
+  dictionaryLinkButton.addEventListener('click', function() {
+    if (dictionaryWire) {
+      disconnectDictionaryLink();
+      dictionaryFileStatus.textContent = '已断开虚拟连线。';
+      dictionaryFileStatus.hidden = false;
+      return;
+    }
+    if (dictionaryPeer) {
+      connectDictionaryLink(dictionaryPeer);
+      return;
+    }
+    const id = Array.from(global.crypto.getRandomValues(new Uint8Array(12)),
+      byte => byte.toString(16).padStart(2, '0')).join('');
+    connectDictionaryLink(id);
+    const url = new URL(location.href);
+    url.searchParams.set('device', id);
+    const linkedWindow = global.open(url.href, 'bbk4988-' + id);
+    dictionaryFileStatus.hidden = false;
+    if (!linkedWindow) {
+      disconnectDictionaryLink();
+      dictionaryFileStatus.textContent = '浏览器拦截了第二台词典，请允许弹出窗口。';
+      return;
+    }
+    dictionaryFileStatus.textContent = '在两台词典的「下载」菜单中分别选择「接收资料」和「发送资料」。';
+    dictionaryLinkButton.blur();
+  });
+  global.addEventListener('pagehide', disconnectDictionaryLink);
+  document.addEventListener('pointerup', function(event) {
+    if (event.isTrusted && BBK.isDictionarySystem(currentRom.id)) unlockSpeaker();
+  }, true);
+
   function handleAutoSave() {
     flushRecoveryCheckpoints();
     if (!gameLoaded || exited) return;
@@ -2026,6 +2255,10 @@
   }
   document.addEventListener('visibilitychange', function () {
     if (document.hidden) handleAutoSave();
+    if (running && BBK.isDictionarySystem(nativeSaveRomId)) {
+      cancelEmulatorFrame();
+      scheduleEmulatorFrame();
+    }
   });
   global.addEventListener('pagehide', handleAutoSave);
 
@@ -2131,7 +2364,8 @@
       if (!btn || !surface.contains(btn) || btn.disabled || btn.dataset.deviceAction) return;
       const key = Number(btn.dataset.key);
       // Touch browsers grant audio activation on release.
-      if ((key === KEY_0 || key === KEY_9) && BBK.isDictionarySystem(currentRom.id)) return;
+      if ((key === KEY_ENTER || key === KEY_0 || key === KEY_9 || key === KEY_LEFT || key === KEY_RIGHT) &&
+          BBK.isDictionarySystem(currentRom.id)) return;
       pointerActivatedKeys.add(btn);
       e.preventDefault();
       btn.blur();
@@ -2223,11 +2457,16 @@
      目录先独立加载；仅当需要进入词典或 ROM 时才下载核心、wasm 与完整 A4988 数据包。 */
   syncInterfaceMode();
   setSpeedRate(readLS(SPEED_STORAGE_KEY), false);
-  restoreCurrentRomFromStorage();
+  if (dictionaryPeer) {
+    setCurrentRom(BBK.HOME_ROM_ID, BBK.HOME_ROM.name);
+    if (typeof global.BroadcastChannel === 'function') connectDictionaryLink(dictionaryPeer);
+  } else {
+    restoreCurrentRomFromStorage();
+  }
   syncTouchpadMode();
   loadCatalog();
 
-  const pendingId = readLS('pendingRomId');
+  const pendingId = dictionaryPeer ? '' : readLS('pendingRomId');
   const pendingName = readLS('pendingRomName');
   let isReload = false;
   try {

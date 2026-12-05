@@ -25,7 +25,7 @@ const emuRuntime = [
     "dialog.css",
     "glue.js",
     "device-skin.js",
-    "assets/bbk-electronic-dictionary-photorealistic.png",
+    "assets/4988_background.png",
     "gam4988.js",
     "gam4988.wasm",
     "gam4988.data.0",

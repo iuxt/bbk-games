@@ -44,7 +44,7 @@ function inputHarness() {
   const context = {
     global: events(), document, realisticDevice, started: true, exited: false, deviceAsleep: false,
     BBK: globalThis.BBK4988Glue, currentRom: { id: '' },
-    KEY_0: 0x31, KEY_9: 0x30, KEY_SPK: 0x07, KEY_EXIT: 0x2e,
+    KEY_0: 0x31, KEY_9: 0x30, KEY_SPK: 0x07, KEY_EXIT: 0x2e, KEY_ENTER: 0x2f, KEY_HOME_MENU: 0x01,
     KEY_SHIFT: 0x28, KEY_SHIFT_4988: 0x2d, KEY_SEARCH: 0x2a, KEY_INSERT: 0x2b, KEY_MODIFY: 0x2c,
     KEY_DEL: 0x2d, KEY_UP: 0x35, KEY_LEFT: 0x37, KEY_DOWN: 0x38, KEY_RIGHT: 0x39,
     toggleDevicePower() { context.deviceAsleep = !context.deviceAsleep; },
@@ -155,15 +155,16 @@ test('search and delete shortcuts ignore browser auto-repeat', () => {
   assert.deepEqual(h.sent, [42, 45]);
 });
 
-test('dictionary pronunciation uses the same native key from F8 and both touch surfaces', () => {
-  const h = inputHarness();
+function installSpeechHarness(h, timers = { clearTimeout() {} }) {
   const utterances = [];
+  let cancellations = 0;
   Object.assign(h.context.global, {
+    ...timers,
     SpeechSynthesisUtterance: class { constructor(text) { this.text = text; } },
     speechSynthesis: {
       speak: utterance => utterances.push(utterance),
       getVoices: () => [],
-      cancel() {},
+      cancel() { cancellations += 1; },
     },
   });
   Object.assign(h.context, {
@@ -174,6 +175,12 @@ test('dictionary pronunciation uses the same native key from F8 and both touch s
   h.context.currentRom.id = h.context.BBK.HOME_ROM_ID;
   vm.runInNewContext(source.slice(source.indexOf('  let speechPrimed'),
     source.indexOf('  function launchHome(')), h.context);
+  return { utterances, cancellations: () => cancellations };
+}
+
+test('dictionary pronunciation uses the same native key from F8 and both touch surfaces', () => {
+  const h = inputHarness();
+  const { utterances } = installSpeechHarness(h);
   h.keydown({ key: 'F8' });
   assert.equal(utterances[0].volume, 0);
   for (const surface of [h.touchpad, h.realisticDevice]) {
@@ -200,6 +207,65 @@ test('dictionary pronunciation uses the same native key from F8 and both touch s
   h.keydown({ key: 'l', ctrlKey: true });
   h.document.handlers.keyup({ key: 'Control' });
   assert.deepEqual(h.sent.slice(3), [1, 45, 45, 55, 40], 'Ctrl 组合键留给浏览器');
+});
+
+test('dialogue speech cleans firmware line breaks and continues after a stalled word', () => {
+  const h = inputHarness();
+  let now = 0;
+  let timerId = 0;
+  const timers = new Map();
+  const { utterances, cancellations } = installSpeechHarness(h, {
+    performance: { now: () => now },
+    setTimeout(callback, delay) {
+      const id = ++timerId;
+      timers.set(id, { callback, at: now + Math.max(0, delay) });
+      return id;
+    },
+    clearTimeout(id) { timers.delete(id); },
+  });
+  function advance(ms) {
+    const end = now + ms;
+    for (;;) {
+      const next = [...timers].sort((a, b) => a[1].at - b[1].at)[0];
+      if (!next || next[1].at > end) break;
+      const [id, { at, callback }] = next;
+      now = at;
+      timers.delete(id);
+      callback();
+    }
+    now = end;
+  }
+
+  h.keydown({ key: 'F8' });
+  h.context.speakDictionaryWord(Buffer.from("I wonder if you'\x00\x01re free on the even-\x00ing of May 5th?"), 1, 1, 1);
+  h.context.speakDictionaryWord(Buffer.from("Certainly. Just a\x00 moment. ... That'\x00s it."), 1, 1, 1);
+  h.context.speakDictionaryWord(Buffer.from('Thank you.'), 1, 1, 1);
+  const spoken = () => utterances.filter(item => item.volume > 0).map(item => item.text);
+  assert.deepEqual(spoken(), ["I wonder if you're free on the evening of May 5th?"]);
+
+  const first = utterances[1];
+  first.onstart();
+  first.onboundary({ name: 'word', charIndex: 12 });
+  advance(3199);
+  assert.equal(cancellations(), 0);
+  first.onboundary({ name: 'word', charIndex: 12 });
+  advance(1);
+  assert.equal(cancellations(), 1);
+  assert.deepEqual(spoken(), [
+    "I wonder if you're free on the evening of May 5th?",
+    "Certainly. Just a moment. That's it.",
+  ]);
+  first.onend();
+  assert.equal(spoken().length, 2, 'A late event from the canceled utterance cannot advance the queue');
+
+  utterances[2].onend();
+  assert.equal(spoken().at(-1), 'Thank you.');
+  h.context.speakDictionaryWord(Buffer.from('This turn was still queued.'), 1, 1, 1);
+  h.keydown({ key: 'Escape' });
+  utterances[3].onend();
+  advance(10000);
+  assert.equal(cancellations(), 2);
+  assert.equal(spoken().length, 3, 'Exit clears both the active turn and the pending turns');
 });
 
 test('终曲 shortcut compatibility follows ROM content and reaches both input surfaces', () => {
@@ -330,7 +396,7 @@ test('photo keyboard follows the physical 4988 key layout and stays inside the d
 
 test('front-view skin uses the full image coordinate system without leveling transforms', () => {
   const skin = globalThis.BBK4988Skin;
-  assert.match(skin.photo.src, /bbk-electronic-dictionary-photorealistic\.png/);
+  assert.equal(skin.photo.src, 'assets/4988_background.png');
   assert.deepEqual(skin.photo.crop, { x: 0, y: 0, width: 1254, height: 1254 });
   assert.equal(skin.photo.width, skin.photo.crop.width);
   assert.equal(skin.photo.height, skin.photo.crop.height);
@@ -405,6 +471,8 @@ test('power button suspends and resumes the same runtime and respects open dialo
   let blank = false;
   const context = vm.createContext({
     started: true, exited: false, deviceAsleep: false, powerStarting: false,
+    BBK: globalThis.BBK4988Glue, nativeSaveRomId: 'example',
+    stopDictionarySpeech() {},
     dialogIsOpen: () => false,
     wrapper: { classList: { toggle(name, value) { blank = value; } } },
     devicePowerStatus: {}, clearPressedKeys() {},
@@ -412,7 +480,7 @@ test('power button suspends and resumes the same runtime and respects open dialo
     resumeEmulator() { calls.push('resume'); },
     handleAutoSave() { calls.push('save'); },
   });
-  vm.runInContext(source.slice(source.indexOf('  function toggleDevicePower()'), source.indexOf('  function resetDevice()')), context);
+  vm.runInContext(source.slice(source.indexOf('  function showDevicePowerState('), source.indexOf('  function resetDevice()')), context);
   vm.runInContext('toggleDevicePower()', context);
   assert.equal(blank, true);
   assert.equal(context.started, true);

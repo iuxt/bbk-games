@@ -26,6 +26,233 @@ async function createModule(options = {}) {
   });
 }
 
+function withWasmBytes(mod, bytes, action) {
+  const ptr = mod._malloc(bytes.byteLength);
+  try {
+    mod.HEAPU8.set(bytes, ptr);
+    return action(ptr, bytes.byteLength);
+  } finally {
+    mod._free(ptr);
+  }
+}
+
+async function createDictionary(options) {
+  const mod = await createModule(options);
+  assert.equal(withWasmBytes(mod, biosBytes, mod._web_init), 0);
+  return mod;
+}
+
+function stepDictionaries(count, ...devices) {
+  for (let i = 0; i < count; i++) {
+    for (const device of devices) device._web_run_frame();
+  }
+}
+
+function bootDictionaries(...devices) {
+  stepDictionaries(240, ...devices);
+  devices.forEach(device => device._web_keydown(0x26)); // N at the memory prompt.
+  stepDictionaries(1800, ...devices);
+  devices.forEach(device => device._web_keydown(0x01)); // 目录
+  stepDictionaries(240, ...devices);
+}
+
+test("A4988 key tones, inactivity shutdown and scheduled alarm wake use the firmware", async () => {
+  const notes = [];
+  const mod = await createDictionary({ onSpeaker(first, second) { notes.push([first, second]); } });
+  bootDictionaries(mod);
+  function keys(...codes) {
+    for (const code of codes) {
+      mod._web_keydown(code);
+      stepDictionaries(180, mod);
+    }
+  }
+  notes.length = 0;
+  keys(0x01);
+  assert.ok(notes.some(([first]) => first > 0), "A native key starts the speaker");
+  assert.deepEqual(notes.at(-1), [0, 0], "The firmware ends the key tone");
+  assert.equal(mod._web_set_clock(2004, 275, 12 * 3600 + 29 * 60), 1);
+  keys(0x3a, 0x0b, 0x09, 0x2f); // 工具 → 时间助手 → 日程 → 添加
+  keys(0x38, 0x38, 0x38, 0x2f, 0x2f, 0x2f); // 铃声提醒，保存 12:30 日程
+  keys(0x2e, 0x01, 0x00);
+  assert.equal(mod._web_device_asleep(), 1);
+  notes.length = 0;
+  mod._web_tick_rtc(60);
+  stepDictionaries(300, mod);
+  assert.equal(mod._web_device_asleep(), 0, "The saved alarm wakes the dictionary");
+  assert.ok(new Set(notes.filter(([first, second]) => first || second).map(String)).size > 2,
+    "The alarm drives a changing two-channel melody");
+  keys(0x2e, 0x01);
+  mod._web_tick_rtc(300);
+  stepDictionaries(30, mod);
+  assert.equal(mod._web_device_asleep(), 1, "The stock inactivity countdown powers the dictionary off");
+  keys(0x01);
+  assert.equal(mod._web_device_asleep(), 1, "Normal keys leave it asleep");
+  keys(0x00);
+  assert.equal(mod._web_device_asleep(), 0);
+});
+
+test("A4988 listening playback passes the displayed English dialogue to browser speech", async () => {
+  const spoken = [];
+  const mod = await createDictionary({
+    onDictionarySpeech(bytes, _rate, _volume, dialogue) {
+      if (dialogue) spoken.push(Buffer.from(bytes).toString("ascii").replaceAll("\0", " "));
+    },
+  });
+  bootDictionaries(mod);
+  function press(key, count = 200) {
+    mod._web_keydown(key);
+    stepDictionaries(count, mod);
+  }
+  function screen() {
+    const start = mod._web_get_framebuffer_rgba();
+    return mod.HEAPU8.slice(start, start + 159 * 96 * 4);
+  }
+  for (const key of [0x3b, 0x3b, 0x3b, 0x2f, 0x08, 0x08]) press(key); // 听力 → 日常用语 → 问候·寒暄 → 初次见面
+
+  const firstTurn = screen();
+  press(0x31, 24); // 0 发音
+  assert.equal(spoken.length, 1, "The speaker key reads the visible turn without waiting for the DSP");
+  assert.match(spoken[0], /^Mr\. Brown, may I/);
+  press(0x38, 24);
+  assert.notDeepEqual(screen(), firstTurn, "Down still changes the displayed turn immediately after speaking");
+  press(0x31, 24);
+  assert.equal(spoken.length, 2);
+  assert.match(spoken[1], /^Hello\. Nice to/);
+  const secondTurn = screen();
+  press(0x2e, 24);
+  assert.notDeepEqual(screen(), secondTurn, "Escape still leaves the lesson after speaking");
+
+  press(0x08);
+  spoken.length = 0;
+  press(0x37); // ←发音
+  press(0x39, 450); // 单句→
+  assert.equal(spoken.length, 1, "Single playback reads the selected turn");
+  assert.match(spoken[0], /^Mr\. Brown, may I/);
+  spoken.length = 0;
+  press(0x37, 450); // ←全文
+  assert.equal(spoken.length, 4, "All four speaker turns in this lesson reach browser speech");
+});
+
+test("A4988 dictation reads each quiz answer twice and signals when the question changes", async () => {
+  const spoken = [];
+  const mod = await createDictionary({
+    onDictionarySpeech(bytes, _rate, _volume, _dialogue, newQuestion) {
+      spoken.push([Buffer.from(bytes).toString("ascii"), Boolean(newQuestion)]);
+    },
+  });
+  bootDictionaries(mod);
+  function press(key) {
+    mod._web_keydown(key);
+    stepDictionaries(300, mod);
+  }
+  for (let i = 0; i < 5; i++) press(0x3b); // 学习
+  press(0x08); // 听写测验
+  assert.deepEqual(spoken, [], "The range selector has no active question yet");
+  press(0x2f);
+  assert.deepEqual(spoken.splice(0), [["a", true], ["a", false]]);
+  press(0x18); // Answer "a": the firmware automatically advances.
+  assert.deepEqual(spoken.splice(0), [["due", true], ["due", false]]);
+  press(0x2f); // Skip to the next question.
+  assert.deepEqual(spoken, [["catch", true], ["catch", false]]);
+});
+
+test("A4988 speaks the current entry in additional dictionary and reading apps", async (t) => {
+  const cases = [
+    { name: "国际音标", page: 5, keys: [0x0c, 0x08, 0x08], expected: [/^bed$/] },
+    { name: "万用词汇", page: 0, keys: [0x30, 0x09, 0x08], expected: [/^broccoli$/] },
+    { name: "现代汉语", page: 0, keys: [0x0b, 0x19, 0x1d, 0x17, 0x09, 0x2f], expected: [/^时$/] },
+    { name: "现汉汉英", page: 0, keys: [0x0c, 0x19, 0x1d, 0x17, 0x08, 0x2f], expected: [/^是$/] },
+    { name: "成语词典", page: 0, keys: [0x0e, 0x19, 0x1d, 0x17, 0x08, 0x2f], expected: [/^唉声叹气$/] },
+    { name: "无内置录音的词条", page: 0, keys: [0x0f, 0x19, 0x1d, 0x17, 0x08, 0x2f], expected: [/^SBS$/] },
+    { name: "英美对照", page: 5, keys: [0x0f, 0x08, 0x08, 0x2f], expected: [/^about$/, /^around$/] },
+    { name: "英语语法", page: 5, keys: [0x0d, 0x08, 0x08], expected: [/^In English,.*use an article/] },
+    { name: "社交礼仪", page: 5, keys: [0x0e, 0x08, 0x08], expected: [/^When talking to strangers/] },
+    { name: "唐诗欣赏", page: 6, keys: [0x08, 0x2f, 0x2f, 0x2f], expected: [/登乐游原.*夕阳无限好/] },
+    { name: "宋词欣赏", page: 6, keys: [0x09, 0x2f, 0x2f, 0x2f], expected: [/苏幕遮.*碧云天/] },
+    { name: "中国文化", page: 6, keys: [0x0a, 0x2f, 0x2f], expected: [/中国创世神话之一/] },
+    { name: "成语故事", page: 6, keys: [0x0b, 0x2f, 0x2f], expected: [/春秋时，齐国攻打鲁国/] },
+    {
+      name: "电子图书", page: 10, keys: [0x08, 0x08, 0x2f, 0x2f],
+      book: "HELLO BOOK. This is a reading sample.", expected: [/^HELLO BOOK\. This is a reading sample\.$/],
+    },
+  ];
+  for (const { name, page, keys, expected, book } of cases) {
+    await t.test(name, async () => {
+      const spoken = [];
+      const mod = await createDictionary({
+        onDictionarySpeech(bytes, _rate, _volume, format, _restart, american) {
+          const text = new TextDecoder(format === 2 ? "gb18030" : "utf-8").decode(bytes);
+          spoken.push({ text: text.trim(), american: Boolean(american) });
+        },
+      });
+      bootDictionaries(mod);
+      if (book) {
+        const file = globalThis.BBK4988Glue.makeDictionaryBook("READ BOOK", book);
+        assert.equal(withWasmBytes(mod, file, mod._web_install_file), 0x3f);
+      }
+      function press(key, count = 160) {
+        mod._web_keydown(key);
+        stepDictionaries(count, mod);
+      }
+      for (let i = 0; i < page; i++) press(0x3b, 50);
+      for (const key of keys) press(key);
+      spoken.length = 0;
+      press(0x31);
+      assert.equal(spoken.length, expected.length);
+      for (let i = 0; i < expected.length; i++) assert.match(spoken[i].text, expected[i]);
+      if (name === "英美对照") assert.deepEqual(spoken.map(word => word.american), [false, true]);
+      if (name === "无内置录音的词条") {
+        spoken.length = 0;
+        press(0x30);
+        assert.deepEqual(spoken.map(word => word.text), ["SBS", "SBS", "SBS"]);
+        spoken.length = 0;
+        press(0x2e);
+        press(0x31);
+        assert.deepEqual(spoken, [], "Returning to the index must not read the old headword");
+      }
+    });
+  }
+});
+
+test("Two A4988 firmwares send a previously imported TXT book through their native UART", async () => {
+  let receiver;
+  const sender = await createDictionary({
+    onSerialBytes(bytes) { withWasmBytes(receiver, bytes, receiver._web_serial_receive); },
+  });
+  receiver = await createDictionary({
+    onSerialBytes(bytes) { withWasmBytes(sender, bytes, sender._web_serial_receive); },
+  });
+  bootDictionaries(sender, receiver);
+  const book = globalThis.BBK4988Glue.makeDictionaryBook("LINK BOOK", "Hello from unit A!");
+  const oldBook = book.slice();
+  oldBook[4] = 0;
+  assert.equal(withWasmBytes(sender, oldBook, sender._web_install_file), 0x3f);
+  function flashImage(device) {
+    return withWasmBytes(device, new Uint8Array(device._web_save_ram_size()), (ptr, length) => {
+      device._web_save_ram(ptr);
+      return Buffer.from(device.HEAPU8.slice(ptr, ptr + length));
+    });
+  }
+  assert.equal(withWasmBytes(sender, flashImage(sender), sender._web_load_save_ram), 1);
+  assert.equal(sender._web_save_ram_revision(), 1, "The legacy Web book header was migrated");
+  assert.equal(flashImage(receiver).includes(book), false);
+
+  function press(device, key, steps = 30) {
+    device._web_keydown(key);
+    stepDictionaries(steps, sender, receiver);
+  }
+  for (const device of [sender, receiver]) {
+    press(device, 0x3a, 10);
+    press(device, 0x3a, 10); // 下载
+  }
+  press(receiver, 0x0a); // 接收资料
+  press(sender, 0x0b); // 发送资料
+  press(sender, 0x2f, 100);
+  press(sender, 0x2f, 400);
+  assert.equal(flashImage(receiver).includes(book), true, "Receiver Flash contains the intact native TXT");
+  assert.ok(receiver._web_save_ram_revision() > 0, "Receiving commits the book to Flash");
+});
+
 test("EEBBK runtime stays lazy and excludes the MEMFS preload runtime", () => {
   const markup = fs.readFileSync("eebbk/index.html", "utf8");
   assert.doesNotMatch(markup, /<script[^>]+gam4988\.js/);
