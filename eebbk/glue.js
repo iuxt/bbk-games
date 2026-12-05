@@ -840,7 +840,7 @@
     if (runtimeScriptPromise) return runtimeScriptPromise;
     runtimeScriptPromise = new Promise(function (resolve, reject) {
       const script = document.createElement('script');
-      script.src = 'gam4988.js?v=7';
+      script.src = 'gam4988.js?v=8';
       script.async = true;
       script.onload = function () { resolve(); };
       script.onerror = function () { reject(new Error('模拟器核心下载失败')); };
@@ -867,10 +867,11 @@
       .then(function () {
         return global.Gam4988Module({
           locateFile: function (path) {
-            return path === 'gam4988.wasm' ? 'gam4988.wasm?v=7' : path;
+            return path === 'gam4988.wasm' ? 'gam4988.wasm?v=8' : path;
           },
           onDictionarySpeech: speakDictionaryWord,
           onSpeaker: playSpeakerNotes,
+          onKeyTone: playKeyTone,
           onSerialBytes: sendDictionarySerial,
           print: function(text) { console.log('[C] ' + text); },
           printErr: function(text) {
@@ -1044,6 +1045,8 @@
   let dialogueTimer = 0;
   let speakerContext = null;
   let speakerChannels;
+  let nextKeyToneTime = 0;
+  const keyToneOscillators = new Set();
 
   function unlockSpeaker() {
     const AudioContext = global.AudioContext || global.webkitAudioContext;
@@ -1071,6 +1074,39 @@
       if (frequency) channel.oscillator.frequency.setValueAtTime(Math.min(frequency, 16000), now);
       channel.gain.gain.setTargetAtTime(frequency ? 0.065 : 0, now, 0.003);
     });
+  }
+
+  function playKeyTone(frequency, duration) {
+    if (!speakerContext || !frequency || !duration) return;
+    const start = Math.max(speakerContext.currentTime, nextKeyToneTime);
+    const end = start + duration;
+    const edge = Math.min(0.002, duration / 3);
+    nextKeyToneTime = end + 0.004;
+
+    const oscillator = speakerContext.createOscillator();
+    oscillator.type = 'square';
+    oscillator.frequency.value = frequency;
+    const gain = speakerContext.createGain();
+    gain.gain.setValueAtTime(0, start);
+    gain.gain.linearRampToValueAtTime(0.065, start + edge);
+    gain.gain.setValueAtTime(0.065, end - edge);
+    gain.gain.linearRampToValueAtTime(0, end);
+    oscillator.connect(gain).connect(speakerContext.destination);
+    keyToneOscillators.add(oscillator);
+    oscillator.onended = function () {
+      keyToneOscillators.delete(oscillator);
+      oscillator.disconnect();
+      gain.disconnect();
+    };
+    oscillator.start(start);
+    oscillator.stop(end);
+  }
+
+  function stopSpeaker() {
+    playSpeakerNotes(0, 0);
+    for (const oscillator of keyToneOscillators) oscillator.stop();
+    keyToneOscillators.clear();
+    nextKeyToneTime = 0;
   }
 
   function primeDictionarySpeech() {
@@ -1530,7 +1566,7 @@
 
   function pauseEmulator() {
     stopDictionarySpeech();
-    playSpeakerNotes(0, 0);
+    stopSpeaker();
     if (!running) return;
     running = false;
     cancelEmulatorFrame();
@@ -1734,7 +1770,7 @@
   function fatalError(title, detail) {
     if (exited) return;
     stopDictionarySpeech();
-    playSpeakerNotes(0, 0);
+    stopSpeaker();
     disconnectDictionaryLink();
     flushRecoveryCheckpoints();
     persistNativeSave();

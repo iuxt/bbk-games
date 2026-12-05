@@ -56,7 +56,38 @@ function bootDictionaries(...devices) {
   stepDictionaries(240, ...devices);
 }
 
-test("A4988 key tones, inactivity shutdown and scheduled alarm wake use the firmware", async () => {
+test("A4988 reports one short tone per accepted key and honors the native sound switch", async () => {
+  const taps = [];
+  const melody = [];
+  const mod = await createDictionary({
+    onKeyTone(frequency, duration) { taps.push([frequency, duration]); },
+    onSpeaker(first, second) { melody.push([first, second]); },
+  });
+  bootDictionaries(mod);
+  taps.length = 0;
+  melody.length = 0;
+  for (let i = 0; i < 12; i++) mod._web_keydown(0x01);
+  stepDictionaries(30, mod);
+  assert.deepEqual(taps, Array.from({ length: 12 }, () => [3276.8, 0.016]));
+  assert.deepEqual(melody, [], "Key pulses do not also go through the continuous melody output");
+
+  function press(...keys) {
+    for (const key of keys) {
+      mod._web_keydown(key);
+      stepDictionaries(120, mod);
+    }
+  }
+  press(0x3a, 0x09, 0x0c, 0x38, 0x3b, 0x2f); // 工具 → 系统设置 → 声音开关 → 按键音效关
+  taps.length = 0;
+  press(0x38, 0x35);
+  assert.deepEqual(taps, [], "Keys stay silent after turning key sounds off");
+  press(0x0c, 0x38, 0x3b, 0x2f); // Turn key sounds back on.
+  taps.length = 0;
+  press(0x38);
+  assert.deepEqual(taps, [[3276.8, 0.016]]);
+});
+
+test("A4988 inactivity shutdown and scheduled alarm wake use the firmware", async () => {
   const notes = [];
   const mod = await createDictionary({ onSpeaker(first, second) { notes.push([first, second]); } });
   bootDictionaries(mod);
@@ -66,10 +97,6 @@ test("A4988 key tones, inactivity shutdown and scheduled alarm wake use the firm
       stepDictionaries(180, mod);
     }
   }
-  notes.length = 0;
-  keys(0x01);
-  assert.ok(notes.some(([first]) => first > 0), "A native key starts the speaker");
-  assert.deepEqual(notes.at(-1), [0, 0], "The firmware ends the key tone");
   assert.equal(mod._web_set_clock(2004, 275, 12 * 3600 + 29 * 60), 1);
   keys(0x3a, 0x0b, 0x09, 0x2f); // 工具 → 时间助手 → 日程 → 添加
   keys(0x38, 0x38, 0x38, 0x2f, 0x2f, 0x2f); // 铃声提醒，保存 12:30 日程

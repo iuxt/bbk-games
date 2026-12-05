@@ -82,6 +82,8 @@
 #define SYSTEM_EVENTS 0x201e
 #define SYSTEM_SLEEPING 0x08
 #define AUDIO_FLAGS 0x201b
+#define AUDIO_KEY_PENDING 0x01
+#define AUDIO_KEY_ENABLED 0x04
 #define AUTO_POWER_DELAY 0x2027
 #define AUTO_POWER_COUNT 0x2028
 #define SERIAL_FIFO_SIZE 2048
@@ -130,6 +132,8 @@ static unsigned headword_fallback_frames, headword_fallback_repeats;
 static unsigned melody_counter;
 static unsigned melody_ticks;
 static unsigned speaker_voice[2];
+static bool key_tone_irq;
+static bool key_tone_active;
 static uint8_t serial_input[SERIAL_FIFO_SIZE], serial_output[SERIAL_FIFO_SIZE];
 static unsigned serial_head, serial_size, serial_output_size;
 static unsigned serial_rx_delay;
@@ -201,6 +205,7 @@ static void reset_peripherals(void)
 {
     melody_counter = melody_ticks = 0;
     speaker_voice[0] = speaker_voice[1] = 0;
+    key_tone_irq = key_tone_active = false;
     serial_head = serial_size = serial_output_size = serial_rx_delay = 0;
     dialogue_speech_requested = false;
     headword_fallback_frames = headword_fallback_repeats = 0;
@@ -237,6 +242,12 @@ static void s6502_push(uint8_t val)
 static bool sys_halt_p(void)
 {
     return sys.ram[_SYSCON] & 0x08;
+}
+
+static double speaker_frequency(unsigned divider)
+{
+    /* Each output toggles on overflow of its eight-bit divider. */
+    return divider ? 65536.0 / (256 - divider) : 0;
 }
 
 static inline uint32_t PA(uint16_t addr)
@@ -590,7 +601,17 @@ static void ram_write(uint16_t addr, uint8_t val)
     if (addr == _MTCT) {
         melody_counter = val;
         melody_ticks = 0;
+        if (key_tone_irq) {
+            key_tone_irq = false;
+            key_tone_active = true;
+            /* The key branch of the melody IRQ programs a complete short pulse.
+               Report it here so consecutive pulses survive frame batching. */
+            EM_ASM({
+                if (Module.onKeyTone) Module.onKeyTone($0, $1);
+            }, speaker_frequency(sys.ram[_ML1D]), (256 - val) / 1000.0);
+        }
     }
+    if (addr == _ML1D || (addr == _AUDCON && !(val & 0x80))) key_tone_active = false;
     if (addr == _URCON1 && !(val & UART_ENABLED)) {
         serial_head = serial_size = serial_rx_delay = 0;
     }
@@ -905,6 +926,7 @@ static void sys_isr()
         idx = 0x0c; /* UART receive vector at $0330 */
     } else if ((sys.ram[_TISR] & 0x20) && (sys.ram[_TIER] & 0x20)) {
         idx = 0x11;
+        key_tone_irq = native_device() && (sys.ram[AUDIO_FLAGS] & AUDIO_KEY_PENDING);
     } else if ((sys.ram[_TISR] & 0x80) && (sys.ram[_TIER] & 0x80)) {
         idx = 0x10;
     } else if ((sys.ram[_TISR] & 0x40) && (sys.ram[_TIER] & 0x40)) {
@@ -1044,8 +1066,8 @@ static void sys_keydown(uint8_t key)
         sys.ram[AUTO_POWER_COUNT] = sys.ram[AUTO_POWER_DELAY];
         /* The Web already delivers a debounced key to the firmware buffer.
            Mirror the native keypad interrupt's melody start as well. */
-        if (sys.ram[AUDIO_FLAGS] & 4) {
-            sys.ram[AUDIO_FLAGS] |= 1;
+        if (sys.ram[AUDIO_FLAGS] & AUDIO_KEY_ENABLED) {
+            sys.ram[AUDIO_FLAGS] |= AUDIO_KEY_PENDING;
             sys.ram[_AUDCON] |= 0xc0;
             sys.ram[_TIER] |= 0x20;
             sys.ram[_ML1D] = sys.ram[_ML2D] = 0;
@@ -1364,15 +1386,14 @@ static void output_peripherals(void)
         }, serial_output, serial_output_size);
         serial_output_size = 0;
     }
-    unsigned first = sys.ram[_AUDCON] & 0x80 ? sys.ram[_ML1D] : 0;
+    unsigned first = (sys.ram[_AUDCON] & 0x80) && !key_tone_active ? sys.ram[_ML1D] : 0;
     unsigned second = sys.ram[_AUDCON] & 0x40 ? sys.ram[_ML2D] : 0;
     if (first == speaker_voice[0] && second == speaker_voice[1]) return;
     speaker_voice[0] = first;
     speaker_voice[1] = second;
-    /* Each output toggles on overflow of its eight-bit divider. */
     EM_ASM({
         if (Module.onSpeaker) Module.onSpeaker($0, $1);
-    }, first ? 65536.0 / (256 - first) : 0, second ? 65536.0 / (256 - second) : 0);
+    }, speaker_frequency(first), speaker_frequency(second));
 }
 
 /* The A4988's file directory and two allocation tables use logical Flash
