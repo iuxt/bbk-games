@@ -194,16 +194,28 @@ test("A4988 speaks the current entry in additional dictionary and reading apps",
     { name: "英美对照", page: 5, keys: [0x0f, 0x08, 0x08, 0x2f], expected: [/^about$/, /^around$/] },
     { name: "英语语法", page: 5, keys: [0x0d, 0x08, 0x08], expected: [/^In English,.*use an article/] },
     { name: "社交礼仪", page: 5, keys: [0x0e, 0x08, 0x08], expected: [/^When talking to strangers/] },
-    { name: "唐诗欣赏", page: 6, keys: [0x08, 0x2f, 0x2f, 0x2f], expected: [/登乐游原.*夕阳无限好/] },
-    { name: "宋词欣赏", page: 6, keys: [0x09, 0x2f, 0x2f, 0x2f], expected: [/苏幕遮.*碧云天/] },
-    { name: "中国文化", page: 6, keys: [0x0a, 0x2f, 0x2f], expected: [/中国创世神话之一/] },
-    { name: "成语故事", page: 6, keys: [0x0b, 0x2f, 0x2f], expected: [/春秋时，齐国攻打鲁国/] },
+    {
+      name: "唐诗欣赏", page: 6, keys: [0x08, 0x2f, 0x2f, 0x2f], expected: [/登乐游原.*夕阳无限好/],
+      next: [/^蝉.*本以高难饱/, /^风雨.*销愁又几千。$/, /^夜雨寄北.*巴山夜雨涨秋池/],
+    },
+    {
+      name: "宋词欣赏", page: 6, keys: [0x09, 0x2f, 0x2f, 0x2f], expected: [/苏幕遮.*碧云天/],
+      next: [/^渔家傲.*塞下秋来风景异/, /^御街行.*纷纷坠叶飘香砌/],
+    },
+    {
+      name: "中国文化", page: 6, keys: [0x0a, 0x2f, 0x2f], expected: [/中国创世神话之一/],
+      next: [/中国创世神话之一，最早记录在《淮南子/],
+    },
+    {
+      name: "成语故事", page: 6, keys: [0x0b, 0x2f, 0x2f], expected: [/春秋时，齐国攻打鲁国/],
+      next: [/战国时，齐国国君齐威王/],
+    },
     {
       name: "电子图书", page: 10, keys: [0x08, 0x08, 0x2f, 0x2f],
       book: "HELLO BOOK. This is a reading sample.", expected: [/^HELLO BOOK\. This is a reading sample\.$/],
     },
   ];
-  for (const { name, page, keys, expected, book } of cases) {
+  for (const { name, page, keys, expected, next, book } of cases) {
     await t.test(name, async () => {
       const spoken = [];
       const mod = await createDictionary({
@@ -227,6 +239,24 @@ test("A4988 speaks the current entry in additional dictionary and reading apps",
       press(0x31);
       assert.equal(spoken.length, expected.length);
       for (let i = 0; i < expected.length; i++) assert.match(spoken[i].text, expected[i]);
+      if (next) {
+        for (const passage of next) {
+          spoken.length = 0;
+          press(0x39); // → 下一篇
+          press(0x31);
+          assert.equal(spoken.length, 1, "The newly opened passage can be read aloud");
+          assert.match(spoken[0].text, passage);
+        }
+        spoken.length = 0;
+        press(0x37); // ← 上一篇
+        press(0x31);
+        assert.equal(spoken.length, 1);
+        assert.match(spoken[0].text, next.at(-2) ?? expected[0]);
+        spoken.length = 0;
+        press(0x2e);
+        press(0x31);
+        assert.deepEqual(spoken, [], "The index must not read the last opened passage");
+      }
       if (name === "英美对照") assert.deepEqual(spoken.map(word => word.american), [false, true]);
       if (name === "无内置录音的词条") {
         spoken.length = 0;

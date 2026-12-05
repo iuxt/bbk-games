@@ -102,7 +102,10 @@
 #define PRACTICAL_VOCABULARY_RECORD 0x175b
 #define DOCUMENT_TEXT_POINTER 0x17e7
 #define VIEWER_TEXT_POINTER 0x1829
-#define REFERENCE_ARTICLE_POINTER 0x16a8
+#define REFERENCE_TEXT_POINTER 0x16b7
+#define REFERENCE_ROM_START 0x7bd000
+#define REFERENCE_ROM_LIMIT 0x7fd000
+#define REFERENCE_LINE_BYTES 20
 #define BOOK_WINDOW_POINTER 0x1758
 #define BOOK_WINDOW 0x2c00
 #define BOOK_WINDOW_TEXT 0x2c0c
@@ -412,17 +415,17 @@ static void speak_open_dictionary_text(void)
     } else if (bank == 0x0fdc && ram_word(BOOK_WINDOW_POINTER) == BOOK_WINDOW) {
         /* The native TXT reader fills a new text window as the book scrolls. */
         speak_buffered_text(sys.ram + BOOK_WINDOW_TEXT, BOOK_PAGE_BYTES);
-    } else if (bank == 0x7f8 || bank == 0x7ef || bank == 0x7bd || bank == 0x7e1) {
-        /* The reference viewer reads articles directly from the dictionary
-           ROM. Check that its pointer lies in the active reference module. */
-        unsigned addr = ram_word(REFERENCE_ARTICLE_POINTER) |
-                        (sys.ram[REFERENCE_ARTICLE_POINTER + 2] << 16);
-        unsigned limit = (bank + 4) << 12;
-        if (addr < (bank << 12) || addr + 2 >= limit) return;
-        const uint8_t *text = channel_rom(addr);
-        /* The first two bytes are the line count cached by the open viewer. */
-        if (text && (text[0] || text[1]) && (text[0] | (text[1] << 8)) == ram_word(DOCUMENT_TEXT_POINTER))
-            speak_buffered_text(text + 2, limit - addr - 2);
+    } else if ((sys.ram[_PB] >> 6) == 3 &&
+               bank >= (REFERENCE_ROM_START >> 12) && bank < (REFERENCE_ROM_LIMIT >> 12)) {
+        /* The viewer updates this pointer and remaps its ROM window when
+           moving to another article. The text starts after the line count. */
+        unsigned addr = PA(ram_word(REFERENCE_TEXT_POINTER));
+        if (addr < REFERENCE_ROM_START + 2 || addr >= REFERENCE_ROM_LIMIT) return;
+        const uint8_t *record = channel_rom(addr - 2);
+        unsigned lines = ram_word(DOCUMENT_TEXT_POINTER);
+        unsigned length = lines * REFERENCE_LINE_BYTES;
+        if (length && length <= REFERENCE_ROM_LIMIT - addr && (record[0] | (record[1] << 8)) == lines)
+            speak_buffered_text(record + 2, length);
     }
 }
 
