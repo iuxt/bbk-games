@@ -41,6 +41,14 @@ export function loadEngine(lib) {
     };
     sandbox.window = sandbox;
     engine.runInNewContext(sandbox);
+    const { fmj } = sandbox["game.core"];
+    // Existing isolated tests override sysRandom to supply specific rolls.
+    // Otherwise use the game's actual 32-bit stream, including for full battles.
+    const host = sandbox.sysRandom;
+    const damage = fmj.combat.actions.CalcDamage;
+    const roll = damage.roll.bind(damage);
+    damage.roll = () => sandbox.sysRandom === host ? roll() :
+        Math.floor(sandbox.sysRandom() * fmj.lib.DatLib.Companion.instance.combatVersion.rollCount);
     return sandbox;
 }
 

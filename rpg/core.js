@@ -68328,6 +68328,7 @@ window["game.core"] = function(_, Typescript) {
   var joinToString = Typescript.typescript.collections.joinToString_fmv235$;
   var firstOrNull = Typescript.typescript.collections.firstOrNull_2p1efm$;
   var reversed = Typescript.typescript.ranges.reversed_zf1xzc$;
+  var indexOf = Typescript.typescript.collections.indexOf_bv23uc$;
   var first_0 = Typescript.typescript.collections.first_2p1efm$;
   var get_indices_0 = Typescript.typescript.collections.get_indices_tmsbgo$;
   var toMutableList = Typescript.typescript.collections.toMutableList_4c7yge$;
@@ -68370,6 +68371,7 @@ window["game.core"] = function(_, Typescript) {
   var get_indices_2 = Typescript.typescript.collections.get_indices_m7z4lg$;
   var step = Typescript.typescript.ranges.step_xsgg7u$;
   var copyOfRange = Typescript.typescript.collections.copyOfRange_ietg8x$;
+  var singleOrNull = Typescript.typescript.collections.singleOrNull_2p1efm$;
   var slice = Typescript.typescript.collections.slice_6bjbi1$;
   var round = Typescript.typescript.math.round_14dthe$;
   var filterNotNull_0 = Typescript.typescript.sequences.filterNotNull_q2m9h7$;
@@ -68400,7 +68402,7 @@ window["game.core"] = function(_, Typescript) {
   var last = Typescript.typescript.collections.last_2p1efm$;
   var sliceArray_0 = Typescript.typescript.collections.sliceArray_dww5cs$;
   var toTypedArray = Typescript.typescript.collections.toTypedArray_964n91$;
-  var indexOf = Typescript.typescript.collections.indexOf_jlnu8a$;
+  var indexOf_0 = Typescript.typescript.collections.indexOf_jlnu8a$;
   var slice_0 = Typescript.typescript.collections.slice_dww5cs$;
   var toByteArray_0 = Typescript.typescript.collections.toByteArray_vn5r1x$;
   var MutableList = Typescript.typescript.collections.MutableList;
@@ -69182,6 +69184,7 @@ window["game.core"] = function(_, Typescript) {
   MainGame.prototype.start = function () {
     this.setupGlobalWindow_0();
     GameSettings_getInstance().initialize();
+    CombatRandom_getInstance().restore(0);
     this.listenUIEvents();
     var scr = new ScreenAnimation(this, 247);
     this.screenStack_0.pushScreen_2o7n0o$(scr);
@@ -70548,15 +70551,35 @@ window["game.core"] = function(_, Typescript) {
       rate = 1.0;
     if (allowMiss === void 0)
       allowMiss = true;
+    return this.physicalHit_h16xw4$_0(other, power, rate, allowMiss, true);
+  };
+  FightingCharacter.prototype.attackGroup_3pet29$ = function (targets, power) {
+    if (power === void 0)
+      power = this.computedAttack;
+    var tmp$, tmp$_0;
+    tmp$ = targets.iterator();
+    while (tmp$.hasNext()) {
+      var target = tmp$.next();
+      this.physicalHit_h16xw4$_0(target, power, 1.0, true, false);
+    }
+    tmp$_0 = targets.iterator();
+    while (tmp$_0.hasNext()) {
+      var target_0 = tmp$_0.next();
+      target_0.receiveHitEffects_chdx5z$(this.atbuff);
+    }
+  };
+  FightingCharacter.prototype.physicalHit_h16xw4$_0 = function (other, power, rate, allowMiss, applyEffects) {
     var guard = CombatRules_getInstance().guarded_qwqr58$(this, other);
     var roll = GameSettings_getInstance().useOriginalDamageFormula ? CalcDamage_getInstance().roll() : 0;
     if (allowMiss && CalcDamage_getInstance().missed_fm3x23$(this, other, roll, false)) {
       other.missed = true;
+      if (applyEffects && Typescript.isType(this, Player) && GameSettings_getInstance().useOriginalDamageFormula)
+        return other.receiveHitEffects_chdx5z$(this.atbuff);
       return new BuffMan();
     }
     var damage = numberToInt(CalcDamage_getInstance().physical_hdu2zj$(power, other, roll, guard) * rate);
     other.hp = other.hp - damage | 0;
-    return other.receiveHitEffects_chdx5z$(this.atbuff);
+    return applyEffects ? other.receiveHitEffects_chdx5z$(this.atbuff) : new BuffMan();
   };
   FightingCharacter.prototype.receiveHitEffects_chdx5z$ = function (effects, thrown) {
     if (thrown === void 0)
@@ -70564,7 +70587,7 @@ window["game.core"] = function(_, Typescript) {
     if (!GameSettings_getInstance().useOriginalDamageFormula) {
       return this.beAttackedWithBuff_ila1b3$(effects, thrown ? 0 : this.luck);
     }
-    if (!this.isAlive || !CombatRules_getInstance().inflictsStatus_vux9f0$(this.luck, CalcDamage_getInstance().roll()))
+    if ((effects.mask() & 15) === 0 || !CombatRules_getInstance().inflictsStatus_vux9f0$(this.luck, CalcDamage_getInstance().roll()) || !this.isAlive)
       return new BuffMan();
     return this.beAttackedWithBuff_ila1b3$(effects, 0);
   };
@@ -70914,6 +70937,7 @@ window["game.core"] = function(_, Typescript) {
   function Monster() {
     Monster$Companion_getInstance();
     FightingCharacter.call(this);
+    this.battleSlot_8be2vx$ = -1;
     this.mIQ = 0;
     this.money_mfcpdz$_0 = 0;
     this.exp_81bzzq$_0 = 0;
@@ -70959,7 +70983,15 @@ window["game.core"] = function(_, Typescript) {
     if (this.mCarryGoods1_0[0] === 0 || this.mCarryGoods1_0[1] === 0 || this.mCarryGoods1_0[2] === 0) {
       return null;
     }
-    if (random() < 0.2) {
+    if (GameSettings_getInstance().useOriginalDamageFormula) {
+      var r = CombatRandom_getInstance().next();
+      var divisor = attacker.luck > this.luck ? 3 : 2;
+      var a = attacker.luck;
+      var tmp$_0 = r % JsMath.max(a, 1) + 1 | 0;
+      var a_0 = this.luck;
+      if (tmp$_0 <= r % JsMath.max(a_0, 1) || r % divisor === 0)
+        return null;
+    } else if (random() < 0.2) {
       return null;
     }
     tmp$ = this.mCarryGoods1_0;
@@ -72448,6 +72480,10 @@ window["game.core"] = function(_, Typescript) {
         return true;
       }
       this.postAction_0 = null;
+      if (GameSettings_getInstance().useOriginalDamageFormula && !this.mCombat_0.isAnyPlayerAlive_8be2vx$) {
+        this.cancelRemainingActions_0();
+        return false;
+      }
       if (this.mCombat_0.isAllMonsterDead_8be2vx$) {
         this.cancelRemainingActions_0();
         return false;
@@ -72639,7 +72675,7 @@ window["game.core"] = function(_, Typescript) {
       return this.parent_4ej3zv$_0;
     }
   });
-  Object.defineProperty(Combat.prototype, 'isAnyPlayerAlive_0', {
+  Object.defineProperty(Combat.prototype, 'isAnyPlayerAlive_8be2vx$', {
     configurable: true,
     get: function () {
       var $receiver = this.mPlayerList_0;
@@ -72780,7 +72816,7 @@ window["game.core"] = function(_, Typescript) {
           arr[tmp$_1 = i, i = tmp$_1 + 1 | 0, tmp$_1] = p_0;
         }
       }
-      return arr[Combat$Companion_getInstance().sRandom_0.nextInt_za3lpa$(cnt)];
+      return arr[GameSettings_getInstance().useOriginalDamageFormula ? CalcDamage_getInstance().roll() % cnt : Combat$Companion_getInstance().sRandom_0.nextInt_za3lpa$(cnt)];
     }
   });
   function Combat$CombatState(name, ordinal) {
@@ -73239,7 +73275,7 @@ window["game.core"] = function(_, Typescript) {
             gl.addAll_brywnq$(gm.equipList);
             this.mCombatSuccess_0 = new CombatSuccess(this, this.mWinExp_0, this.mWinMoney_0, gl, lvuplist);
           } else {
-            if (this.isAnyPlayerAlive_0) {
+            if (this.isAnyPlayerAlive_8be2vx$) {
               this.mRoundCnt_0 = this.mRoundCnt_0 + 1 | 0;
               if (this.mMaxRound_0 > 0 && this.mRoundCnt_0 >= this.mMaxRound_0) {
                 println('[Combat] Max rounds reached (' + this.mRoundCnt_0 + '/' + this.mMaxRound_0 + '), ending combat');
@@ -73393,13 +73429,21 @@ window["game.core"] = function(_, Typescript) {
   }
   Combat.prototype.monsterAction_78i5a$ = function (monster) {
     var tmp$, tmp$_0;
+    monster.battleSlot_8be2vx$ = this.mMonsterList_0.indexOf_11rb$(monster);
     var choice = CalcDamage_getInstance().roll() % 100;
     var magic = CombatRules_getInstance().monsterMagic_x0u6i5$(monster, choice);
     var target = Combat$monsterAction$target(choice);
     if (Typescript.isType(magic, MagicRestore) || Typescript.isType(magic, MagicEnhance) || Typescript.isType(magic, MagicAuxiliary)) {
-      if (magic.isForAll)
+      if (magic.isForAll) {
+        CombatRules_getInstance().spellGuards_udialv$(monster, this.mPlayerList_0, null);
         return new ActionMagicHelpAll(monster, this.mMonsterList_0, magic);
+      }
       var target_0 = (tmp$ = target(this.mMonsterList_0)) != null ? tmp$ : monster;
+      var player = getOrNull(this.mPlayerList_0, indexOf(this.mMonsterList_0, target_0));
+      if (player != null)
+        CombatRules_getInstance().guarded_qwqr58$(monster, player);
+      else
+        CalcDamage_getInstance().roll();
       return new ActionMagicHelpOne(monster, target_0, magic);
     }
     if (Typescript.isType(magic, MagicAttack) && magic.isForAll)
@@ -73409,7 +73453,7 @@ window["game.core"] = function(_, Typescript) {
       return new ActionNop(monster);
     }
     var target_1 = tmp$_0;
-    return Typescript.isType(magic, MagicAttack) ? new ActionMagicAttackOne(monster, target_1, magic) : new ActionPhysicalAttackOne(monster, target_1);
+    return Typescript.isType(magic, MagicAttack) ? new ActionMagicAttackOne(monster, target_1, magic, this.mPlayerList_0) : new ActionPhysicalAttackOne(monster, target_1);
   };
   Combat.prototype.generateMonsterActionSimplified_0 = function (monster, targetPlayer) {
     var tmp$, tmp$_0, tmp$_1, tmp$_2;
@@ -73735,7 +73779,7 @@ window["game.core"] = function(_, Typescript) {
     else if (Typescript.isType(lastAction, ActionMagicAttackOne)) {
       var magic = lastAction.magic_8be2vx$;
       if (hasAliveEnemies && player.mp >= magic.costMp && !player.isSealed) {
-        tmp$_5 = (tmp$_0 = this.firstAliveMonster) != null ? new ActionMagicAttackOne(player, tmp$_0, magic) : null;
+        tmp$_5 = (tmp$_0 = this.firstAliveMonster) != null ? new ActionMagicAttackOne(player, tmp$_0, magic, this.mMonsterList_0) : null;
       } else
         tmp$_5 = null;
     } else if (Typescript.isType(lastAction, ActionMagicAttackAll)) {
@@ -74236,27 +74280,40 @@ window["game.core"] = function(_, Typescript) {
     this.sIsFighting_0 = true;
     combat.prepareForNewCombat_0();
   };
+  function Combat$Companion$StartNewRandomCombat$pick(closure$original, this$Combat$) {
+    return function (range) {
+      return closure$original ? CalcDamage_getInstance().roll() % range : this$Combat$.sRandom_0.nextInt_za3lpa$(range);
+    };
+  }
+  function Combat$Companion$StartNewRandomCombat$encounter(closure$original, closure$combatProbability, closure$pick, this$Combat$) {
+    return function () {
+      return closure$original && closure$combatProbability <= 0 ? closure$pick(100) <= 3 : closure$pick(this$Combat$.COMBAT_PROBABILITY_0) === 0;
+    };
+  }
   Combat$Companion.prototype.StartNewRandomCombat = function () {
     var instance = this.sInstance_0;
     var combatProbability = sysGetCombatProbability();
     if (combatProbability > 0) {
       this.COMBAT_PROBABILITY_0 = combatProbability;
     }
+    var original = GameSettings_getInstance().useOriginalDamageFormula;
+    var pick = Combat$Companion$StartNewRandomCombat$pick(original, this);
+    var encounter = Combat$Companion$StartNewRandomCombat$encounter(original, combatProbability, pick, this);
     var tmp$ = this.globalDisableFighting_0 || !this.sIsEnable_0 || instance == null;
     if (!tmp$) {
       tmp$ = instance.mMonsterType_0.length === 0;
     }
-    if (tmp$ || this.sRandom_0.nextInt_za3lpa$(this.COMBAT_PROBABILITY_0) !== 0) {
+    if (tmp$ || !encounter()) {
       this.sIsFighting_0 = false;
       return false;
     }
     instance.mMonsterList_0.clear();
-    var i = this.sRandom_0.nextInt_za3lpa$(3);
+    var i = pick(3);
     var tmp$_0;
     tmp$_0 = (new IntRange(0, i)).iterator();
     while (tmp$_0.hasNext()) {
       var element = tmp$_0.next();
-      var x = this.sRandom_0.nextInt_za3lpa$(instance.mMonsterType_0.length);
+      var x = pick(instance.mMonsterType_0.length);
       var res = DatLib$Companion_getInstance().getRes_2et8c9$(DatLib$ResType$ARS_getInstance(), 3, instance.mMonsterType_0[x]);
       if (Typescript.isType(res, Monster)) {
         instance.mMonsterList_0.add_11rb$(res);
@@ -74357,11 +74414,75 @@ window["game.core"] = function(_, Typescript) {
     simpleName: 'Combat',
     interfaces: [CombatUI$CallBack, BaseScreen]
   };
+  function CombatRandom() {
+    CombatRandom_instance = this;
+    this.state_tmfqq7$_0 = 0;
+    this.calls_xjp4x9$_0 = 0;
+  }
+  Object.defineProperty(CombatRandom.prototype, 'state', {
+    configurable: true,
+    get: function () {
+      return this.state_tmfqq7$_0;
+    },
+    set: function (state) {
+      this.state_tmfqq7$_0 = state;
+    }
+  });
+  Object.defineProperty(CombatRandom.prototype, 'calls', {
+    configurable: true,
+    get: function () {
+      return this.calls_xjp4x9$_0;
+    },
+    set: function (calls) {
+      this.calls_xjp4x9$_0 = calls;
+    }
+  });
+  CombatRandom.prototype.restore = function (value) {
+    this.state = value;
+    this.calls = 0;
+  };
+  CombatRandom.prototype.next = function () {
+    var tmp$;
+    var previous = this.state;
+    this.state = (typeof (tmp$ = Math.imul(previous, 1103515245)) === 'number' ? tmp$ : throwCCE()) + 12345 | 0;
+    this.calls = this.calls + 1 | 0;
+    return (this.state >>> 16) % DatLib$Companion_getInstance().instance.combatVersion.rollCount;
+  };
+  CombatRandom.$metadata$ = {
+    kind: Kind_OBJECT,
+    simpleName: 'CombatRandom',
+    interfaces: []
+  };
+  var CombatRandom_instance = null;
+  function CombatRandom_getInstance() {
+    if (CombatRandom_instance === null) {
+      new CombatRandom();
+    }
+    return CombatRandom_instance;
+  }
   function CombatRules() {
     CombatRules_instance = this;
   }
   CombatRules.prototype.guarded_qwqr58$ = function (src, dst) {
     return GameSettings_getInstance().useOriginalDamageFormula && Typescript.isType(src, Monster) && Typescript.isType(dst, Player) && (dst.isDefending || (!dst.isConfusing && !dst.isSleeping && CalcDamage_getInstance().roll() % 100 > 90));
+  };
+  CombatRules.prototype.spellGuards_udialv$ = function (src, slots, single) {
+    var guards = Typescript.booleanArray(slots.size);
+    var i = 0;
+    for (var tmp$ = slots.iterator(); tmp$.hasNext(); ++i) {
+      var target = tmp$.next();
+      if (single != null && target !== single)
+        continue;
+      if (!target.isAlive && !target.isDefending)
+        CalcDamage_getInstance().roll();
+      else
+        guards[i] = this.guarded_qwqr58$(src, target);
+    }
+    if (single == null) {
+      for (var i_0 = slots.size; i_0 < 3; i_0++)
+        CalcDamage_getInstance().roll();
+    }
+    return guards;
   };
   CombatRules.prototype.inflictsStatus_vux9f0$ = function (luck, roll) {
     return roll % 90 > JsMath.min(luck, 60);
@@ -74569,12 +74690,13 @@ window["game.core"] = function(_, Typescript) {
     simpleName: 'Action',
     interfaces: []
   };
-  function ActionCoopMagic(initiator, party, magic, targets, isSingleTarget) {
+  function ActionCoopMagic(initiator, party, magic, opponents, targets, isSingleTarget) {
     ActionCoopMagic$Companion_getInstance();
     Action.call(this);
     this.initiator = initiator;
     this.party_0 = party;
     this.magic_8be2vx$ = magic;
+    this.opponents_0 = opponents;
     this.isSingleTarget_2ttc7h$_0 = isSingleTarget;
     this.mAttacker = this.initiator;
     this.mState_0 = ActionCoopMagic$Companion_getInstance().STATE_MOV_0;
@@ -74780,57 +74902,52 @@ window["game.core"] = function(_, Typescript) {
     var mgc = this.magic_8be2vx$;
     if (GameSettings_getInstance().useOriginalDamageFormula) {
       if (mgc != null) {
-        mgc.useCoop_h32lzv$(this.initiator, this.mMonsters_0);
+        mgc.useCoop_6cewpc$(this.initiator, this.opponents_0, this.isSingleTarget ? this.mMonster_8be2vx$ : null);
       } else {
-        var power = {v: 0};
+        var power = 0;
         var first = this.party_0.indexOf_11rb$(this.initiator);
         tmp$_3 = this.party_0.size;
         for (var i_3 = first; i_3 < tmp$_3; i_3++) {
           var member = this.party_0.get_za3lpa$(i_3);
           var shift = i_3 - first | 0;
           var bonus = member.computedAttack - member.attack & 65535;
-          power.v = power.v + ((member.attack >> shift) + (bonus >> shift)) | 0;
+          power = power + ((member.attack >> shift) + (bonus >> shift)) | 0;
         }
-        var tmp$_8;
-        tmp$_8 = this.mMonsters_0.iterator();
-        while (tmp$_8.hasNext()) {
-          var element_1 = tmp$_8.next();
-          this.initiator.attackWithPower_43wh17$(element_1, power.v & 65535);
-        }
+        this.initiator.attackGroup_3pet29$(this.mMonsters_0, power & 65535);
       }
     } else {
-      var tmp$_9;
-      tmp$_9 = this.mActors_8be2vx$.iterator();
-      while (tmp$_9.hasNext()) {
-        var element_2 = tmp$_9.next();
-        var player = element_2;
+      var tmp$_8;
+      tmp$_8 = this.mActors_8be2vx$.iterator();
+      while (tmp$_8.hasNext()) {
+        var element_1 = tmp$_8.next();
+        var player = element_1;
         if (mgc != null) {
           if (this.isSingleTarget) {
-            mgc.use_qwqr58$(element_2, this.mMonster_8be2vx$);
+            mgc.use_qwqr58$(element_1, this.mMonster_8be2vx$);
           } else {
-            mgc.use_h32lzv$(element_2, this.mMonsters_0);
+            mgc.use_h32lzv$(element_1, this.mMonsters_0);
           }
         } else {
-          var tmp$_10;
-          tmp$_10 = this.mMonsters_0.iterator();
-          while (tmp$_10.hasNext()) {
-            var element_3 = tmp$_10.next();
-            player.attack_6u7vdj$(element_3, 1.6);
+          var tmp$_9;
+          tmp$_9 = this.mMonsters_0.iterator();
+          while (tmp$_9.hasNext()) {
+            var element_2 = tmp$_9.next();
+            player.attack_6u7vdj$(element_2, 1.6);
           }
         }
       }
     }
+    var tmp$_10;
+    tmp$_10 = this.mMonsters_0.iterator();
+    while (tmp$_10.hasNext()) {
+      var element_3 = tmp$_10.next();
+      this.mRaiseAnimations.add_11rb$(element_3.diffToAnimation_6taknv$());
+    }
     var tmp$_11;
-    tmp$_11 = this.mMonsters_0.iterator();
+    tmp$_11 = this.mActors_8be2vx$.iterator();
     while (tmp$_11.hasNext()) {
       var element_4 = tmp$_11.next();
       this.mRaiseAnimations.add_11rb$(element_4.diffToAnimation_6taknv$());
-    }
-    var tmp$_12;
-    tmp$_12 = this.mActors_8be2vx$.iterator();
-    while (tmp$_12.hasNext()) {
-      var element_5 = tmp$_12.next();
-      this.mRaiseAnimations.add_11rb$(element_5.diffToAnimation_6taknv$());
     }
     this.mAni_0.start();
   };
@@ -74959,7 +75076,7 @@ window["game.core"] = function(_, Typescript) {
     var actors = tmp$_2;
     var magic = original ? leader.equippedCoopMagic() : (tmp$_0 = Typescript.isType(tmp$ = leader.equipmentsArray[0], GoodsDecorations) ? tmp$ : null) != null ? tmp$_0.coopMagic : null;
     var all = original && ((tmp$_1 = magic != null ? magic.isForAll : null) != null ? tmp$_1 : leader.hasAtbuff_za3lpa$(FightingCharacter$Companion_getInstance().BUFF_MASK_ALL));
-    return new ActionCoopMagic(leader, actors, magic, all ? monsters : listOf(target), !all);
+    return new ActionCoopMagic(leader, actors, magic, monsters, all ? monsters : listOf(target), !all);
   };
   ActionCoopMagic$Companion.$metadata$ = {
     kind: Kind_OBJECT,
@@ -75172,7 +75289,10 @@ window["game.core"] = function(_, Typescript) {
         destination.add_11rb$(element_1);
     }
     var aliveTargets = destination;
-    this.magic_8be2vx$.use_h32lzv$(attacker, aliveTargets);
+    if (Typescript.isType(attacker, Monster) && GameSettings_getInstance().useOriginalDamageFormula)
+      this.magic_8be2vx$.use_h32lzv$(attacker, this.mTargets);
+    else
+      this.magic_8be2vx$.use_h32lzv$(attacker, aliveTargets);
     this.mRaiseAnimations.add_11rb$(attacker.diffToAnimation_6taknv$());
     var tmp$_6 = this.mRaiseAnimations;
     var destination_0 = ArrayList_init_0(collectionSizeOrDefault(aliveTargets, 10));
@@ -75282,10 +75402,13 @@ window["game.core"] = function(_, Typescript) {
     simpleName: 'ActionMagicAttackAll',
     interfaces: [ActionMultiTarget]
   };
-  function ActionMagicAttackOne(attacker, target, magic) {
+  function ActionMagicAttackOne(attacker, target, magic, opponents) {
     ActionMagicAttackOne$Companion_getInstance();
+    if (opponents === void 0)
+      opponents = listOf(target);
     ActionSingleTarget.call(this, attacker, target);
     this.magic_8be2vx$ = magic;
+    this.opponents_0 = opponents;
     this.mState_0 = 1;
     this.mAni_0 = null;
     this.mAniX_0 = 0;
@@ -75332,7 +75455,7 @@ window["game.core"] = function(_, Typescript) {
     (tmp$_0 = this.mAni_0) != null ? (tmp$_0.start(), Unit) : null;
     (tmp$_1 = this.mAni_0) != null ? (tmp$_1.setIteratorNum_za3lpa$(2), Unit) : null;
     if (Typescript.isType(this.magic_8be2vx$, MagicAttack)) {
-      this.magic_8be2vx$.use_qwqr58$(attacker, target);
+      this.magic_8be2vx$.useSingle_g4hnjn$(attacker, target, this.opponents_0);
     }
     this.mAniX_0 = target.combatX;
     this.mAniY_0 = target.combatY - (ensureNotNull(target.fightingSprite).height / 2 | 0) | 0;
@@ -75843,17 +75966,26 @@ window["game.core"] = function(_, Typescript) {
     while (tmp$_1.hasNext()) {
       var element_0 = tmp$_1.next();
       element_0.backupStatus();
-      attacker.attack_6u7vdj$(element_0);
     }
-    var tmp$_2 = this.mRaiseAnimations;
+    if (GameSettings_getInstance().useOriginalDamageFormula && Typescript.isType(attacker, Player))
+      attacker.attackGroup_3pet29$(aliveTargets);
+    else {
+      var tmp$_2;
+      tmp$_2 = aliveTargets.iterator();
+      while (tmp$_2.hasNext()) {
+        var element_1 = tmp$_2.next();
+        attacker.attack_6u7vdj$(element_1);
+      }
+    }
+    var tmp$_3 = this.mRaiseAnimations;
     var destination_0 = ArrayList_init_0(collectionSizeOrDefault(aliveTargets, 10));
-    var tmp$_3;
-    tmp$_3 = aliveTargets.iterator();
-    while (tmp$_3.hasNext()) {
-      var item = tmp$_3.next();
+    var tmp$_4;
+    tmp$_4 = aliveTargets.iterator();
+    while (tmp$_4.hasNext()) {
+      var item = tmp$_4.next();
       destination_0.add_11rb$(item.diffToAnimation_6taknv$(true));
     }
-    tmp$_2.addAll_brywnq$(destination_0);
+    tmp$_3.addAll_brywnq$(destination_0);
   };
   ActionPhysicalAttackAll.prototype.update_s8cxhz$ = function (delta) {
     ActionMultiTarget.prototype.update_s8cxhz$.call(this, delta);
@@ -76012,7 +76144,14 @@ window["game.core"] = function(_, Typescript) {
   ActionSelfHurt.prototype.preproccess = function () {
     var target = this.mTarget;
     target.backupStatus();
-    target.attack_6u7vdj$(target, void 0, false);
+    if (GameSettings_getInstance().useOriginalDamageFormula) {
+      var player = Typescript.isType(target, Player);
+      var power = target.computedAttack;
+      var base = power / ((target.computedDefend >> (player ? 2 : 3)) + 1 | 0) | 0;
+      var extra = CalcDamage_getInstance().roll() % ((power >> (player ? 4 : 2)) + 1 | 0);
+      target.hp = target.hp - (base + extra & 65535) | 0;
+    } else
+      target.attack_6u7vdj$(target, void 0, false);
     this.mRaiseAnimations.add_11rb$(target.diffToAnimation_6taknv$());
   };
   ActionSelfHurt.prototype.update_s8cxhz$ = function (delta) {
@@ -76139,13 +76278,20 @@ window["game.core"] = function(_, Typescript) {
     }
     if (this.weapon_8be2vx$.affectHp < 0)
       attacker.backupStatus();
+    var rollStatus = GameSettings_getInstance().useOriginalDamageFormula && (this.weapon_8be2vx$.buff.mask() & 15) !== 0;
     var tmp$_3;
     tmp$_3 = this.mTargets.iterator();
     while (tmp$_3.hasNext()) {
       var element_0 = tmp$_3.next();
       if (element_0.isAlive) {
         this.weapon_8be2vx$.attack_qwqr58$(attacker, element_0);
+      } else if (rollStatus) {
+        CalcDamage_getInstance().roll();
       }
+    }
+    if (rollStatus) {
+      for (var i = this.mTargets.size; i < 3; i++)
+        CalcDamage_getInstance().roll();
     }
     var tmp$_4 = this.mRaiseAnimations;
     var $receiver = this.mTargets;
@@ -76727,7 +76873,7 @@ window["game.core"] = function(_, Typescript) {
     }
   });
   CalcDamage.prototype.roll = function () {
-    return this.random_0.nextInt_za3lpa$(this.version_0.rollCount);
+    return CombatRandom_getInstance().next();
   };
   Object.defineProperty(CalcDamage.prototype, 'checkMiss_0', {
     configurable: true,
@@ -76745,8 +76891,18 @@ window["game.core"] = function(_, Typescript) {
       }
     }
   });
-  CalcDamage.prototype.magicRoll_qpjxya$ = function (target) {
-    return Typescript.isType(target, Player) && !this.version_0.legacy && !this.checkMiss_0 ? 0 : this.roll();
+  CalcDamage.prototype.magicRoll_qwqr58$ = function (src, target) {
+    var tmp$, tmp$_0;
+    if (!Typescript.isType(target, Player) || this.version_0.legacy || this.checkMiss_0)
+      return this.roll();
+    if (this.version_0 === CombatVersion$V13_getInstance() && Typescript.isType(src, Monster)) {
+      tmp$ = src.battleSlot_8be2vx$;
+      tmp$_0 = (0 <= tmp$ && tmp$ <= 2);
+    } else
+      tmp$_0 = false;
+    if (tmp$_0)
+      return 34601 + (6 * src.battleSlot_8be2vx$ | 0) | 0;
+    return 0;
   };
   CalcDamage.prototype.missed_fm3x23$ = function (src, dst, roll, magic) {
     if (!GameSettings_getInstance().useOriginalDamageFormula) {
@@ -77498,7 +77654,7 @@ window["game.core"] = function(_, Typescript) {
     this.this$CombatUI = this$CombatUI;
   }
   CombatUI$MainMenu$onKeyUp$lambda$ObjectLiteral$onItemSelected$ObjectLiteral.prototype.onCharacterSelected_qpjxya$ = function (fc) {
-    this.this$CombatUI.onActionSelected_0(new ActionMagicAttackOne(this.closure$player, fc, this.closure$magic));
+    this.this$CombatUI.onActionSelected_0(new ActionMagicAttackOne(this.closure$player, fc, this.closure$magic, this.this$CombatUI.mMonsterList_0));
   };
   CombatUI$MainMenu$onKeyUp$lambda$ObjectLiteral$onItemSelected$ObjectLiteral.$metadata$ = {
     kind: Kind_CLASS,
@@ -80709,7 +80865,7 @@ window["game.core"] = function(_, Typescript) {
     }
     if (this.affectMp < 0)
       attacker.mp = attacker.mp - this.affectMp | 0;
-    if (other.isAlive)
+    if (other.isAlive || GameSettings_getInstance().useOriginalDamageFormula)
       other.receiveHitEffects_chdx5z$(this.buff, true);
   };
   Throwable_0.$metadata$ = {
@@ -83702,54 +83858,122 @@ window["game.core"] = function(_, Typescript) {
     src.mp = src.mp - this.costMp | 0;
     this.applyAttack_0(src, dst);
   };
-  MagicAttack.prototype.useCoop_h32lzv$ = function (src, dst) {
+  MagicAttack.prototype.useSingle_g4hnjn$ = function (src, target, opponents) {
+    if (!GameSettings_getInstance().useOriginalDamageFormula || !opponents.contains_11rb$(target)) {
+      this.use_qwqr58$(src, target);
+      return;
+    }
+    src.mp = src.mp - this.costMp | 0;
+    this.applyNative_0(src, opponents, target);
+  };
+  MagicAttack.prototype.useCoop_6cewpc$ = function (src, opponents, single) {
     src.payCoopCost_kcn2v3$(this.costMp);
-    this.applyAttack_0(src, dst);
+    this.applyNative_0(src, opponents, single);
   };
   MagicAttack.prototype.applyAttack_0 = function (src, dst) {
     var tmp$, tmp$_0;
-    var original = GameSettings_getInstance().useOriginalDamageFormula;
-    var effects = original ? null : this.buff_0;
+    if (GameSettings_getInstance().useOriginalDamageFormula) {
+      this.applyNative_0(src, dst, null);
+      return;
+    }
+    var effects = this.buff_0;
     tmp$ = dst.iterator();
     while (tmp$.hasNext()) {
       var target = tmp$.next();
-      var guard = CombatRules_getInstance().guarded_qwqr58$(src, target);
-      var roll = original ? CalcDamage_getInstance().magicRoll_qpjxya$(target) : 0;
-      if (CalcDamage_getInstance().missed_fm3x23$(src, target, roll, true)) {
+      if (CalcDamage_getInstance().missed_fm3x23$(src, target, 0, true)) {
         target.missed = true;
         continue;
       }
-      if (original) {
-        var hp = coerceAtMost(CalcDamage_getInstance().magic_8lt584$(abs(this.mHp_0), src, target, roll, false, guard), target.hp);
-        var mp = coerceAtMost(CalcDamage_getInstance().magic_8lt584$(abs(this.mMp_0), src, target, roll, true, guard), target.mp);
-        target.hp = target.hp - hp | 0;
-        target.mp = target.mp - mp | 0;
-        if (this.mHp_0 < 0 || this.mMp_0 < 0) {
-          src.hp = coerceAtMost(src.hp + hp | 0, src.maxHP);
-          src.mp = src.mp + mp | 0;
-        }
-      } else {
-        var a = src.lingli - target.lingli | 0;
-        var add = JsMath.max(a, 0) / 100;
-        if (target.level <= 8)
-          tmp$_0 = 1;
-        else if (target.level <= 16)
-          tmp$_0 = 2;
-        else
-          tmp$_0 = 3;
-        var rate = tmp$_0;
-        var hp_0 = this.mHp_0 < 0 ? Typescript.imul(this.mHp_0, rate) : this.mHp_0 + numberToInt(this.mHp_0 * add) | 0;
-        target.hp = target.hp - abs(hp_0) | 0;
-        if (hp_0 < 0)
-          src.hp = src.hp - hp_0 | 0;
-        var tmp$_1 = target.mp;
-        var a_0 = this.mMp_0 + numberToInt(this.mMp_0 * add) | 0;
-        target.mp = tmp$_1 - JsMath.max(a_0, 0) | 0;
-      }
-      if (original)
-        this.applySpellEffects_0(target);
+      var a = src.lingli - target.lingli | 0;
+      var add = JsMath.max(a, 0) / 100;
+      if (target.level <= 8)
+        tmp$_0 = 1;
+      else if (target.level <= 16)
+        tmp$_0 = 2;
       else
-        target.beAttackedWithBuff_ila1b3$(ensureNotNull(effects));
+        tmp$_0 = 3;
+      var rate = tmp$_0;
+      var hp = this.mHp_0 < 0 ? Typescript.imul(this.mHp_0, rate) : this.mHp_0 + numberToInt(this.mHp_0 * add) | 0;
+      target.hp = target.hp - abs(hp) | 0;
+      if (hp < 0)
+        src.hp = src.hp - hp | 0;
+      var tmp$_1 = target.mp;
+      var a_0 = this.mMp_0 + numberToInt(this.mMp_0 * add) | 0;
+      target.mp = tmp$_1 - JsMath.max(a_0, 0) | 0;
+      target.beAttackedWithBuff_ila1b3$(effects);
+    }
+  };
+  MagicAttack.prototype.applyNative_0 = function (src, slots, single) {
+    var tmp$;
+    var hp = new Int32Array(slots.size);
+    var mp = new Int32Array(slots.size);
+    var missed = Typescript.booleanArray(slots.size);
+    var guardTarget = this.isForAll ? null : single != null ? single : singleOrNull(slots);
+    var guards = Typescript.isType(src, Monster) ? CombatRules_getInstance().spellGuards_udialv$(src, slots, guardTarget) : null;
+    var i = 0;
+    for (var tmp$_0 = slots.iterator(); tmp$_0.hasNext(); ++i) {
+      var target = tmp$_0.next();
+      var tmp$_1;
+      if (!target.isAlive)
+        continue;
+      var guard = (tmp$_1 = guards != null ? guards[i] : null) != null ? tmp$_1 : false;
+      var roll = CalcDamage_getInstance().magicRoll_qwqr58$(src, target);
+      missed[i] = CalcDamage_getInstance().missed_fm3x23$(src, target, roll, true);
+      if (missed[i]) {
+        if (this.mHp_0 !== 0)
+          hp[i] = 65535;
+        if (this.mMp_0 !== 0)
+          mp[i] = 65535;
+      } else {
+        hp[i] = coerceAtMost(CalcDamage_getInstance().magic_8lt584$(abs(this.mHp_0), src, target, roll, false, guard), target.hp);
+        mp[i] = coerceAtMost(CalcDamage_getInstance().magic_8lt584$(abs(this.mMp_0), src, target, roll, true, guard), target.mp);
+      }
+    }
+    if (single != null && ((tmp$ = firstOrNull(slots)) != null ? tmp$.isAlive : null) === true) {
+      var index = slots.indexOf_11rb$(single);
+      if (index < 0)
+        return;
+      hp[0] = hp[index];
+      mp[0] = mp[index];
+    }
+    var i_0 = 0;
+    for (var tmp$_2 = slots.iterator(); tmp$_2.hasNext(); ++i_0) {
+      var target_0 = tmp$_2.next();
+      if (!target_0.isAlive || (single != null && target_0 !== single))
+        continue;
+      if (missed[i_0]) {
+        target_0.missed = true;
+        hp[i_0] = 0;
+        mp[i_0] = 0;
+      } else {
+        target_0.hp = target_0.hp - hp[i_0] | 0;
+        target_0.mp = target_0.mp - mp[i_0] | 0;
+      }
+      this.applySpellEffects_0(target_0);
+      if (Typescript.isType(target_0, Monster)) {
+        var a = target_0.mIQ;
+        var b = DatLib$Companion_getInstance().instance.combatVersion.statLimit;
+        target_0.mIQ = JsMath.min(a, b);
+      }
+    }
+    if (this.mHp_0 >= 0 && this.mMp_0 >= 0)
+      return;
+    var gainedHP = 0;
+    var gainedMP = 0;
+    var i_1 = 0;
+    for (var tmp$_3 = slots.iterator(); tmp$_3.hasNext(); ++i_1) {
+      var target_1 = tmp$_3.next();
+      if (Typescript.isType(target_1, Player) && !target_1.isAlive)
+        continue;
+      gainedHP = gainedHP + hp[i_1] | 0;
+      gainedMP = gainedMP + mp[i_1] | 0;
+    }
+    src.hp = coerceAtMost(src.hp + gainedHP & 65535, src.maxHP);
+    src.mp = src.mp + gainedMP & 65535;
+    if (Typescript.isType(src, Monster)) {
+      var a_0 = src.mIQ;
+      var b_0 = DatLib$Companion_getInstance().instance.combatVersion.statLimit;
+      src.mIQ = JsMath.min(a_0, b_0);
     }
   };
   function MagicAttack$applySpellEffects$set(closure$stats, closure$rounds) {
@@ -88621,7 +88845,8 @@ window["game.core"] = function(_, Typescript) {
   function ScriptVM_init$cmd_randrade$lambda(closure$code, closure$start) {
     return function (it) {
       ScriptVM$Companion_getInstance().cmdPrint_61zpoe$('cmd_randrade');
-      if (numberToInt(random() * 1000) <= ScriptVM$Companion_getInstance().get2ByteInt_ir89t6$(closure$code, closure$start)) {
+      var roll = GameSettings_getInstance().useOriginalDamageFormula ? CombatRandom_getInstance().next() % 1000 : numberToInt(random() * 1000);
+      if (roll <= ScriptVM$Companion_getInstance().get2ByteInt_ir89t6$(closure$code, closure$start)) {
         it.gotoAddress_za3lpa$(ScriptVM$Companion_getInstance().get2ByteInt_ir89t6$(closure$code, closure$start + 2 | 0));
       }
       return null;
@@ -90128,7 +90353,7 @@ window["game.core"] = function(_, Typescript) {
       from = 0;
     var tmp$;
     var src = from === 0 ? $receiver : sliceArray_0($receiver, until(from, $receiver.length));
-    var ind = indexOf(src, 0);
+    var ind = indexOf_0(src, 0);
     if (ind === -1) {
       tmp$ = src;
     } else {
@@ -90676,6 +90901,9 @@ window["game.core"] = function(_, Typescript) {
     get: Combat$Companion_getInstance
   });
   package$combat.Combat = Combat;
+  Object.defineProperty(package$combat, 'CombatRandom', {
+    get: CombatRandom_getInstance
+  });
   Object.defineProperty(package$combat, 'CombatRules', {
     get: CombatRules_getInstance
   });

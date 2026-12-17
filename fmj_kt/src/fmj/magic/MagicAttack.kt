@@ -2,9 +2,12 @@ package fmj.magic
 
 import fmj.characters.BuffMan
 import fmj.characters.FightingCharacter
+import fmj.characters.Player
+import fmj.characters.Monster
 import fmj.combat.actions.CalcDamage
 import fmj.combat.CombatRules
 import fmj.config.GameSettings
+import fmj.lib.DatLib
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -46,47 +49,100 @@ class MagicAttack : BaseMagic() {
         applyAttack(src, dst)
     }
 
-    fun useCoop(src: FightingCharacter, dst: List<FightingCharacter>) {
+    fun useSingle(src: FightingCharacter, target: FightingCharacter, opponents: List<FightingCharacter>) {
+        if (!GameSettings.useOriginalDamageFormula || target !in opponents) {
+            use(src, target)
+            return
+        }
+        src.mp -= costMp
+        applyNative(src, opponents, target)
+    }
+
+    fun useCoop(src: FightingCharacter, opponents: List<FightingCharacter>, single: FightingCharacter?) {
         src.payCoopCost(costMp)
-        applyAttack(src, dst)
+        applyNative(src, opponents, single)
     }
 
     private fun applyAttack(src: FightingCharacter, dst: List<FightingCharacter>) {
-        val original = GameSettings.useOriginalDamageFormula
-        val effects = if (original) null else buff
+        if (GameSettings.useOriginalDamageFormula) {
+            applyNative(src, dst, null)
+            return
+        }
+        val effects = buff
         for (target in dst) {
-            // 每个目标独立掷一次，命中、生命及真气的浮动共用该值。
-            val guard = CombatRules.guarded(src, target)
-            val roll = if (original) CalcDamage.magicRoll(target) else 0
-            if (CalcDamage.missed(src, target, roll, magic = true)) {
+            if (CalcDamage.missed(src, target, 0, magic = true)) {
                 target.missed = true
                 continue
             }
-
-            if (original) {
-                val hp = CalcDamage.magic(abs(mHp), src, target, roll, mp = false, guard = guard).coerceAtMost(target.hp)
-                val mp = CalcDamage.magic(abs(mMp), src, target, roll, mp = true, guard = guard).coerceAtMost(target.mp)
-                target.hp -= hp
-                target.mp -= mp
-                // 原程序对两个通道共用吸取标志。
-                if (mHp < 0 || mMp < 0) {
-                    src.hp = (src.hp + hp).coerceAtMost(src.maxHP)
-                    src.mp += mp
-                }
-            } else {
-                val add = max(src.lingli - target.lingli, 0).toDouble() / 100
-                val rate = when {
-                    target.level <= 8 -> 1
-                    target.level <= 16 -> 2
-                    else -> 3
-                }
-                val hp = if (mHp < 0) mHp * rate else mHp + (mHp * add).toInt()
-                target.hp -= abs(hp)
-                if (hp < 0) src.hp -= hp
-                target.mp -= max(mMp + (mMp * add).toInt(), 0)
+            val add = max(src.lingli - target.lingli, 0).toDouble() / 100
+            val rate = when {
+                target.level <= 8 -> 1
+                target.level <= 16 -> 2
+                else -> 3
             }
-            if (original) applySpellEffects(target) else target.beAttackedWithBuff(effects!!)
+            val hp = if (mHp < 0) mHp * rate else mHp + (mHp * add).toInt()
+            target.hp -= abs(hp)
+            if (hp < 0) src.hp -= hp
+            target.mp -= max(mMp + (mMp * add).toInt(), 0)
+            target.beAttackedWithBuff(effects)
         }
+    }
+
+    // GAM $3eca9 / $42399 先按阵位计算两组伤害，之后才写回目标并判定状态。
+    private fun applyNative(src: FightingCharacter, slots: List<FightingCharacter>, single: FightingCharacter?) {
+        val hp = IntArray(slots.size)
+        val mp = IntArray(slots.size)
+        val missed = BooleanArray(slots.size)
+        val guardTarget = if (isForAll) null else single ?: slots.singleOrNull()
+        val guards = if (src is Monster) CombatRules.spellGuards(src, slots, guardTarget) else null
+        for ((i, target) in slots.withIndex()) {
+            if (!target.isAlive) continue
+            val guard = guards?.get(i) ?: false
+            val roll = CalcDamage.magicRoll(src, target)
+            missed[i] = CalcDamage.missed(src, target, roll, magic = true)
+            if (missed[i]) {
+                if (mHp != 0) hp[i] = 65535
+                if (mMp != 0) mp[i] = 65535
+            } else {
+                hp[i] = CalcDamage.magic(abs(mHp), src, target, roll, mp = false, guard = guard).coerceAtMost(target.hp)
+                mp[i] = CalcDamage.magic(abs(mMp), src, target, roll, mp = true, guard = guard).coerceAtMost(target.mp)
+            }
+        }
+        // $25286 / $25d32 单体指令将选中槽的数字复制到首槽供显示。
+        // 后续吸取也会读取这两组数，未选中的目标自身不扣血。
+        if (single != null && slots.firstOrNull()?.isAlive == true) {
+            val index = slots.indexOf(single)
+            if (index < 0) return
+            hp[0] = hp[index]
+            mp[0] = mp[index]
+        }
+        for ((i, target) in slots.withIndex()) {
+            if (!target.isAlive || (single != null && target !== single)) continue
+            if (missed[i]) {
+                target.missed = true
+                hp[i] = 0
+                mp[i] = 0
+            } else {
+                target.hp -= hp[i]
+                target.mp -= mp[i]
+            }
+            // $25656 / $260f9 闪避只清除伤害，附加状态仍独立判定。
+            applySpellEffects(target)
+            // $210f4 法术写回时同时检查怪物智力上限，影响下一次选招。
+            if (target is Monster) target.mIQ = minOf(target.mIQ, DatLib.instance.combatVersion.statLimit)
+        }
+        if (mHp >= 0 && mMp >= 0) return
+        // $3f62b 玩家吸取按怪物槽累计。$42dac 怪物吸取检查扣血后的角色生命。
+        var gainedHP = 0
+        var gainedMP = 0
+        for ((i, target) in slots.withIndex()) {
+            if (target is Player && !target.isAlive) continue
+            gainedHP += hp[i]
+            gainedMP += mp[i]
+        }
+        src.hp = ((src.hp + gainedHP) and 65535).coerceAtMost(src.maxHP)
+        src.mp = (src.mp + gainedMP) and 65535
+        if (src is Monster) src.mIQ = minOf(src.mIQ, DatLib.instance.combatVersion.statLimit)
     }
 
     // 1.3 GAM $20472/$20cfd 判定属性削弱，$20521/$20dac 另掷一次，

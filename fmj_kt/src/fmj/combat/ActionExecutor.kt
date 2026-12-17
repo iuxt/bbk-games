@@ -45,6 +45,11 @@ class ActionExecutor(
             // 完成，保持自然。cancelRemainingActions 逐个 cancel() 退还
             // 投掷武器/使用道具（数量在选择行动时已扣减）；普通攻击/法术的
             // cancel() 为空操作，法术 MP 在执行时才扣除（此处永不执行）。
+            // $26ba7 玩家全灭后不再让后续怪物选招或判定防御。
+            if (GameSettings.useOriginalDamageFormula && !mCombat.isAnyPlayerAlive) {
+                cancelRemainingActions()
+                return false
+            }
             if (mCombat.isAllMonsterDead) {
                 cancelRemainingActions()
                 return false

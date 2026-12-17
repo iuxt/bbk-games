@@ -505,22 +505,36 @@ abstract class FightingCharacter : Character() {
     }
 
     fun attackWithPower(other: FightingCharacter, power: Int, rate: Double = 1.0, allowMiss: Boolean = true): BuffMan {
+        return physicalHit(other, power, rate, allowMiss, true)
+    }
+
+    // $270ad 先完成全体伤害，再由 $4218a 遍历附加状态。
+    fun attackGroup(targets: List<FightingCharacter>, power: Int = computedAttack) {
+        for (target in targets) physicalHit(target, power, 1.0, true, false)
+        for (target in targets) target.receiveHitEffects(atbuff)
+    }
+
+    private fun physicalHit(other: FightingCharacter, power: Int, rate: Double, allowMiss: Boolean,
+                            applyEffects: Boolean): BuffMan {
         val guard = CombatRules.guarded(this, other)
         val roll = if (GameSettings.useOriginalDamageFormula) CalcDamage.roll() else 0
         if (allowMiss && CalcDamage.missed(this, other, roll, magic = false)) {
             other.missed = true
+            // 玩家单体普攻在伤害子程序返回后独立判定状态，怪物闪避分支直接返回。
+            if (applyEffects && this is Player && GameSettings.useOriginalDamageFormula) return other.receiveHitEffects(atbuff)
             return BuffMan()
         }
         val damage = (CalcDamage.physical(power, other, roll, guard) * rate).toInt()
         other.hp = other.hp - damage
-        return other.receiveHitEffects(atbuff)
+        return if (applyEffects) other.receiveHitEffects(atbuff) else BuffMan()
     }
 
     fun receiveHitEffects(effects: BuffMan, thrown: Boolean = false): BuffMan {
         if (!GameSettings.useOriginalDamageFormula) {
             return beAttackedWithBuff(effects, if (thrown) 0 else luck)
         }
-        if (!isAlive || !CombatRules.inflictsStatus(luck, CalcDamage.roll())) return BuffMan()
+        // $4218a / $26ae4 / $40e8f 没有附加异常时不消耗随机数。
+        if ((effects.mask() and 15) == 0 || !CombatRules.inflictsStatus(luck, CalcDamage.roll()) || !isAlive) return BuffMan()
         return beAttackedWithBuff(effects, 0)
     }
 

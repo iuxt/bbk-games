@@ -48,6 +48,32 @@ function stepDictionaries(count, ...devices) {
   }
 }
 
+test("伏魔记 1.3 冷启动使用模拟器初始 RTC 秒数，快照能读取随机数状态", async () => {
+  const mod = await createDictionary();
+  const rom = fs.readFileSync("eebbk/roms/伏魔记-1.3.gam");
+  const glue = globalThis.BBK4988Glue;
+  assert.equal(withWasmBytes(mod, rom, mod._web_load_game), 1);
+  stepDictionaries(40, mod);
+  const size = mod._web_save_size();
+  const ptr = mod._malloc(size);
+  try {
+    mod._web_save(ptr);
+    const bytes = mod.HEAPU8.subarray(ptr, ptr + size);
+    const id = glue.romStorageId(rom);
+    assert.equal(bytes[0x234], 0);
+    assert.equal(glue.fmjRandomState(bytes, id), 0);
+    assert.equal(glue.fmjRandomState(bytes, "other"), null);
+    assert.equal(glue.fmjRandomState(bytes.subarray(0, 16), id), null);
+    const copy = bytes.slice();
+    copy.set([0x67, 0x45, 0x23, 0xf1], 0x192a);
+    assert.equal(glue.fmjRandomState(copy, id), 0xf1234567);
+    copy[0x192e] = 0;
+    assert.equal(glue.fmjRandomState(copy, id), null);
+  } finally {
+    mod._free(ptr);
+  }
+});
+
 function bootDictionaries(...devices) {
   stepDictionaries(240, ...devices);
   devices.forEach(device => device._web_keydown(0x26)); // N at the memory prompt.

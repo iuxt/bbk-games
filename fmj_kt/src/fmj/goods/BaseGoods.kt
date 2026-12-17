@@ -1,5 +1,6 @@
 package fmj.goods
 
+import fmj.config.GameSettings
 import fmj.characters.BuffMan
 import fmj.characters.FightingCharacter
 import fmj.lib.DatLib
@@ -133,7 +134,7 @@ interface Throwable {
         // 原机按每个命中目标的标称数值吸取，目标剩余量不足也不折减。
         if (affectHp < 0) attacker.hp = minOf(attacker.maxHP, attacker.hp - affectHp)
         if (affectMp < 0) attacker.mp -= affectMp
-        if (other.isAlive) other.receiveHitEffects(buff, thrown = true)
+        if (other.isAlive || GameSettings.useOriginalDamageFormula) other.receiveHitEffects(buff, thrown = true)
     }
 }
 

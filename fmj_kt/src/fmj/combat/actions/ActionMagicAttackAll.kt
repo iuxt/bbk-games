@@ -4,6 +4,7 @@ import fmj.characters.FightingCharacter
 import fmj.characters.Monster
 import fmj.characters.Player
 import fmj.combat.Combat
+import fmj.config.GameSettings
 import fmj.lib.ResSrs
 import fmj.magic.MagicAttack
 
@@ -79,7 +80,9 @@ class ActionMagicAttackAll(attacker: FightingCharacter,
         // 尸体被排除，不飘字。
         val aliveTargets = mTargets.filter { it.isAlive }
 
-        magic.use(attacker, aliveTargets)
+        // 怪物群攻在伤害前按原阵位取自动防御随机数，不能提前压缩掉倒下的角色。
+        if (attacker is Monster && GameSettings.useOriginalDamageFormula) magic.use(attacker, mTargets)
+        else magic.use(attacker, aliveTargets)
 
         mRaiseAnimations.add(attacker.diffToAnimation())
         // 只为活着的敌人生成动画

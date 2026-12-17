@@ -111,7 +111,7 @@ class Combat private constructor(override val parent: GameNode) : BaseScreen, Co
     private var mTimeCnt: Long = 0
 
     /** 是否有玩家角色存活 */
-    private val isAnyPlayerAlive: Boolean
+    internal val isAnyPlayerAlive: Boolean
         get() {
             return mPlayerList.any { it.hp > 0 }
         }
@@ -170,7 +170,7 @@ class Combat private constructor(override val parent: GameNode) : BaseScreen, Co
                 }
             }
 
-            return arr[sRandom.nextInt(cnt)]
+            return arr[if (GameSettings.useOriginalDamageFormula) CalcDamage.roll() % cnt else sRandom.nextInt(cnt)]
         }
 
     private enum class CombatState {
@@ -666,6 +666,7 @@ class Combat private constructor(override val parent: GameNode) : BaseScreen, Co
     }
 
     internal fun monsterAction(monster: Monster): Action {
+        monster.battleSlot = mMonsterList.indexOf(monster)
         val choice = CalcDamage.roll() % 100
         val magic = CombatRules.monsterMagic(monster, choice)
         // GAM $24c69 / $24d93 从同一次选择的余数开始，空位向后循环补选。
@@ -677,13 +678,19 @@ class Combat private constructor(override val parent: GameNode) : BaseScreen, Co
             return null
         }
         if (magic is MagicRestore || magic is fmj.magic.MagicEnhance || magic is fmj.magic.MagicAuxiliary) {
-            if (magic.isForAll) return ActionMagicHelpAll(monster, mMonsterList, magic)
+            // $2774b 在区分攻击和辅助法术前按目标编号检查防御。
+            if (magic.isForAll) {
+                CombatRules.spellGuards(monster, mPlayerList, null)
+                return ActionMagicHelpAll(monster, mMonsterList, magic)
+            }
             val target = target(mMonsterList) ?: monster
+            val player = mPlayerList.getOrNull(mMonsterList.indexOf(target))
+            if (player != null) CombatRules.guarded(monster, player) else CalcDamage.roll()
             return ActionMagicHelpOne(monster, target, magic)
         }
         if (magic is MagicAttack && magic.isForAll) return ActionMagicAttackAll(monster, mPlayerList, magic)
         val target = target(mPlayerList) ?: return ActionNop(monster)
-        return if (magic is MagicAttack) ActionMagicAttackOne(monster, target, magic)
+        return if (magic is MagicAttack) ActionMagicAttackOne(monster, target, magic, mPlayerList)
                else ActionPhysicalAttackOne(monster, target)
     }
 
@@ -910,7 +917,7 @@ class Combat private constructor(override val parent: GameNode) : BaseScreen, Co
             is ActionMagicAttackOne -> {
                 val magic = lastAction.magic
                 if (hasAliveEnemies && player.mp >= magic.costMp && !player.isSealed) {
-                    firstAliveMonster?.let { ActionMagicAttackOne(player, it, magic) }
+                    firstAliveMonster?.let { ActionMagicAttackOne(player, it, magic, mMonsterList) }
                 } else null
             }
             
@@ -1288,20 +1295,25 @@ class Combat private constructor(override val parent: GameNode) : BaseScreen, Co
                 COMBAT_PROBABILITY = combatProbability
             }
 
+            val original = GameSettings.useOriginalDamageFormula
+            fun pick(range: Int) = if (original) CalcDamage.roll() % range else sRandom.nextInt(range)
+            // 1.3 GAM $167d9。保留网页自定义遇敌率。
+            fun encounter() = if (original && combatProbability <= 0) pick(100) <= 3
+                              else pick(COMBAT_PROBABILITY) == 0
             if (globalDisableFighting
                     || !sIsEnable
                     || instance == null
                     || instance.mMonsterType.isEmpty()
-                    || sRandom.nextInt(COMBAT_PROBABILITY) != 0) {
+                    || !encounter()) {
                 sIsFighting = false
                 return false
             }
 
             // 随机添加怪物
             instance.mMonsterList.clear()
-            val i = sRandom.nextInt(3)
+            val i = pick(3)
             (0..i).forEach {
-                val x = sRandom.nextInt(instance.mMonsterType.size)
+                val x = pick(instance.mMonsterType.size)
                 val res = DatLib.getRes(DatLib.ResType.ARS, 3, instance.mMonsterType[x])
                 if (res is Monster) {
                     instance.mMonsterList.add(res)

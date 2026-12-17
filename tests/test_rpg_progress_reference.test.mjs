@@ -128,10 +128,67 @@ function attribute(ctx, [,add,type,value]) {
     return [...stats(p), p.levelCode, p.currentExp, ...[9,10,11,12,13,14].map(t=>p.scriptAttribute_za3lpa$(t))];
 }
 
+// Mirrors a three-slot battle, using the actual spell record and action code.
+// Enemy rolls stay below the automatic-defense threshold. Guard is explicit.
+function cast(ctx, [, enemy, target, guard, miss, roll, step, ...bytes]) {
+    const { sandbox, fmj, fighter, Player, Monster } = ctx;
+    const range = fmj.lib.DatLib.Companion.instance.combatVersion.rollCount;
+    let calls = 0;
+    sandbox.sysRandom = () => (roll + calls++ * step + 0.1) / range;
+    ctx.settings.allowMiss = !!miss;
+    function actor(Type, hp, mp, speed, lingli) {
+        const c = fighter(Type);
+        c.maxHP = c.maxMP = 999;
+        Object.assign(c, { hp, mp, speed, lingli, fightingSprite: {combatX: 8,combatY: 8,width: 12,height: 12} });
+        return c;
+    }
+    const src = actor(enemy ? Monster : Player, 100, 300, 30, 15);
+    const team = [0,1,2].map(i => {
+        const c = actor(enemy ? Player : Monster, ...bytes.slice(26+4*i,30+4*i));
+        c.isDefending = !!(guard & (1 << i));
+        return c;
+    });
+    // Feed the same MRS record as the native command. Disable animation lookup
+    // so malformed SRS images in some mods do not affect this arithmetic test.
+    const spell = new fmj.magic.MagicAttack();
+    const record = new Int8Array(112);
+    record.set(bytes.slice(0,26));
+    record[5] = 0;
+    spell.setData_ir89t6$(record, 0);
+    const { ActionMagicAttackOne, ActionMagicAttackAll } = fmj.combat.actions;
+    const list = sandbox.typescript.typescript.collections.listOf_i5x0yv$(team);
+    const action = target === 170 ? new ActionMagicAttackAll(src, list, spell) :
+        new ActionMagicAttackOne(src, team[target], spell, list);
+    action.preproccess();
+    return [src,...team].flatMap(c => [c.hp,c.mp]);
+}
+
+function castCases(lib, off) {
+    const spell = lib.subarray(off,off+26);
+    const rows = [];
+    // Slot one is deliberately near death. Compare remaining HP and MP on
+    // both sides, including misses and attack spells that absorb resources.
+    const slots = [900,800,20,35, 65,20,50,20, 280,55,30,48];
+    for (const enemy of [0,1]) {
+        for (const [index,guard,miss,roll] of [[0,0,0,50],[1,2,1,50],[2,5,1,11],[0,0,1,0]]) {
+            const target = spell[3] & 128 ? 170 : index;
+            rows.push([7,enemy,target,enemy ? guard : 0,miss,roll,0,...spell,...slots]);
+        }
+    }
+    // Distinct rolls verify that even single-target casts advance through
+    // occupied slots in order, skipping an empty first slot.
+    const target = spell[3] & 128 ? 170 : 2;
+    rows.push([7,0,target,0,0,1,17,...spell,...slots]);
+    rows.push([7,0,target,0,0,1,17,...spell,0,0,...slots.slice(2)]);
+    return rows;
+}
+
 function cases(lib, name) {
     const rows = [];
     for (let i=16,j=8192; lib[i]!==255; i+=3,j+=3) {
         const type = lib[i+1], off = lib[j]*16384 + lib.readUInt16LE(j+1);
+        // Some mods point an attack index to a different type (e.g. an enhancement).
+        if (lib[i] === 4 && type === 1 && lib[off] === 1) rows.push(...castCases(lib, off));
         if (lib[i] === 6 && type>=9 && type<=12) {
             for (const hp of type===10 ? [0,100,490] : [100,490]) {
                 rows.push([1,type,hp,lib[off+4],...lib.subarray(off+22,off+30)]);
@@ -189,13 +246,13 @@ function cases(lib, name) {
     return rows;
 }
 
-test("6502 对照药品、辅助法术、临时属性、怪物选招选人、升级和剧情属性指令", t => {
+test("6502 对照药品、攻击与辅助法术、临时属性、怪物选招选人、升级和剧情属性指令", t => {
     const exe = compileReference(t, "progress");
     if (!exe) return;
     const firmware = readFileSync("eebbk/gam4988.data.0").subarray(0x888000,0x88a000);
     const libs = process.env.FMJ_COMPARE_ALL === "1" ? nativeLibraries() : new Map();
     const games = libs.size ? [...libs.keys()] : [...editions.values()];
-    const totals = [0,0,0,0,0,0];
+    const totals = [0,0,0,0,0,0,0];
     for (const name of games) {
         const gam = readFileSync("eebbk/roms/"+name+".gam");
         const lib = libs.get(name)?.lib ?? extractLibFromGam(gam);
@@ -211,13 +268,13 @@ test("6502 对照药品、辅助法术、临时属性、怪物选招选人、升
         const range = ctx.fmj.lib.DatLib.Companion.instance.combatVersion.rollCount;
         for (const [i,row] of rows.entries()) {
             ctx.sandbox.sysRandom = () => (([3,4].includes(row[0]) ? row[1] : 50) + 0.1)/range;
-            const actual = [effect,effect,ai,level,effect,attribute][row[0]-1](ctx,row).join(" ");
+            const actual = [effect,effect,ai,level,effect,attribute,cast][row[0]-1](ctx,row).join(" ");
             if (actual!==expected[i]) errors.push([row.slice(0,12),actual,expected[i]]);
             totals[row[0]-1]++;
         }
         assert.equal(errors.length,0,name+" (input/web/6502) "+JSON.stringify(errors.slice(0,6)));
     }
-    t.diagnostic(games.length+" games, medicine/player effects/AI/levels/monster effects/script attributes "+totals.join("/"));
+    t.diagnostic(games.length+" games, medicine/player effects/AI/levels/monster effects/script attributes/casts "+totals.join("/"));
 });
 
 test("战斗外佛光普照只扣一份真气，真气不足时全队保持原状", () => {

@@ -281,7 +281,7 @@ class CombatUI(override val parent: GameNode,
                                                         mMonsterList, object : OnCharacterSelectedListener {
 
                                                     override fun onCharacterSelected(fc: FightingCharacter) {
-                                                        onActionSelected(ActionMagicAttackOne(player, fc, magic))
+                                                        onActionSelected(ActionMagicAttackOne(player, fc, magic, mMonsterList))
                                                     }
                                                 }, true))
                                             }

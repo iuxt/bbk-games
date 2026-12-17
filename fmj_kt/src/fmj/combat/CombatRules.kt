@@ -13,6 +13,19 @@ object CombatRules {
         GameSettings.useOriginalDamageFormula && src is Monster && dst is Player &&
             (dst.isDefending || (!dst.isConfusing && !dst.isSleeping && CalcDamage.roll() % 100 > 90))
 
+    // $2774b 单体只检查选中者。群体先走完三个防御判定，空槽也会取数。
+    fun spellGuards(src: Monster, slots: List<FightingCharacter>, single: FightingCharacter?): BooleanArray {
+        val guards = BooleanArray(slots.size)
+        for ((i, target) in slots.withIndex()) {
+            if (single != null && target !== single) continue
+            // $433b3 倒下后清除混乱、睡眠，后续群攻仍检查这个阵位。
+            if (!target.isAlive && !target.isDefending) CalcDamage.roll()
+            else guards[i] = guarded(src, target)
+        }
+        if (single == null) for (i in slots.size until 3) CalcDamage.roll()
+        return guards
+    }
+
     // GAM $43153：物理攻击、投掷和法术附加异常状态的吉运判定。
     fun inflictsStatus(luck: Int, roll: Int): Boolean = roll % 90 > minOf(luck, 60)
 

@@ -2,6 +2,7 @@ package fmj.combat.actions
 
 import fmj.characters.FightingCharacter
 import fmj.characters.Player
+import fmj.config.GameSettings
 import fmj.goods.BaseGoods
 import fmj.goods.Throwable
 import fmj.lib.ResSrs
@@ -45,13 +46,16 @@ class ActionThrowItemAll(attacker: FightingCharacter,
         }
         
         if (weapon.affectHp < 0) attacker.backupStatus()
+        // $40f2e 有附加状态时遍历三槽，缺位或已倒下的目标只消耗判定。
+        val rollStatus = GameSettings.useOriginalDamageFormula && (weapon.buff.mask() and 15) != 0
         mTargets.forEach {
-            // 跳过尸体：对死者结算伤害会把 hp 打成负数并飘出无意义的
-            // 伤害数字（死者的 diff 为 0，不会飘字）。
             if (it.isAlive) {
                 weapon.attack(attacker, it)
+            } else if (rollStatus) {
+                CalcDamage.roll()
             }
         }
+        if (rollStatus) for (i in mTargets.size until 3) CalcDamage.roll()
         mRaiseAnimations.addAll(mTargets.map { it.diffToAnimation() })
         if (weapon.affectHp < 0) mRaiseAnimations.add(attacker.diffToAnimation())
     }

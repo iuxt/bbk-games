@@ -6,12 +6,20 @@
 enum { P = 0x2100, M = 0x1838, CMD = 0x2400, DATA = 0x2600, FRAME = 0x3000, MLR = 0x3200 };
 static uint8_t script[0x4000];
 static uint8_t banks[9][0x4000];
-static int roll, kind, players, resourceCall;
+static int roll, rollStep, kind, players, resourceCall;
 
 static int number(void) {
     int n;
     if (scanf("%d", &n) != 1) exit(2);
     return n;
+}
+
+// Player and enemy spell routines shift between editions. Include damage,
+// absorption and status writeback, skipping the separate animation routines.
+static int spellRoutine(int page, int dest) {
+    if (page == 15) return dest >= 0x7bf1 && dest < 0x899c;
+    return page == 16 && (dest == 0x5000 || dest == 0x50c1 ||
+                          (dest >= 0x7399 && dest <= 0x7fec));
 }
 
 // Each nested caller keeps its own hardware return address. $4ff0 is an RTS
@@ -25,15 +33,20 @@ static void execute(s6502_t *cpu, int bank, int depth) {
         int sp = word(0x28);
         if (cpu->pc == (depth ? 0x4ff8 : 0x401)) return;
         if (cpu->pc == 0xe902) {
-            memmove(ram+word(sp), ram+word(sp+2), word(sp+4));
+            // Legacy spell commands also copy a 160x96 display buffer.
+            if (kind != 7 || word(sp+4) == 8)
+                memmove(ram+word(sp), ram+word(sp+2), word(sp+4));
         } else if (cpu->pc == 0xd2f7) {
             int call = word(0x26);
             int dest = word(call), page = ram[call+2]-0xe0;
-            if (call == 0xe959) put_word(0x20, roll);
-            else if (call == 0xe700) memset(ram+word(sp), ram[sp+4], word(sp+2));
+            if (call == 0xe959) {
+                put_word(0x20, roll);
+                roll += rollStep;
+            } else if (call == 0xe700) memset(ram+word(sp), ram[sp+4], word(sp+2));
             else if (call == resourceCall)
                 put_word(0x20, cpu->ac == 12 ? MLR : DATA + 32*ram[sp+1]);
-            else if (page == 8 || (page == 10 && dest >= 0x6400 && dest < 0x6900) ||
+            else if ((kind == 7 && spellRoutine(page, dest)) ||
+                     page == 8 || (page == 10 && dest >= 0x6400 && dest < 0x6900) ||
                      (page == 15 && dest >= 0x7600 && dest < 0x7d00) ||
                      (page == 16 && (dest == 0x8153 || dest == 0x814b || dest == 0x8425))) {
                 // Attribute, targeting and status routines move with the jump table.
@@ -62,6 +75,49 @@ static void run(int addr, int actor) {
     put_word(0x1fe, 0x03ff);
     s6502_t cpu = {.pc = 0x5000 + addr%0x4000, .sp = 0xfd, .ac = actor};
     execute(&cpu, addr/0x4000, 0);
+}
+
+// Resolve the full attack spell command including MP cost, target selection,
+// damage writeback and absorption. Slot 0 casts on one enemy or on all three.
+static void cast(int old) {
+    int enemy = number(), target = number(), guard = number();
+    ram[0x1929] = number();
+    roll = number();
+    rollStep = number();
+    int caster = enemy ? M : P;
+    put_word(0x1824, CMD);
+    ram[CMD] = 2;
+    ram[CMD+1] = target;
+    for (int i=0; i<26; i++) ram[CMD+3+i] = number();
+    put_word(caster+6, 999);
+    put_word(caster+8, 100);
+    put_word(caster+10, 999);
+    put_word(caster+12, 300);
+    ram[caster+(enemy ? 1 : 22)] = 30;
+    ram[caster+(enemy ? 2 : 23)] = 15;
+    for (int i=0; i<3; i++) {
+        int c = enemy ? P+64*i : M+51*i;
+        if (enemy) {
+            ram[players+25*i+1] = i+1;
+            put_word(players+25*i+17, c);
+            put_word(0x181e + 2*i, DATA+64*i);
+            ram[DATA+64*i] = guard & (1<<i) ? 5 : 1;
+        } else ram[0x1827+51*i] = i+1;
+        put_word(c+6, 999);
+        put_word(c+10, 999);
+        put_word(c+8, number());
+        put_word(c+12, number());
+        if (!word(c+8)) ram[enemy ? players+25*i+1 : 0x1827+51*i] = 0;
+        ram[c+(enemy ? 22 : 1)] = number();
+        ram[c+(enemy ? 23 : 2)] = number();
+    }
+    run(enemy ? (old ? 0x25853 : 0x259ac) : (old ? 0x24e7d : 0x24e75), 0);
+    printf("%d %d", word(caster+8), word(caster+12));
+    for (int i=0; i<3; i++) {
+        int c = enemy ? P+64*i : M+51*i;
+        printf(" %d %d", word(c+8), word(c+12));
+    }
+    puts("");
 }
 
 static void stats(void) {
@@ -100,6 +156,7 @@ int main(void) {
         put_word(P+16, 157);
         ram[P+22] = 63; ram[P+23] = 50; ram[P+24] = 35;
         roll = 50;
+        rollStep = 0;
         if (kind == 1 || kind == 2 || kind == 5) {
             int type = number();
             int hp = number();
@@ -189,6 +246,7 @@ int main(void) {
             stats();
             printf(" %d %d %d %d %d %d %d %d\n", ram[P],word(P+18),ram[P+25],ram[P+1],
                 ram[P+2],ram[P+3],ram[P+4],ram[P+5]);
-        } else return 7;
+        } else if (kind == 7) cast(old);
+        else return 7;
     }
 }

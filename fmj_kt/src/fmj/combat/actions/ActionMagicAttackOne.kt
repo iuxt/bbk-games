@@ -13,7 +13,8 @@ import fmj.views.BaseScreen
 
 import graphics.Canvas
 
-class ActionMagicAttackOne(attacker: FightingCharacter, target: FightingCharacter, internal val magic: BaseMagic
+class ActionMagicAttackOne(attacker: FightingCharacter, target: FightingCharacter, internal val magic: BaseMagic,
+                           private val opponents: List<FightingCharacter> = listOf(target)
 ) : ActionSingleTarget(attacker, target) {
 
     private var mState = 1
@@ -42,7 +43,7 @@ class ActionMagicAttackOne(attacker: FightingCharacter, target: FightingCharacte
         mAni?.start()
         mAni?.setIteratorNum(2)
         if (magic is MagicAttack) {
-            magic.use(attacker, target)
+            magic.useSingle(attacker, target, opponents)
         }
         mAniX = target.combatX
         mAniY = target.combatY - target.fightingSprite!!.height / 2

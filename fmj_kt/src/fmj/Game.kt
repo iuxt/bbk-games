@@ -2,6 +2,7 @@ package fmj
 
 import fmj.characters.Player
 import fmj.combat.Combat
+import fmj.combat.CombatRandom
 import fmj.config.GameSettings
 import fmj.scene.ScreenMainGame
 import fmj.scene.SaveLoadGame
@@ -44,6 +45,8 @@ class MainGame: Game {
 
         // 初始化游戏设置（从 localStorage 加载）
         GameSettings.initialize()
+        // 4988 模拟器冷启动直接载入 GAM 时，RTC 秒寄存器 $0234 初始为零。
+        CombatRandom.restore(0)
 
         listenUIEvents()
         val scr = ScreenAnimation(this, 247)

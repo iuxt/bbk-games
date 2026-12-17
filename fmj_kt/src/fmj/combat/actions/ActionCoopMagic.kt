@@ -14,6 +14,7 @@ class ActionCoopMagic private constructor(
     val initiator: Player,
     private val party: List<Player>,
     internal val magic: MagicAttack?,
+    private val opponents: List<FightingCharacter>,
     targets: List<FightingCharacter>,
     override val isSingleTarget: Boolean
 ) : Action() {
@@ -102,7 +103,7 @@ class ActionCoopMagic private constructor(
         if (GameSettings.useOriginalDamageFormula) {
             if (mgc != null) {
                 // GAM 指令 4 只进入一次施法流程，扣发起者一份真气。
-                mgc.useCoop(initiator, mMonsters)
+                mgc.useCoop(initiator, opponents, if (isSingleTarget) mMonster else null)
             } else {
                 // GAM $26ecd：从发起者所在队列位置向后累加，各项分别右移。
                 var power = 0
@@ -114,7 +115,7 @@ class ActionCoopMagic private constructor(
                     val bonus = (member.computedAttack - member.attack) and 65535
                     power += (member.attack shr shift) + (bonus shr shift)
                 }
-                mMonsters.forEach { initiator.attackWithPower(it, power and 65535) }
+                initiator.attackGroup(mMonsters, power and 65535)
             }
         } else mActors.forEach {
             val player = it
@@ -211,7 +212,7 @@ class ActionCoopMagic private constructor(
             val magic = if (original) leader.equippedCoopMagic()
                         else (leader.equipmentsArray[0] as? GoodsDecorations)?.coopMagic
             val all = original && (magic?.isForAll ?: leader.hasAtbuff(FightingCharacter.BUFF_MASK_ALL))
-            return ActionCoopMagic(leader, actors, magic, if (all) monsters else listOf(target), !all)
+            return ActionCoopMagic(leader, actors, magic, monsters, if (all) monsters else listOf(target), !all)
         }
 
         private val STATE_MOV = 0 // 移位动画

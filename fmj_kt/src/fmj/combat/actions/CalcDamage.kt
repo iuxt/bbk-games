@@ -2,7 +2,9 @@ package fmj.combat.actions
 
 import fmj.characters.FightingCharacter
 import fmj.characters.Player
+import fmj.characters.Monster
 import fmj.config.GameSettings
+import fmj.combat.CombatRandom
 import fmj.lib.CombatVersion
 import fmj.lib.DatLib
 import java.Random
@@ -12,7 +14,7 @@ object CalcDamage {
     private val random = Random()
     private val version get() = DatLib.instance.combatVersion
 
-    fun roll(): Int = random.nextInt(version.rollCount)
+    fun roll(): Int = CombatRandom.next()
 
     private val checkMiss: Boolean
         get() = when (version) {
@@ -21,9 +23,14 @@ object CalcDamage {
             else -> false
         }
 
-    // 1.3 怪物法术关闭闪避时跳过取随机数。按清零的调用帧处理。
-    fun magicRoll(target: FightingCharacter): Int =
-        if (target is Player && !version.legacy && !checkMiss) 0 else roll()
+    // $42714 关闭闪避时跳过取数。1.3 的 $29d17 在同一个栈地址写过
+    // 怪物动作表指针，$429e8 的伤害浮动仍会读到它。独立计算的调用帧为零。
+    fun magicRoll(src: FightingCharacter, target: FightingCharacter): Int {
+        if (target !is Player || version.legacy || checkMiss) return roll()
+        if (version == CombatVersion.V13 && src is Monster && src.battleSlot in 0..2)
+            return 0x8729 + 6 * src.battleSlot
+        return 0
+    }
 
     fun missed(src: FightingCharacter, dst: FightingCharacter, roll: Int, magic: Boolean): Boolean {
         if (!GameSettings.useOriginalDamageFormula) {

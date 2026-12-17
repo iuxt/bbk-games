@@ -3,9 +3,14 @@ package fmj.characters
 import fmj.Global
 import fmj.goods.BaseGoods
 import fmj.lib.DatLib
+import fmj.combat.CombatRandom
+import fmj.config.GameSettings
 import java.random
 
 class Monster : FightingCharacter() {
+    // 阵位仅在战斗中有意义，独立伤害计算没有先前的施法动画帧。
+    internal var battleSlot = -1
+
     var mIQ: Int = 0 // 智商，影响魔法使用率
     /**
      * 打怪得到的金钱
@@ -45,7 +50,12 @@ class Monster : FightingCharacter() {
         if (mCarryGoods1[0] == 0 || mCarryGoods1[1] == 0 || mCarryGoods1[2] == 0) {
             return null
         }
-        if (random() < 0.2) {
+        if (GameSettings.useOriginalDamageFormula) {
+            // GAM $2f6e3：三个判定共用一次随机数。
+            val r = CombatRandom.next()
+            val divisor = if (attacker.luck > luck) 3 else 2
+            if (r % maxOf(attacker.luck, 1) + 1 <= r % maxOf(luck, 1) || r % divisor == 0) return null
+        } else if (random() < 0.2) {
             return null
         }
         mCarryGoods1[2] -= 1

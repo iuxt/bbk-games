@@ -71,6 +71,14 @@
     return 'local-' + bytes.length + '-' + (hash >>> 0).toString(16).padStart(8, '0');
   }
 
+  // 伏魔记 1.3 的随机数状态。快照前 32 KiB 对应 sys.ram，后两字节为取值上限。
+  function fmjRandomState(bytes, romFingerprint) {
+    if (romFingerprint !== 'local-851968-8cbb2f04' || !bytes || bytes.length < 0x1930) return null;
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    if (view.getUint16(0x192e, true) !== 2000) return null;
+    return view.getUint32(0x192a, true);
+  }
+
   function gameKeySequence(key, romFingerprint) {
     // 伏魔记怀旧终曲 v1.0（原版精修）的提示沿用旧机型键名，但在随站点
     // 提供的 A4988 固件下实际使用 Shift+下（坐标）、Shift+左（遇敌）。
@@ -435,6 +443,7 @@
     base64ToBytes: base64ToBytes,
     isValidBase64: isValidBase64,
     romStorageId: romStorageId,
+    fmjRandomState: fmjRandomState,
     slotKey: slotKey,
     slotScreenshotKey: slotScreenshotKey,
     isValidScreenshotDataUrl: isValidScreenshotDataUrl,
@@ -835,6 +844,10 @@
   }
 
   function exposeRuntimeSettings() {
+    global.BBK4988Glue.getFmjRandomState = function () {
+      const snapshot = captureStateBytes();
+      return snapshot ? BBK.fmjRandomState(snapshot.bytes, currentRomFingerprint) : null;
+    };
     global.BBK4988Glue.setGhosting = function (n) {
       if (Module && Module._web_set_lcd_ghosting) Module._web_set_lcd_ghosting((n | 0) & 0xff);
     };

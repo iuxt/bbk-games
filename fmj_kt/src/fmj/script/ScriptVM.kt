@@ -9,6 +9,7 @@ import fmj.characters.Direction
 import fmj.characters.Player
 import fmj.characters.SceneObj
 import fmj.combat.Combat
+import fmj.combat.CombatRandom
 import fmj.combat.ui.LearnMagicScreen
 import fmj.combat.ui.LevelupScreen
 import fmj.combat.ui.MsgScreen
@@ -1530,7 +1531,8 @@ class ScriptVM(override val parent: GameNode): Control {
         fun cmd_randrade(code: ByteArray, start: Int): Command {
             return makeCommand(4) {
                 cmdPrint("cmd_randrade")
-                if ((random() * 1000).toInt() <= get2ByteInt(code, start)) {
+                val roll = if (GameSettings.useOriginalDamageFormula) CombatRandom.next() % 1000 else (random() * 1000).toInt()
+                if (roll <= get2ByteInt(code, start)) {
                     it.gotoAddress(get2ByteInt(code, start + 2))
                 }
                 null

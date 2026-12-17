@@ -1,4 +1,5 @@
 import test from "node:test";
+import { battle } from "./fmj-fixtures.mjs";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 
@@ -543,39 +544,30 @@ test("fewer-target healing crops only authored three-column SRS groups", () => {
 });
 
 test("all-target attack magic skips dead enemies", () => {
-    const source = readFileSync(new URL("../rpg/core.js", import.meta.url), "utf8");
-
-    // Dead combatants are out of the fight: an all-target spell must neither
-    // damage a corpse nor pop a damage number over it. In the fresh compile
-    // the dead-skip moved to the CALLER: ActionMagicAttackAll.preproccess
-    // filters mTargets into aliveTargets BEFORE casting, passes aliveTargets
-    // (not mTargets) to MagicAttack.use_h32lzv$, and raises damage numbers
-    // only over aliveTargets. Because the filter runs before use, a target
-    // killed by this very spell is still in aliveTargets and pops its real
-    // damage number, while a pre-existing corpse is neither damaged nor
-    // given a popup.
-    const attackAction = source.slice(
-        source.indexOf("ActionMagicAttackAll.prototype.preproccess"),
-        source.indexOf("ActionMagicAttackAll.prototype.update_s8cxhz$")
-    );
-    assert.ok(attackAction, "ActionMagicAttackAll.preproccess not found");
-
-    // Filter, then cast on the filtered list — in that order.
-    assert.match(
-        attackAction,
-        /while \(tmp\$_\d+\.hasNext\(\)\) \{\s*var element_1 = tmp\$_\d+\.next\(\);\s*if \(element_1\.isAlive\)\s*destination\.add_11rb\$\((element_1)\);\s*\}\s*var aliveTargets = destination;\s*this\.magic_8be2vx\$\.use_h32lzv\$\((attacker, aliveTargets)\);/
-    );
-    // The raise-animation loop iterates aliveTargets only (tightly bounded so
-    // it cannot be confused with the isAlive filter loop above).
-    assert.match(
-        attackAction,
-        /tmp\$_\d+ = aliveTargets\.iterator\(\);\s*while \(tmp\$_\d+\.hasNext\(\)\) \{\s*var item = tmp\$_\d+\.next\(\);\s*destination_\d*\.add_11rb\$\((item\.diffToAnimation_6taknv\$\(\))\);\s*\}/
-    );
-    // And the unfiltered list must NOT be passed to the damage step.
-    assert.doesNotMatch(
-        attackAction,
-        /use_h32lzv\$\((attacker, this\.mTargets)\)/
-    );
+    // Exercise both directions. Enemy group magic needs the full formation
+    // for automatic defense, but only living targets can lose HP or show a number.
+    for (const enemy of [false, true]) {
+        const { fmj, fighter, Player, Monster, sandbox, settings } = battle();
+        const { DatLib } = fmj.lib;
+        settings.allowMiss = false;
+        const spell = DatLib.Companion.getRes_2et8c9$(DatLib.ResType.MRS, 1, 4);
+        const caster = fighter(enemy ? Monster : Player);
+        const targets = [0, 1, 900].map(hp => {
+            const c = fighter(enemy ? Player : Monster);
+            c.hp = hp;
+            return c;
+        });
+        for (const c of [caster, ...targets]) c.fightingSprite = {combatX:8, combatY:8, height:12, width:12};
+        const list = sandbox.typescript.typescript.collections.listOf_i5x0yv$(targets);
+        const action = new fmj.combat.actions.ActionMagicAttackAll(caster, list, spell);
+        action.preproccess();
+        assert.equal(targets[0].deltaSinceBackup, 0);
+        assert.equal(targets[1].deltaSinceBackup, -1);
+        assert.equal(targets[1].hp, 0);
+        assert.ok(targets[2].hp < 900);
+        assert.equal(action.mRaiseAnimations.size, 3, "caster and both initially living targets");
+        assert.equal(fmj.combat.CombatRandom.calls, enemy ? 3 : 2);
+    }
 });
 
 test("ordinary healing skips the dead but revive magic raises them", () => {
