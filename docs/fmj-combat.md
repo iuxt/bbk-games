@@ -1,6 +1,6 @@
 # RPG 战斗与 4988 原生游戏的对照
 
-网页端默认按原生公式结算。已明确保存的简化模式继续有效。修改 Kotlin 源码后运行 `npm run build:rpg` 更新 `rpg/core.js`，再运行 `npm run build` 生成预览站点。
+网页端默认按原生公式结算。已明确保存的简化模式继续有效。修改 Kotlin 源码后运行 `npm run build`，会更新 `rpg/core.js` 并生成预览站点。只更新引擎可用 `npm run build:rpg`。
 
 ## 同一游戏的不同版本
 

@@ -2,7 +2,8 @@
   "name": "bbk-games-static",
   "private": true,
   "scripts": {
-    "build": "node scripts/build-site.mjs",
+    "build": "npm run build:rpg && npm run build:site",
+    "build:site": "node scripts/build-site.mjs",
     "build:4988": "node scripts/build-4988.mjs",
     "build:rpg": "scripts/build-fmj-kotlin.sh",
     "test:node": "node --test tests/*.test.mjs",
@@ -10,6 +11,7 @@
     "test": "npm run test:node && npm run test:python"
   },
   "devDependencies": {
+    "kotlin-compiler": "1.6.21",
     "terser": "^5.49.0"
   }
 }

@@ -1,45 +1,23 @@
-# fmj_kt 重编译打包说明（实验分支）
+# RPG 引擎构建
 
-本目录是上游 [baye-fmj-app](https://github.com/erduoniba/baye-fmj-app) 的
-`Fmj/fmj_kt` Kotlin/JS 源码副本，用于把 `rpg/core.js` 从「手修补丁的成品」
-切换为「上游源码直接编译」的产物。
+RPG 引擎基于 [baye-fmj-app](https://github.com/erduoniba/baye-fmj-app) 的 `Fmj/fmj_kt`。请在 `fmj_kt/src/` 修改 Kotlin 源码，在 `fmj_kt/glue/` 修改浏览器接口。构建会覆盖 `rpg/core.js`。
 
-## 目录
-
-- `src/` —— 上游 Kotlin 源码（107 个 .kt，未做任何修改）
-- `glue/head.js`、`glue/tail.js` —— 从旧 core.js 提取的 bbk 宿主胶水：
-  GB18030 polyfill、sys* 原生函数（键盘映射 / canvas 绘制 / localStorage
-  存档隔离 / `game.rom` ROM 桥），并追加了上游新增 external 函数的打桩
-  （存档槽 3、倍数 1、不显示事件点等，均保持原版默认行为）；
-  `GAME.ROM.LIB` 是 `sysGetChoiceLibName()` 新读取路径到旧 `GAME.ROM` 键的别名。
-- `smoke-boot.mjs` —— Node vm 沙箱启动冒烟（mock 宿主 + 真实 ROM）。
-- `build.gradle.kts` 等 —— 上游原始 gradle 配置（本流水线不用 gradle，
-  直接调 K2JSCompiler，见下）。
-
-## 构建步骤
+在仓库根目录使用 Node.js、npm、Bash、unzip 和 Java 11 或 17。脚本优先使用 `JAVA_HOME`，随后查找 Homebrew 的 openjdk@17 和 PATH 中的 java。`npm ci` 安装锁定的 Kotlin/JS 1.6.21，通常无需设置 `KOTLIN_HOME`。若已设置该变量，请确认它指向同版本的编译器目录。
 
 ```bash
-# 前置：JDK（brew install openjdk@17）+ kotlin-compiler-1.6.21.zip（GitHub Releases）
-
-unzip -o kotlinc/lib/kotlin-stdlib-js.jar kotlin.js -d fmj_kt/build
-
-JAVA_HOME=$(/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home) \
-  java -cp "kotlinc/lib/*" org.jetbrains.kotlin.cli.js.K2JSCompiler \
-  -main noCall -output fmj_kt/build/game.core.js fmj_kt/src
-
-node scripts/build-fmj-core.mjs   # 缝合 → rpg/core.js
-node fmj_kt/smoke-boot.mjs        # 沙箱冒烟
+npm ci
+npm run build:rpg
+node fmj_kt/smoke-boot.mjs
+npm test
 ```
 
-打包脚本会把 kotlin 标准库与模块做 `kotlin→typescript` 词边界重命名
-（与历史 core.js 一致），缝合 `main([])` 自启动，并保留宿主胶水层。
-`fmj_kt/build/` 为编译中间产物，不入库。
+`scripts/build-fmj-kotlin.sh` 直接调用 K2JSCompiler 的 legacy 后端，将标准库和游戏模块写入 `fmj_kt/build/`。随后 `scripts/build-fmj-core.mjs` 做兼容旧宿主的标识符替换，合并浏览器接口，注入 `main([])`。中间文件不入库。仓库保留生成的 `rpg/core.js` 供直接静态预览和测试。
 
-## 已知差异（与 main 分支手修版相比）
+Vercel 和本地完整构建都运行 `npm run build`，依次执行 `build:rpg` 和 `build:site`。任一步失败都会停止构建。仅打包已有引擎可运行 `npm run build:site`。预览目录为 `dist/client/`。
 
-- 上游 HEAD 源码自带部分同等修复（满级队员跳过经验、回合上限生效、
-  每回合重置回合事件标志、复活量用 max(0,hp)、群体药品跳死者、
-  装饰合击 mMagic 守卫等）；
+## 引擎说明
+
+- [战斗逻辑对照](../docs/fmj-combat.md) 记录了各版公式、存档与原生程序对照测试。
 - 屏幕分辨率已还原为设备原生的 **160×96**（上游 H5 版曾改屏到 320×192
   以显示更大地图视野，但 ROM 内容按 160×96 制作，同等显示宽度下内容
   物理尺寸减半）。随分辨率一并还原了上游改屏时调整过的坐标：
@@ -55,5 +33,4 @@ node fmj_kt/smoke-boot.mjs        # 沙箱冒烟
   峰值校正、商店重复购买归零、穿戴守卫与换装回滚等；
 - 属性可见值仍按 GameSettings 上限钳制（上游 totals 累加器保证换装
   可逆），maxHP/maxMP 不再有人为 999/9999 上限（恢复 ROM 原始数值）；
-- 上游新增功能带较多 console 调试日志（PlayerStats/HP_CHANGE 等）；
-- 回归测试已全部改写为新编译产物形态，`npm run test:node` 212/212 通过。
+- 上游新增功能带较多 console 调试日志（PlayerStats/HP_CHANGE 等）。

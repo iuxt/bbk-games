@@ -33,17 +33,50 @@
 
 ## 本地运行
 
-纯静态站点，任意静态服务器即可：
+仓库已包含编译好的游戏引擎。直接试玩可在项目根目录任选一种方式启动静态服务器。修改 Kotlin 源码后，请按下方的[本地构建](#本地构建)步骤重新编译。
 
 ```bash
 # 方式一：Python
 python3 -m http.server 8000
 
-# 方式二：Node（如装了 serve）
-npx serve
+# 方式二：Node
+npx serve -l 8000
 ```
 
 然后浏览器打开 <http://localhost:8000>，进入对应游戏页面。
+
+## 本地构建
+
+在项目根目录执行以下命令。完整构建需要 Node.js、npm、Bash、unzip 和 Java 11 或 17。macOS 可用 `brew install openjdk@17` 安装 Java。Kotlin 编译器由 npm 安装。
+
+**首次构建**或 `package-lock.json` 更新后，先安装依赖再编译。
+
+```bash
+npm ci
+npm run build
+```
+
+**日常修改代码后**，依赖没有变化时只需执行以下命令。
+
+```bash
+npm run build
+```
+
+完整构建会从 `fmj_kt/src/` 和 `fmj_kt/glue/` 重新生成 `rpg/core.js`，再将站点打包到 `dist/client/`，自动更新 RPG 脚本的缓存版本。
+
+**预览构建结果**时，如果端口 8000 已被上面的静态服务器占用，先按 `Ctrl+C` 停止它。
+
+```bash
+python3 -m http.server 8000 --directory dist/client
+```
+
+打开 <http://localhost:8000> 即可查看构建后的站点。
+
+| 其他常用命令 | 用途 |
+| --- | --- |
+| `npm run build:rpg` | 只重新生成 `rpg/core.js`，详见[引擎构建说明](fmj_kt/REBUILD.md) |
+| `npm run build:site` | 使用已有的 `rpg/core.js` 打包站点，适合只改页面或 ROM 时使用，无需 Java |
+| `npm test` | 运行 Node 和 Python 测试。修改 Kotlin 后请先编译，测试会加载生成的引擎 |
 
 ## 导入自己的游戏（ROM）
 
@@ -98,6 +131,7 @@ node scripts/gam2lib.mjs 伏魔记.gam --install fmj_custom "伏魔记（自定�
 ```
 .
 ├── index.html          # 门户首页
+├── fmj_kt/             # RPG 引擎 Kotlin 源码和浏览器接口
 ├── rpg/                # RPG 合集（页面、引擎 core.js、ROM）
 │   └── roms/           # catalog.json + 140+ 个 .lib
 ├── sanguobaye/         # 三国霸业（页面、引擎、多版本 lib）
@@ -109,12 +143,11 @@ node scripts/gam2lib.mjs 伏魔记.gam --install fmj_custom "伏魔记（自定�
 └── tests/              # Node + Python 测试
 ```
 
-## 开发与测试
+## Vercel 自动部署
 
-```bash
-npm test          # 运行全部测试（Node + Python）
-npm run build     # 构建站点到 dist/
-```
+在 Vercel 的项目设置中检查 Git 是否已连接到本仓库。首次部署可从 [Vercel 导入 Git 仓库](https://vercel.com/new)，项目根目录选仓库根目录，框架选 Other。保留默认依赖安装方式，确保安装开发依赖。[vercel.json](vercel.json) 已指定构建命令 `npm run build` 和输出目录 `dist/client`。
+
+生产分支设为 `main` 后，推送到该分支会触发生产部署，其他分支默认生成预览。无需提交 `node_modules/`、`fmj_kt/build/` 或 `dist/`。电子词典模拟器使用已提交的 WASM 和固件，只有修改其 C 源码或固件时才需要在本地运行 `npm run build:4988` 并提交对应产物。
 
 ## 致谢
 

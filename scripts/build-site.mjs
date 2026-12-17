@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { cp, mkdir, rm, writeFile, readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -99,6 +100,20 @@ for (const rel of minifiable) {
     const kb = (n) => `${(n / 1024).toFixed(0)}KB`;
     console.log(`minified ${rel}: ${kb(code.length)} -> ${kb(result.code.length)}`);
 }
+
+// RPG 的入口页加载 app.js，app.js 再按需加载 core.js。只对发布副本更新
+// 两层缓存键，确保单独修改 Kotlin 也能让已有浏览器加载新引擎。
+async function versionScript(parent, script) {
+    const parentPath = path.join(client, "rpg", parent);
+    const contents = await readFile(path.join(client, "rpg", script));
+    const version = createHash("sha256").update(contents).digest("hex").slice(0, 12);
+    const source = await readFile(parentPath, "utf8");
+    const reference = new RegExp(script.replace(".", "\\.") + "\\?v=[a-zA-Z0-9]+");
+    if (!reference.test(source)) throw new Error(`rpg/${parent} 缺少 ${script} 的版本引用`);
+    await writeFile(parentPath, source.replace(reference, `${script}?v=${version}`));
+}
+await versionScript("app.js", "core.js");
+await versionScript("index.html", "app.js");
 
 await mkdir(path.join(dist, "server"), { recursive: true });
 await writeFile(

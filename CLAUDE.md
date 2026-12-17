@@ -24,8 +24,11 @@ npm run test:python                # 仅 Python：unittest discover
 node --test tests/lcd.test.mjs     # 跑单个 Node 测试文件
 python3 -m unittest discover -s tests -p 'test_portal_markup.py'   # 跑单个 Python 测试
 
-# 构建（拷贝到 dist/client/ 并用 terser 压缩 3 个大引擎脚本）
-npm run build
+# 本地和 Vercel 使用同一条完整构建命令
+npm ci
+npm run build                      # 编译 RPG 并生成 dist/client/
+npm run build:rpg                  # 仅编译 RPG 引擎
+npm run build:site                 # 仅打包已有静态资源
 
 # 仅本地、需要 emsdk：把 eebbk 的 C 核心编译为 wasm 产物
 npm run build:4988
@@ -41,7 +44,7 @@ node scripts/gam2lib.mjs foo.gam --install fmj_x "显示名"   # 收录进 rpg/r
 
 | 模块 | 目录 | 引擎 | ROM 格式 |
 |------|------|------|----------|
-| RPG 合集 | `rpg/` | `core.js`（fmj 引擎，Kotlin→JS，~2.9MB） | `.lib` 资源库 |
+| RPG 合集 | `rpg/` | `core.js`（fmj 引擎，Kotlin→JS） | `.lib` 资源库 |
 | 三国霸业 | `sanguobaye/` | iBaye 引擎 `baye.js`（C→JS） | `.lib`（多版本） |
 | 魔塔 | `mota/` | Emscripten 编译的 `mtower.js` | 内置于引擎 |
 | 电子词典模拟器 | `eebbk/` | libretro 6502 核心 → wasm | `.gam`（4988 原生包） |
@@ -55,22 +58,17 @@ node scripts/gam2lib.mjs foo.gam --install fmj_x "显示名"   # 收录进 rpg/r
 
 ## 构建系统（关键且不直观）
 
-**两套构建，职责分离：**
+Vercel 在仓库根目录执行 `npm run build`，发布 `dist/client/`。完整构建按以下顺序执行。
 
-1. **`scripts/build-site.mjs`（线上构建）** —— 把仓库原样拷到 `dist/client/`，仅对 3 个大文件做 minify：
-   ```js
-   const minifiable = ["rpg/core.js", "sanguobaye/js/baye.js", "mota/js/mtower.js"];
-   ```
-   minify 后会用 `new Function(result.code)` **校验压缩产物可被解析**，防止把损坏脚本发布上线。新增大引擎脚本时，把相对 `client` 的路径追加进此数组。Vercel 的 `buildCommand` 就是 `npm run build`。
+1. `npm run build:rpg` 使用 Java 11 或 17、Bash、unzip 和 npm 安装的 Kotlin/JS 1.6.21，从 `fmj_kt/src/` 编译游戏逻辑，再合并 `fmj_kt/glue/` 生成 `rpg/core.js`。详见 [fmj_kt/REBUILD.md](fmj_kt/REBUILD.md)。
+2. `npm run build:site` 调用 `scripts/build-site.mjs` 复制静态文件、压缩并校验 `minifiable` 列出的脚本，按内容更新发布目录中 RPG 入口和引擎的缓存版本。三国霸业、魔塔直接使用仓库内的引擎。
 
-2. **`scripts/build-4988.mjs`（仅本地、需 emsdk）** —— 用 `emcmake`/`emmake` 编译 `eebbk/src/*.c` 为 `gam4988.{js,wasm,data}`，拷到 `eebbk/`。**这些 wasm 产物是提交进 git 的**，所以 Vercel 上不需要 emsdk，只负责拷贝。仅当 `eebbk/src` 下的 C 源码或完整固件数据变动时才需手动重跑。
-
-> 仓库中**没有 Kotlin/Gradle、没有 Emscripten（除 4988 外）的再编译步骤**——`core.js`、`baye.js`、`mtower.js` 都是直接 checked-in 的成品引擎，构建只做压缩。要改引擎逻辑需直接编辑这些大文件（RPG 引擎尤其大，搜索定位比通读更实际）。
+`npm run build:4988` 仍仅在本地使用 emsdk 生成电子词典模拟器 WASM 与固件。修改 C 源码或固件时重新生成并提交产物，Vercel 只复制它们。
 
 ## 各模块要点
 
 ### RPG 合集（`rpg/`）
-- `core.js`：fmj 引擎，已编译为单一 JS。**直接 checked-in，不参与任何再生成**。引擎用自带脚本 VM 解释执行 `.lib` 内的剧情/逻辑。
+- `core.js` 是已入库的生成文件。引擎改动请编辑 `fmj_kt/src/` 或 `fmj_kt/glue/`，构建后再测试。引擎用自带脚本 VM 解释执行 `.lib` 内的剧情和逻辑。
 - `app.js`：页面 UI（游戏列表、`.lib`/`.gam` 导入、3 存档槽管理），暴露 `BBKSimulator`。
 - `srs-anchor.js`：动画精灵锚点计算，暴露 `BBKSrsAnchor`。
 - `roms/catalog.json` + 140+ 个 `.lib`：内置游戏清单。
