@@ -198,10 +198,10 @@ test("thrown/used goods are refunded when their target dies before the action ru
     // action is dropped in prepareAction_0; it must call cancel() (which
     // addGoods the item back) instead of silently losing the goods.
 
-    // Multi-target drop (no surviving target): cancel() before nulling the action.
+    // Multi-target drop also refunds before the end-of-turn effects.
     assert.match(
         prepare,
-        /isTargetAlive[\s\S]*?isSingleTarget[\s\S]*?ensureNotNull\(this\.mCurrentAction_0\)\.cancel\(\);\s*this\.mCurrentAction_0 = null;/
+        /isTargetAlive[\s\S]*?isSingleTarget[\s\S]*?ensureNotNull\(this\.mCurrentAction_0\)\.cancel\(\);\s*this\.postAction_1\(\);\s*return;/
     );
     // Single-target drop (no alive target to retarget): cancel() before postAction_1().
     assert.match(
@@ -399,7 +399,7 @@ test("multi-target healing still aligns via the shared SRS anchor", () => {
     );
     assert.ok(preproccess, "ActionMagicHelpAll.preproccess not found");
     assert.ok(draw, "ActionMagicHelpAll.draw_9in0vv$ not found");
-    assert.match(appSource, /core\.js\?v=36/);
+    assert.match(appSource, /core\.js\?v=40/);
 
     // The SRS anchor module stays wired for the all-target heal: ResSrs
     // resolves its impact anchor through window.BBKSrsAnchor.compute
@@ -609,14 +609,14 @@ test("ordinary healing skips the dead but revive magic raises them", () => {
         source.indexOf("MagicAuxiliary.$metadata$")
     );
     assert.ok(auxiliary, "MagicAuxiliary.use_qwqr58$ not found");
-    // The revive line heals the dead directly (percentage of maxHP) with no
-    // isAlive guard, and floors the result at 1 HP so revival always sticks.
+    // The simplified path retains its one-point minimum. Native revival
+    // writes a 16-bit percentage only when the target has fallen.
     assert.match(
         auxiliary,
         /if \(dst\.hp <= 0\) \{\s*println\([^)]*\);\s*dst\.hp = Typescript\.imul\(dst\.maxHP, this\.mHp_0\) \/ 100 \| 0;/
     );
     assert.match(auxiliary, /if \(dst\.hp <= 0\) \{\s*dst\.hp = 1;\s*\}/);
-    assert.doesNotMatch(auxiliary, /if \(!dst\.isAlive\)/);
+    assert.match(auxiliary, /if \(dst\.isAlive\)\s*return;\s*dst\.hp = \(Typescript\.imul\(dst\.maxHP, this\.mHp_0\) & 65535\)/);
 
     // Targeting matches: only the revive line (Auxiliary) can select a KO'd
     // ally (ignoreDead=false); Restore and every other help type keep the

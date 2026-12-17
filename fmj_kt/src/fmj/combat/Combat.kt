@@ -8,6 +8,7 @@ import fmj.characters.Monster
 import fmj.characters.Player
 import fmj.combat.actions.*
 import fmj.combat.ui.CombatSuccess
+import fmj.combat.ui.LevelChange
 import fmj.combat.ui.CombatUI
 import fmj.goods.BaseGoods
 import fmj.goods.GoodsManage
@@ -102,6 +103,8 @@ class Combat private constructor(override val parent: GameNode) : BaseScreen, Co
     /** 战斗胜利能获得的金钱和经验 */
     private var mWinMoney: Int = 0
     private var mWinExp: Int = 0
+    private val pendingDrops = mutableListOf<Monster>()
+    private val wonGoods = mutableListOf<BaseGoods>()
 
     private var mCombatSuccess: CombatSuccess? = null
 
@@ -226,6 +229,7 @@ class Combat private constructor(override val parent: GameNode) : BaseScreen, Co
     }
 
     private fun prepareForNewCombat() {
+        mPlayerList.forEach { it.isDefending = false }
         mActionQueue.clear()
         // 新战斗开始：清掉上一场（或进战前）的按键记录，之后到达的任何
         // 没有对应 keydown 的 keyup 都视为幽灵释放。
@@ -295,6 +299,10 @@ class Combat private constructor(override val parent: GameNode) : BaseScreen, Co
         // 计算战斗胜利能获得的金钱和经验
         mWinMoney = 0
         mWinExp = 0
+        // 在加入剧情战的占位怪物前记录真正的参战者。
+        pendingDrops.clear()
+        pendingDrops.addAll(mMonsterList.filter { it.isAlive })
+        wonGoods.clear()
         for (m in mMonsterList) {
             // 读取JavaScript中的倍数变量，如果没有设置则默认为1
             val winMoneyMultiple = sysGetWinMoneyMultiple()
@@ -322,7 +330,21 @@ class Combat private constructor(override val parent: GameNode) : BaseScreen, Co
         mFlyPeach.setIteratorNum(5)
     }
 
+    internal fun collectDrops() {
+        if (!GameSettings.useOriginalDamageFormula) return
+        val leader = game.playerList.firstOrNull() ?: return
+        val defeated = pendingDrops.filter { !it.isAlive }
+        for (monster in defeated) {
+            pendingDrops.remove(monster)
+            val goods = monster.dropGoods ?: continue
+            if (CombatRules.dropsLoot(leader.luck, monster.luck, mMonsterList.indexOf(monster), CalcDamage.roll())) {
+                wonGoods.add(goods)
+            }
+        }
+    }
+
     private fun exitCurrentCombat() {
+        mPlayerList.forEach { it.isDefending = false }
         if (!sIsRandomFight) {
             // 检查是否因为达到最大回合数而退出（既不是胜利也不是真正的失败）
             val isMaxRoundExit = mMaxRound > 0 && mRoundCnt >= mMaxRound && !mIsWin
@@ -378,7 +400,9 @@ class Combat private constructor(override val parent: GameNode) : BaseScreen, Co
         mCombatUI.reset()
         mIsAutoAttack = false
 
-        // 恢复一定的血量
+        // 原版只在胜利时结算恢复，逃跑和剧情限回合退出不恢复。
+        if (GameSettings.useOriginalDamageFormula) return
+        // 简化模式保留旧的离场恢复。
         for (p in mPlayerList) {
             if (p.hp <= 0) {
                 p.hp = 1
@@ -439,10 +463,19 @@ class Combat private constructor(override val parent: GameNode) : BaseScreen, Co
                     mTimeCnt = 0 // 计时器清零
                     mCombatState = CombatState.Win
 
+                    collectDrops()
                     Player.sMoney += mWinMoney // 获得金钱
-                    val lvuplist = mutableListOf<Player>()
+                    val lvuplist = mutableListOf<LevelChange>()
+                    val recovery = if (GameSettings.useOriginalDamageFormula) 15 + CalcDamage.roll() % 10 else 0
                     for (p in mPlayerList) { // 获得经验
-                        if (p.isAlive) {
+                        val survived = p.isAlive
+                        if (recovery > 0) CombatRules.recover(p, recovery)
+                        if (survived) {
+                            if (GameSettings.useOriginalDamageFormula) {
+                                val change = LevelChange(p)
+                                if (p.gainVictoryExp(mWinExp)) lvuplist.add(change)
+                                continue
+                            }
                             // 新版魔塔，最大的等级为0，只需要添加exp即可
                             if (p.levelupChain.maxLevel <= 0) {
                                 val nextExp = p.levelupChain.getNextLevelExp(p.level)
@@ -461,42 +494,29 @@ class Combat private constructor(override val parent: GameNode) : BaseScreen, Co
                                 p.currentExp = exp
                                 println("[Combat] ${p.name} 战斗升级: Level $cl -> ${cl + 1}, 剩余经验: ${p.currentExp}")
                                 // 使用统一的 levelUp 方法，确保逻辑一致
+                                lvuplist.add(LevelChange(p))
                                 p.levelUp(cl + 1)
-                                lvuplist.add(p)
                                 nextExp = p.levelupChain.getNextLevelExp(p.level)
                             }
                             p.currentExp = exp
                         }
                     }
 
-                    // 最大幸运值
-                    var ppt = 10
-                    for (p in mPlayerList) {
-                        if (p.luck > ppt) {
-                            ppt = p.luck
+                    if (!GameSettings.useOriginalDamageFormula) {
+                        val chance = ((mPlayerList.maxOfOrNull { it.luck } ?: 0) - 10).coerceIn(0, 100)
+                        for (m in pendingDrops) {
+                            val goods = m.dropGoods ?: continue
+                            if (sRandom.nextInt(101) < chance) wonGoods.add(goods)
                         }
                     }
-                    ppt -= 10
-                    if (ppt > 100) {
-                        ppt = 100
-                    } else if (ppt < 0) {
-                        ppt = 10
-                    }
 
-                    // 战利品链表
                     val gm = GoodsManage()
                     val gl = mutableListOf<BaseGoods>()
-
-                    // 获取物品掉落倍数（独立控制）
                     val itemMultiple = sysGetWinItemMultiple()
-
-                    for (m in mMonsterList) {
-                        val g = m.dropGoods
-                        if (g != null && sRandom.nextInt(101) < ppt) { //  ppt%掉率
-                            val finalGoodsNum = g.goodsNum * itemMultiple
-                            gm.addGoods(g.type, g.index, finalGoodsNum)
-                            Player.sGoodsList.addGoods(g.type, g.index, finalGoodsNum) // 添加到物品链表
-                        }
+                    for (g in wonGoods) {
+                        val finalGoodsNum = g.goodsNum * itemMultiple
+                        gm.addGoods(g.type, g.index, finalGoodsNum)
+                        Player.sGoodsList.addGoods(g.type, g.index, finalGoodsNum)
                     }
                     gl.addAll(gm.goodsList)
                     gl.addAll(gm.equipList)
@@ -634,160 +654,39 @@ class Combat private constructor(override val parent: GameNode) : BaseScreen, Co
         sortActionQueue()
     }
 
-    /**
-     * 基于C引擎文档的敌人魔法释放决策算法
-     * 根据useOriginalDamageFormula切换原版/简化算法
-     */
     private fun generateMonstersActions() {
-        val liveMonsters = mMonsterList.filter { it.isAlive }
-        for (m in liveMonsters) {
-            val p = randomAlivePlayer ?: return
-            
+        for (m in mMonsterList.filter { it.isAlive }) {
             if (GameSettings.useOriginalDamageFormula) {
-                // 原版C引擎算法
-                generateMonsterActionOriginal(m, p)
+                // 原版到怪物行动时才选招，使用当时的存活、封印和真气状态。
+                mActionQueue.add(MonsterTurn(m))
             } else {
-                // 简化算法（保持现有逻辑）
-                generateMonsterActionSimplified(m, p)
+                generateMonsterActionSimplified(m, randomAlivePlayer ?: return)
             }
         }
     }
-    
-    /**
-     * 原版C引擎敌人魔法释放算法
-     */
-    private fun generateMonsterActionOriginal(monster: Monster, targetPlayer: Player) {
-        // 1. 检查前置条件：敌人必须活着且未被封印
-        if (!monster.isAlive || monster.isSealed) {
-            // 被封印时只能物理攻击或防御
-            addPhysicalAttackAction(monster, targetPlayer)
-            return
-        }
-        
-        // 2. 获取敌人智商并计算魔法释放概率
-        // 原版公式：智商 = 原始智商值
-        var intelligence = if (monster.mIQ < 80) {
-            monster.mIQ
-        } else {
-            80 + (monster.mIQ - 80) / 10
-        }
-        
-        // 3. 生成0-99随机数进行魔法释放判定
-        val random = sRandom.nextInt(100)
-        
-        // 4. 魔法释放判定
-        if (random < intelligence) {
-            // 选择释放魔法
-            val selectedMagic = selectMagicToUse(monster)
-            if (selectedMagic != null) {
-                // 魔法命中率检测
-                if (calculateMagicHitChance(monster, targetPlayer)) {
-                    // 创建魔法攻击动作
-                    createMagicAction(monster, targetPlayer, selectedMagic)
-                    return
-                }
+
+    internal fun monsterAction(monster: Monster): Action {
+        val choice = CalcDamage.roll() % 100
+        val magic = CombatRules.monsterMagic(monster, choice)
+        // GAM $24c69 / $24d93 从同一次选择的余数开始，空位向后循环补选。
+        fun target(team: List<FightingCharacter>): FightingCharacter? {
+            for (offset in 0..2) {
+                val candidate = team.getOrNull((choice + offset) % 3)
+                if (candidate != null && candidate.isAlive) return candidate
             }
-        }
-        
-        // 5. 回退到物理攻击
-        addPhysicalAttackAction(monster, targetPlayer)
-    }
-    
-    /**
-     * 魔法选择算法（基于C引擎）
-     */
-    private fun selectMagicToUse(monster: Monster): fmj.magic.BaseMagic? {
-        val magicChain = monster.magicChain ?: return null
-        
-        // 安全获取学会的魔法列表
-        val learnedMagics = try {
-            magicChain.getAllLearntMagics(true)
-        } catch (e: Exception) {
-            println("Error getting learned magics for monster ${monster.name}: ${e.message}")
             return null
         }
-        
-        if (learnedMagics.isEmpty()) return null
-        
-        // 过滤可使用的魔法（MP足够）
-        val availableMagics = learnedMagics.filter { magic ->
-            try {
-                monster.mp >= magic.costMp
-            } catch (e: Exception) {
-                println("Error checking MP cost for magic: ${e.message}")
-                false
-            }
+        if (magic is MagicRestore || magic is fmj.magic.MagicEnhance || magic is fmj.magic.MagicAuxiliary) {
+            if (magic.isForAll) return ActionMagicHelpAll(monster, mMonsterList, magic)
+            val target = target(mMonsterList) ?: monster
+            return ActionMagicHelpOne(monster, target, magic)
         }
-        
-        if (availableMagics.isEmpty()) return null
-        
-        // 随机选择一个可用魔法
-        return try {
-            availableMagics[sRandom.nextInt(availableMagics.size)]
-        } catch (e: Exception) {
-            println("Error selecting random magic: ${e.message}")
-            null
-        }
+        if (magic is MagicAttack && magic.isForAll) return ActionMagicAttackAll(monster, mPlayerList, magic)
+        val target = target(mPlayerList) ?: return ActionNop(monster)
+        return if (magic is MagicAttack) ActionMagicAttackOne(monster, target, magic)
+               else ActionPhysicalAttackOne(monster, target)
     }
-    
-    /**
-     * 魔法命中率计算（基于C引擎公式）
-     */
-    private fun calculateMagicHitChance(attacker: Monster, defender: Player): Boolean {
-        // 敌人身法 = 敌人身法（无增减益系统，使用原始值）
-        val enemyAgility = attacker.speed
-        
-        // 玩家身法 = 玩家身法 + 50（基础加成）
-        val playerAgility = defender.speed + 50
-        
-        // 身法差值计算
-        val agilityDiff = if (enemyAgility > playerAgility) {
-            enemyAgility - playerAgility
-        } else {
-            10 // 最小命中率保底
-        }
-        
-        // 命中判定：random % 200 < agilityDiff
-        val hitRoll = sRandom.nextInt(200)
-        return hitRoll < agilityDiff
-    }
-    
-    /**
-     * 创建魔法攻击动作
-     */
-    private fun createMagicAction(caster: Monster, target: Player, magic: fmj.magic.BaseMagic) {
-        when (magic) {
-            is fmj.magic.MagicAttack -> {
-                if (magic.isForAll) {
-                    mActionQueue.add(ActionMagicAttackAll(caster, mPlayerList, magic))
-                } else {
-                    mActionQueue.add(ActionMagicAttackOne(caster, target, magic))
-                }
-            }
-            is fmj.magic.MagicRestore -> {
-                if (magic.isForAll) {
-                    mActionQueue.add(ActionMagicHelpAll(caster, mMonsterList, magic))
-                } else {
-                    // 选择血量最少的存活怪物作为治疗目标
-                    val healTarget = mMonsterList.filter { it.isAlive }.minByOrNull { it.hp } ?: caster
-                    mActionQueue.add(ActionMagicHelpOne(caster, healTarget, magic))
-                }
-            }
-            else -> {
-                // 其他类型魔法，使用默认处理
-                if (magic is fmj.magic.MagicAttack) {
-                    if (magic.isForAll) {
-                        mActionQueue.add(ActionMagicAttackAll(caster, mPlayerList, magic))
-                    } else {
-                        mActionQueue.add(ActionMagicAttackOne(caster, target, magic))
-                    }
-                } else {
-                    println("Warning: Expected MagicAttack but got ${magic::class.simpleName}, skipping magic action")
-                }
-            }
-        }
-    }
-    
+
     /**
      * 简化算法（原有逻辑）
      */
@@ -851,6 +750,9 @@ class Combat private constructor(override val parent: GameNode) : BaseScreen, Co
 
     /** 按敏捷从大到小排列 */
     private fun sortActionQueue() {
+        mPlayerList.forEach { it.isDefending = false }
+        // 防御是本轮的指令标志，速度较快的敌人行动时也有效。
+        mActionQueue.filterIsInstance<ActionDefend>().forEach { it.mAttacker?.isDefending = true }
         mActionQueue.sortByDescending { it.priority }
     }
 
@@ -862,6 +764,15 @@ class Combat private constructor(override val parent: GameNode) : BaseScreen, Co
 
     /** 更新双方状态 */
     private fun updateFighterState() {
+        mPlayerList.forEach { it.isDefending = false }
+    }
+
+    // 原机将其他队员指令改为 $aa。各自仍按身法处理回复、中毒和状态倒计时。
+    private fun addCoopPartners(action: ActionCoopMagic) {
+        if (!GameSettings.useOriginalDamageFormula) return
+        for (player in action.mActors) {
+            if (player !== action.initiator) mActionQueue.add(ActionNop(player))
+        }
     }
 
     override fun onActionSelected(action: Action) {
@@ -890,6 +801,7 @@ class Combat private constructor(override val parent: GameNode) : BaseScreen, Co
             while (mActionQueue.size > 1) {
                 mActionQueue.pop()?.cancel()
             }
+            addCoopPartners(action)
             // 为所有参与合击的玩家记录这个动作
             action.mActors.forEach { player ->
                 val playerIndex = mPlayerList.indexOf(player)
@@ -927,7 +839,12 @@ class Combat private constructor(override val parent: GameNode) : BaseScreen, Co
         mCombatUI.reset() // 重置战斗UI
 
         for (i in mCurSelActionPlayerIndex until mPlayerList.size) {
-            if (mPlayerList[i].isAlive && sRandom.nextBoolean() && sIsRandomFight) { // 50% 逃走
+            val player = mPlayerList[i]
+            if (!player.isAlive) continue
+            val success = sIsRandomFight && if (GameSettings.useOriginalDamageFormula) {
+                CombatRules.canEscape(player, mMonsterList.first(), CalcDamage.roll())
+            } else sRandom.nextBoolean()
+            if (success) {
                 mActionQueue.add(ActionFlee(mPlayerList[i], true, object : Runnable {
 
                     override fun run() {
@@ -1121,81 +1038,28 @@ class Combat private constructor(override val parent: GameNode) : BaseScreen, Co
             println("[R键调试] 第一个玩家的上次动作: ${firstPlayerLastAction?.let { it::class.simpleName } ?: "null"}")
             
             if (firstPlayerLastAction is ActionCoopMagic && alivePlayersForCoop.size >= 2) {
-                println("[R键调试] 检测到上次是合体技能，且有足够玩家")
-                // 检查第一个玩家是否有合体技能装备
-                val firstPlayer = alivePlayersForCoop[0]
-                val decoration = firstPlayer.equipmentsArray[0] as? fmj.goods.GoodsDecorations
-                val coopMagic = decoration?.coopMagic
-                println("[R键调试] 装备的合体技能: ${coopMagic?.magicName ?: "null"}")
-                
-                // 检查是否需要MP（只有有合体魔法时才需要）
-                val needMpCheck = coopMagic != null
-                val hasEnoughMp = if (needMpCheck) {
-                    alivePlayersForCoop.all { player ->
-                        val enough = player.mp >= coopMagic!!.costMp
-                        println("[R键调试] 玩家 ${player.name} MP: ${player.mp}/${coopMagic.costMp} 足够: $enough")
-                        enough
+                val previous = firstPlayerLastAction.initiator
+                val leader = alivePlayersForCoop.firstOrNull { it === previous || it.index == previous.index }
+                    ?: alivePlayersForCoop.first()
+                val target = firstAliveMonster ?: return
+                val action = ActionCoopMagic.create(leader, mPlayerList, mMonsterList, target)
+                val cost = action.magic?.costMp ?: 0
+                if (GameSettings.useOriginalDamageFormula || alivePlayersForCoop.all { it.mp >= cost }) {
+                    mActionQueue.add(action)
+                    addCoopPartners(action)
+                    for (player in action.mActors) {
+                        val slot = mPlayerList.indexOf(player)
+                        mLastPlayerActions[slot] = action
+                        sGlobalPlayerActions[slot] = action
                     }
-                } else {
-                    true // 普通合击不需要MP
-                }
-                
-                val actionType = if (coopMagic != null) "合体技能" else "普通合击"
-                println("[R键调试] 动作类型: $actionType, 需要MP检查: $needMpCheck, MP足够: $hasEnoughMp")
-                
-                if (hasEnoughMp) {
-                    // 检查是否有活着的敌人
-                    val hasAliveEnemies = mMonsterList.any { it.isAlive }
-                    println("[R键调试] 有活着的敌人: $hasAliveEnemies")
-                    
-                    if (hasAliveEnemies) {
-                        // 重复合体攻击（魔法或物理）
-                        val isSingleTarget = firstPlayerLastAction.isSingleTarget
-                        println("[R键调试] ${actionType}是单体: $isSingleTarget")
-                        
-                        val coopAction = if (isSingleTarget) {
-                            val target = firstAliveMonster
-                            println("[R键调试] 单体目标: ${target?.name ?: "null"}")
-                            if (target != null) {
-                                ActionCoopMagic(alivePlayersForCoop, target)
-                            } else null
-                        } else {
-                            val aliveMonsters = mMonsterList.filter { it.isAlive }
-                            println("[R键调试] 群体目标数量: ${aliveMonsters.size}")
-                            if (aliveMonsters.isNotEmpty()) {
-                                ActionCoopMagic(alivePlayersForCoop, aliveMonsters)
-                            } else null
-                        }
-                        
-                        println("[R键调试] 创建的${actionType}动作: ${coopAction?.let { it::class.simpleName } ?: "null"}")
-                        if (coopAction != null) {
-                            mActionQueue.add(coopAction)
-                            println("[R键调试] ${actionType}动作已加入队列")
-                            
-                            // 为所有参与的玩家记录这次合体动作
-                            alivePlayersForCoop.forEach { player ->
-                                val playerIndex = mPlayerList.indexOf(player)
-                                mLastPlayerActions[playerIndex] = coopAction
-                                // 同步更新全局动作记录
-                                sGlobalPlayerActions[playerIndex] = coopAction
-                            }
-                            
-                            // 生成怪物动作并进入执行阶段
-                            generateMonstersActions()
-                            sortActionQueue()
-                            mCombatState = CombatState.PerformAction
-                            println("[R键调试] 战斗状态切换为 PerformAction")
-                            return
-                        }
-                    } else {
-                        println("[R键调试] 没有活着的敌人，跳过${actionType}")
-                    }
-                } else {
-                    println("[R键调试] MP不足，无法执行${actionType}")
+                    generateMonstersActions()
+                    sortActionQueue()
+                    mCombatState = CombatState.PerformAction
+                    return
                 }
             }
         }
-        
+
         // 如果不是合体技能，为所有活着的玩家创建重复动作
         val playersNeedingActions = mPlayerList.filter { it.isAlive && !it.isSleeping && !it.isConfusing }
         

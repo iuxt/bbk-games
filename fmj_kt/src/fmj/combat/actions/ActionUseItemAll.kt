@@ -2,8 +2,10 @@ package fmj.combat.actions
 
 import fmj.characters.FightingCharacter
 import fmj.characters.Player
+import fmj.config.GameSettings
 import fmj.goods.BaseGoods
 import fmj.goods.GoodsMedicine
+import fmj.goods.GoodsStimulant
 import fmj.goods.IEatMedicine
 import fmj.lib.DatLib
 import fmj.lib.ResSrs
@@ -45,7 +47,10 @@ class ActionUseItemAll(attacker: FightingCharacter,
         }
         if (goods is IEatMedicine) {
             mTargets.forEach { target ->
-                if (target is Player && target.isAlive) {
+                if (target is Player && goods is GoodsMedicine && GameSettings.useOriginalDamageFormula) {
+                    goods.applyNative(target)
+                } else if (target is Player && (target.isAlive ||
+                        (goods is GoodsStimulant && GameSettings.useOriginalDamageFormula))) {
                     goods.eat(target)
                 } else {
                     println("Warning: Target ${target.name} is not a living Player, skipping item effect")

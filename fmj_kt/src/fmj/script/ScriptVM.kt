@@ -1079,9 +1079,10 @@ class ScriptVM(override val parent: GameNode): Control {
                 if (toLevel <= player.level) {
                     return@makeCommand null
                 }
+                val before = fmj.combat.ui.LevelChange(player)
                 player.levelUp(toLevel)
                 val msgScreen = MsgScreen(this, player.name + "修行提升")
-                val levelupScreen = LevelupScreen(this, player)
+                val levelupScreen = LevelupScreen(this, before)
 
                 object : Operate {
                     var exit = false
@@ -1292,15 +1293,7 @@ class ScriptVM(override val parent: GameNode): Control {
                 // 12-合体法术，13-每回合变化生命，14-每回合变化真气，15-头戴，16-身穿
                 // 17-肩披，18-护腕，19-手持，20-脚蹬，21-佩戴1，22-佩戴2，23-生命上限，24-真气上限
                 val currentValue = when (type) {
-                    0 -> player.level
-                    1 -> player.attack
-                    2 -> player.defend
-                    3 -> player.speed
-                    4 -> player.hp
-                    5 -> player.mp
-                    6 -> player.currentExp
-                    7 -> player.lingli
-                    8 -> player.luck
+                    in 0..14 -> player.scriptAttribute(type)
                 // * 0装饰 1装饰 2护腕 3脚蹬 4手持 5身穿 6肩披 7头戴
                     15 -> player.equipmentsArray[7]?.index ?: 0
                     16 -> player.equipmentsArray[5]?.index ?: 0
@@ -1312,37 +1305,6 @@ class ScriptVM(override val parent: GameNode): Control {
                     22 -> player.equipmentsArray[1]?.index ?: 0
                     23 -> player.maxHP
                     24 -> player.maxMP
-                    // 9-14: 缺失类型的支持
-                    9 -> {
-                        // 攻击的异常回合数 - 暂时返回0
-                        cmdPrint("ATTRIBTEST type 9 (攻击的异常回合数) not fully implemented, returning 0")
-                        0
-                    }
-                    10 -> {
-                        // 对特殊状态的免疫 - 暂时返回0
-                        cmdPrint("ATTRIBTEST type 10 (对特殊状态的免疫) not fully implemented, returning 0")
-                        0
-                    }
-                    11 -> {
-                        // 普通攻击可能产生异常状态 - 暂时返回0
-                        cmdPrint("ATTRIBTEST type 11 (普通攻击可能产生异常状态) not fully implemented, returning 0")
-                        0
-                    }
-                    12 -> {
-                        // 合体法术 - 暂时返回0
-                        cmdPrint("ATTRIBTEST type 12 (合体法术) not fully implemented, returning 0")
-                        0
-                    }
-                    13 -> {
-                        // 每回合变化生命 - 暂时返回0
-                        cmdPrint("ATTRIBTEST type 13 (每回合变化生命) not fully implemented, returning 0")
-                        0
-                    }
-                    14 -> {
-                        // 每回合变化真气 - 暂时返回0
-                        cmdPrint("ATTRIBTEST type 14 (每回合变化真气) not fully implemented, returning 0")
-                        0
-                    }
                     else -> {
                         cmdPrint("ATTRIBTEST type $type not implemented, returning 0 for compatibility")
                         0
@@ -1364,9 +1326,10 @@ class ScriptVM(override val parent: GameNode): Control {
             return makeCommand(6, desc) {
                 cmdPrint("cmd_attribset $actor $type $value")
                 val player = game.mainScene.getPlayer(actor) ?: return@makeCommand null
-                // 0-级别，1-攻击力，2-防御力，3-身法，4-生命，5-真气当前值，6-当前经验值
-                // 7-灵力，8-幸运，9-攻击的异常回合数，10-对特殊状态的免疫，11-普通攻击可能产生异常状态
-                // 12-合体法术，13-每回合变化生命，14-每回合变化真气，15-生命上限，16-真气上限
+                if (GameSettings.useOriginalDamageFormula || type in 9..14) {
+                    player.writeScriptAttribute(type, value, false)
+                    return@makeCommand null
+                }
                 when (type) {
                     0 -> player.setLevel(value)
                     1 -> {
@@ -1397,31 +1360,6 @@ class ScriptVM(override val parent: GameNode): Control {
                     8 -> {
                         player.totalLuck = value
                         player.luck = value
-                    }
-                    // 9-14: 缺失类型的实现
-                    9 -> {
-                        // 攻击的异常回合数 - 设置攻击buff
-                        cmdPrint("ATTRIBSET type 9 (攻击的异常回合数) not fully implemented, value=$value")
-                    }
-                    10 -> {
-                        // 对特殊状态的免疫 - 设置免疫buff
-                        cmdPrint("ATTRIBSET type 10 (对特殊状态的免疫) not fully implemented, value=$value")
-                    }
-                    11 -> {
-                        // 普通攻击可能产生异常状态 - 同type 9
-                        cmdPrint("ATTRIBSET type 11 (普通攻击可能产生异常状态) not fully implemented, value=$value")
-                    }
-                    12 -> {
-                        // 合体法术 - 暂时忽略，可能与魔法系统相关
-                        cmdPrint("ATTRIBSET type 12 (合体法术) not fully implemented, value=$value")
-                    }
-                    13 -> {
-                        // 每回合变化生命 - 可能与buff系统相关，暂时忽略
-                        cmdPrint("ATTRIBSET type 13 (每回合变化生命) not implemented, value=$value")
-                    }
-                    14 -> {
-                        // 每回合变化真气 - 可能与buff系统相关，暂时忽略
-                        cmdPrint("ATTRIBSET type 14 (每回合变化真气) not implemented, value=$value")
                     }
                     15 -> {
                         player.totalMaxHP = value
@@ -1471,6 +1409,10 @@ class ScriptVM(override val parent: GameNode): Control {
                     value = 0 - 150 - (player.currentExp * 0.1).toInt()
                 }
 
+                if (GameSettings.useOriginalDamageFormula || type == 9) {
+                    player.writeScriptAttribute(type, value, true)
+                    return@makeCommand null
+                }
                 // 0-级别，1-攻击力，2-防御力，3-身法，4-生命，5-真气当前值，6-当前经验值
                 // 7-灵力，8-幸运，9-攻击的异常回合数，10-生命上限，11-真气上限
                 when (type) {

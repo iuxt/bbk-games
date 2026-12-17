@@ -2,7 +2,7 @@ package fmj.lib
 
 import graphics.Canvas
 
-class ResSrs : ResBase() {
+class ResSrs(private val vertical: Boolean = false) : ResBase() {
     /**
      * 帧数
      */
@@ -53,7 +53,7 @@ class ResSrs : ResBase() {
 
         // 读入mImageNum个ResImage
         mImage = Array(mImageNum) {
-            val img = ResImage()
+            val img = ResImage(vertical)
             img.setData(buf, ptr)
             ptr += img.bytesCount
             img

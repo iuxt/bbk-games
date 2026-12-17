@@ -16,7 +16,21 @@ import graphics.Paint
 import graphics.Paint.Style
 import java.gbkBytes
 
-class CombatSuccess(private val parent: GameNode, exp: Int, money: Int, private val mGoodsList: MutableList<BaseGoods>, lvuplist: List<Player>) {
+// 记录战后回复完成、升级结算前的真实属性，避免跨级或随机成长时倒推错误。
+class LevelChange(val player: Player) {
+    val level = player.level
+    val hp = player.hp
+    val mp = player.mp
+    val maxHP = player.maxHP
+    val maxMP = player.maxMP
+    val attack = player.attack
+    val defend = player.defend
+    val speed = player.speed
+    val lingli = player.lingli
+    val luck = player.luck
+}
+
+class CombatSuccess(private val parent: GameNode, exp: Int, money: Int, private val mGoodsList: MutableList<BaseGoods>, lvuplist: List<LevelChange>) {
 
     private val mMsgList: MutableList<BaseScreen> = mutableListOf()
 
@@ -33,13 +47,14 @@ class CombatSuccess(private val parent: GameNode, exp: Int, money: Int, private 
         mMsgList.add(MsgScreen(parent, 46, "战斗获得        ".substring(0, 10 - m.length) + m + "钱"))
 
         mLvupList = mutableListOf()
-        for (p in lvuplist) {
+        for (change in lvuplist) {
+            val p = change.player
             mLvupList.add(MsgScreen(parent,p.name + "修行提升"))
-            mLvupList.add(LevelupScreen(parent, p))
+            mLvupList.add(LevelupScreen(parent, change))
             val magicChain = p.magicChain
             if (magicChain != null) {
                 val newNum = p.levelupChain.getLearnMagicNum(p.level)
-                val oldNum = p.levelupChain.getLearnMagicNum(p.level - 1)
+                val oldNum = p.levelupChain.getLearnMagicNum(change.level)
                 val maxMagicCount = magicChain.getMagicCount()
                 (oldNum until kotlin.math.min(newNum, maxMagicCount)).mapTo(mLvupList) {
                     LearnMagicScreen(parent, p.name, magicChain.getMagic(it).magicName)
@@ -85,7 +100,7 @@ class CombatSuccess(private val parent: GameNode, exp: Int, money: Int, private 
     }
 }
 
-class LevelupScreen(override val parent: GameNode, p: Player) : BaseScreen {
+class LevelupScreen(override val parent: GameNode, before: LevelChange) : BaseScreen {
 
     private val mInfo: Bitmap
 
@@ -101,27 +116,24 @@ class LevelupScreen(override val parent: GameNode, p: Player) : BaseScreen {
         }
 
         val canvas = Canvas(mInfo)
-        val lc = p.levelupChain
-        val curl = p.level
-        Util.drawSmallNum(canvas, p.hp, 37, 9)
-        p.hp = p.maxHP
-        Util.drawSmallNum(canvas, p.maxHP - (lc.getMaxHP(curl) - lc.getMaxHP(curl - 1)), 56, 9)
+        val p = before.player
+        Util.drawSmallNum(canvas, before.hp, 37, 9)
+        Util.drawSmallNum(canvas, before.maxHP, 56, 9)
         Util.drawSmallNum(canvas, p.maxHP, 86, 9)
         Util.drawSmallNum(canvas, p.maxHP, 105, 9)
-        Util.drawSmallNum(canvas, p.mp, 37, 21)
-        p.mp = p.maxMP
-        Util.drawSmallNum(canvas, p.maxMP - (lc.getMaxMP(curl) - lc.getMaxMP(curl - 1)), 56, 21)
+        Util.drawSmallNum(canvas, before.mp, 37, 21)
+        Util.drawSmallNum(canvas, before.maxMP, 56, 21)
         Util.drawSmallNum(canvas, p.maxMP, 86, 21)
         Util.drawSmallNum(canvas, p.maxMP, 105, 21)
-        Util.drawSmallNum(canvas, p.attack - (lc.getAttack(curl) - lc.getAttack(curl - 1)), 47, 33)
+        Util.drawSmallNum(canvas, before.attack, 47, 33)
         Util.drawSmallNum(canvas, p.attack, 96, 33)
-        Util.drawSmallNum(canvas, p.defend - (lc.getDefend(curl) - lc.getDefend(curl - 1)), 47, 45)
+        Util.drawSmallNum(canvas, before.defend, 47, 45)
         Util.drawSmallNum(canvas, p.defend, 96, 45)
-        Util.drawSmallNum(canvas, p.speed - (lc.getSpeed(curl) - lc.getSpeed(curl - 1)), 47, 57)
+        Util.drawSmallNum(canvas, before.speed, 47, 57)
         Util.drawSmallNum(canvas, p.speed, 96, 57)
-        Util.drawSmallNum(canvas, p.lingli - (lc.getLingli(curl) - lc.getLingli(curl - 1)), 47, 69)
+        Util.drawSmallNum(canvas, before.lingli, 47, 69)
         Util.drawSmallNum(canvas, p.lingli, 96, 69)
-        Util.drawSmallNum(canvas, p.luck - (lc.getLuck(curl) - lc.getLuck(curl - 1)), 47, 81)
+        Util.drawSmallNum(canvas, before.luck, 47, 81)
         Util.drawSmallNum(canvas, p.luck, 96, 81)
     }
 

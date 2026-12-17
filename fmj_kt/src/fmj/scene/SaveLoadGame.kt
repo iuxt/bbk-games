@@ -19,7 +19,7 @@ import kotlin.sequences.sequence
 
 object SaveLoadGame {
     const val magicNum = 0x67736176
-    const val version = 6
+    const val version = 8
 
     /**
      * 是否开始新游戏
@@ -82,7 +82,10 @@ object SaveLoadGame {
             out.writeInt(game.playerList[i].index)
         }
         out.writeInt(magicNum)
-        out.writeInt(version)
+        // 只在需要保留跨级门槛或脚本设定的每回合回复时追加第 8 版字段。
+        val saveVersion = if (playerDb.any { it.wrappedNextExp != null ||
+            it.turnHpAdjustment != 0 || it.turnMpAdjustment != 0 }) version else 7
+        out.writeInt(saveVersion)
         out.writeInt(MapType)
         out.writeInt(MapIndex)
         
@@ -148,6 +151,14 @@ object SaveLoadGame {
             }
         }
         Combat.write(out)
+        // 只在旧格式末尾追加，保留所有原有字段的偏移。
+        for (p in playerDb) out.writeInt(p.coopMagicIndex)
+        if (saveVersion >= 8) for (p in playerDb) {
+            out.writeBoolean(p.wrappedNextExp != null)
+            p.wrappedNextExp?.let { out.writeInt(it) }
+            out.writeByte(p.turnHpAdjustment.toByte())
+            out.writeByte(p.turnMpAdjustment.toByte())
+        }
     }
 
     fun read(game: Game, coder: ObjectInput): Boolean {
@@ -259,6 +270,12 @@ object SaveLoadGame {
         }
 
         Combat.read(game, coder)
+        if (version >= 7) for (p in playerDb) p.coopMagicIndex = coder.readInt()
+        if (version >= 8) for (p in playerDb) {
+            p.wrappedNextExp = if (coder.readBoolean()) coder.readInt() else null
+            p.turnHpAdjustment = coder.readByte().toInt() and 255
+            p.turnMpAdjustment = coder.readByte().toInt() and 255
+        }
         return true
     }
 }

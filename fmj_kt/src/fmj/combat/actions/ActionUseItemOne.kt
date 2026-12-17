@@ -33,7 +33,7 @@ class ActionUseItemOne(attacker: FightingCharacter, target: FightingCharacter, i
             
             val currentGoods = goods // 使用局部变量避免智能转换问题
             if (currentGoods is GoodsMedicine) {
-                mAni = currentGoods.ani!!
+                mAni = currentGoods.ani ?: ResSrs()
             } else {
                 val aniRes = DatLib.getRes(DatLib.ResType.SRS, 2, 1, false)
                 mAni = if (aniRes is ResSrs) aniRes else {

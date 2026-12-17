@@ -138,7 +138,7 @@ function functionBody(src, name) {
     assert.fail(`unterminated function body for ${name}`);
 }
 
-test("core.js: GoodsMedicine.eat no-ops for the dead, so ActionUseItemAll cannot revive corpses", () => {
+test("core.js: simplified group medicine and ordinary single-target medicine skip the dead", () => {
     const src = fs.readFileSync(CORE_JS, "utf8");
     const body = functionBody(src, "GoodsMedicine.prototype.eat_xa4yhy$");
     // The dead check lives inside GoodsMedicine.eat (f2e4eec family): living /
@@ -159,8 +159,8 @@ test("core.js: GoodsMedicine.eat no-ops for the dead, so ActionUseItemAll cannot
     assert.ok(deadBranch, "eat must have a dedicated wasDead branch");
     assert.doesNotMatch(deadBranch[1], /player\s*\.\s*[\w$]+\s*=/,
         "the wasDead branch must not write any player state (no revival, no delta)");
-    // Supplementary: ActionUseItemAll's eat loop routes every target through
-    // this guarded GoodsMedicine.eat instead of poking hp directly.
+    // Simplified mode keeps the living-target guard. The native group command
+    // is exercised separately against the GAM routine in the progress tests.
     const loop = functionBody(src, "ActionUseItemAll.prototype.preproccess");
     assert.match(loop, /this\.goods_8be2vx\$\.eat_xa4yhy\$\(/,
         "the all-target eat loop must go through the guarded GoodsMedicine.eat");
@@ -177,7 +177,7 @@ test("core.js: ActionThrowItemAll skips dead targets in the attack loop", () => 
     const body = functionBody(src, "ActionThrowItemAll.prototype.preproccess");
     assert.match(
         body,
-        /if \(element_0\.isAlive\) \{\s*this\.weapon_8be2vx\$\.attack_qpjxya\$/,
+        /if \(element_0\.isAlive\) \{\s*this\.weapon_8be2vx\$\.attack_\w+\$\(attacker, element_0\)/,
         "attack() must only run for living targets (ActionPhysicalAttackAll parity)"
     );
 });

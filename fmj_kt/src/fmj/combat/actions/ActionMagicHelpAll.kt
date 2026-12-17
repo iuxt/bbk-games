@@ -8,6 +8,7 @@ import fmj.combat.anim.RaiseAnimation
 import fmj.lib.ResSrs
 import fmj.magic.BaseMagic
 import fmj.magic.MagicEnhance
+import fmj.magic.MagicAuxiliary
 import fmj.magic.MagicRestore
 
 import graphics.Canvas
@@ -101,6 +102,11 @@ class ActionMagicHelpAll(attacker: FightingCharacter,
                 mTargets.forEach {
                     currentMagic.applyEffect(attacker, it)
                 }
+            }
+        } else if (currentMagic is MagicAuxiliary) {
+            if (attacker.mp >= currentMagic.costMp) {
+                attacker.mp -= currentMagic.costMp
+                mTargets.forEach { currentMagic.applyEffect(it) }
             }
         } else {
             // 其他类型的群体辅助魔法，暂时保持原逻辑

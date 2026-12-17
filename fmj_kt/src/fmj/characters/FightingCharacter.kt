@@ -2,6 +2,7 @@ package fmj.characters
 
 import fmj.config.GameSettings
 import fmj.combat.actions.CalcDamage
+import fmj.combat.CombatRules
 import fmj.combat.anim.Animation
 import fmj.combat.anim.RaiseAnimation
 import fmj.combat.anim.RaiseBitmapAnimation
@@ -79,6 +80,12 @@ class BuffMan(val buffs: Array<Buff> = Array(8) { Buff(0, 0) })
         return FightingCharacter.maskToIndexes(mask).map { buffs[it] }
     }
 
+    fun mask(): Int {
+        var bits = 0
+        for (i in buffs.indices) if (buffs[i].value > 0) bits = bits or (1 shl i)
+        return bits
+    }
+
     fun hasBuff(mask: Int): Boolean {
         return getBuffs(mask).first().value > 0
     }
@@ -152,7 +159,7 @@ fun calcBuff(at: BuffMan, df: BuffMan, st: BuffMan, luck: Int): BuffMan {
     val rv = BuffMan()
     val pluck = sqrt(luck.toDouble() / 100)
     (0..3).forEach {
-        if (random() + 0.01 < pluck) {
+        if (luck > 0 && random() + 0.01 < pluck) {
             return@forEach
         }
 
@@ -161,13 +168,23 @@ fun calcBuff(at: BuffMan, df: BuffMan, st: BuffMan, luck: Int): BuffMan {
         val s = st.buffs[it]
 
         if (d.value == 0 && a.value > 0) {
-            s.add(a.round)
+            if (GameSettings.useOriginalDamageFormula) {
+                // 原版把状态剩余回合直接写入计数器。0 递减为 $ff，表示清除。
+                s.value = 1
+                s.round = if (a.round == 0) 1 else a.round
+            } else {
+                s.add(a.round)
+            }
             rv.buffs[it].value = 1
         }
     }
     (5..7).forEach {
         if (at.buffs[it].value != 0) {
-            st.buffs[it].value = -at.buffs[it].value
+            // GAM $23988 计算百分比后实际返回原属性本身，正负取决于指令。
+            val amount = at.buffs[it].value
+            st.buffs[it].value = if (GameSettings.useOriginalDamageFormula) {
+                if (amount < 0) 100 else -100
+            } else -amount
             st.buffs[it].round = at.buffs[it].round
         }
     }
@@ -222,6 +239,9 @@ abstract class FightingCharacter : Character() {
      */
     var level: Int = 0
 
+    // ATTRIBSET 直接写角色记录，普通战斗赋值仍需检查上限。
+    protected var rawStatWrite = false
+
     var maxHP: Int = 0
         set(maxHP) {
             // 不设 999/9999 人为上限：ROM 后期角色的原始血量可以超过 999
@@ -247,6 +267,7 @@ abstract class FightingCharacter : Character() {
 
     var hp: Int = 0
         set(hp) {
+            if (rawStatWrite) { field = hp; return }
             if (field != hp && this is Player) {
                 println("[HP_CHANGE] ${name} HP: $field -> $hp (变化: ${hp - field}) maxHP: $maxHP")
             }
@@ -261,15 +282,36 @@ abstract class FightingCharacter : Character() {
 
     var isVisiable = true
 
-    var mp: Int = 0
+    private var currentMp = 0
+    var mp: Int
+        get() = currentMp
         set(mp) {
+            if (rawStatWrite) { currentMp = mp; return }
             // 钳制到 [0, maxMP]：吸真气法术/投掷暗器在真气不足时会写出负值，
             // 渲染成乱码。
-            field = max(0, min(maxMP, mp))
+            currentMp = max(0, min(maxMP, mp))
         }
+
+    // GAM 指令 4 在 $24f75 直接做双字节减法，不走普通施法的真气检查。
+    internal fun payCoopCost(cost: Int) {
+        currentMp = (currentMp - cost) and 0xffff
+    }
+
+    // 终曲版在 GAM $22320 和 $223da 修改了攻防与身法、灵力、吉运上限。
+    protected val playerCombatLimit: Int
+        get() = when {
+            GameSettings.enableEnhancedLimits -> 9999
+            GameSettings.useOriginalDamageFormula -> DatLib.instance.combatVersion.combatLimit
+            else -> 999
+        }
+
+    protected val playerStatLimit: Int
+        get() = max(if (GameSettings.enableEnhancedLimits) 127 else 99,
+            if (GameSettings.useOriginalDamageFormula) DatLib.instance.combatVersion.statLimit else 99)
 
     var attack: Int = 0
         set(at) {
+            if (rawStatWrite) { field = at; return }
             // Monster类不设置上限，Player类才限制
             if (this is Monster) {
                 field = max(0, at)
@@ -277,13 +319,14 @@ abstract class FightingCharacter : Character() {
                     println("[FightingCharacter] Monster '$name' has attack: $at (no limit applied)")
                 }
             } else {
-                val limit = if (GameSettings.enableEnhancedLimits) 9999 else 999
+                val limit = playerCombatLimit
                 field = min(limit, max(0, at))
             }
         } // 攻击
 
     var defend: Int = 0
         set(d) {
+            if (rawStatWrite) { field = d; return }
             // Monster类不设置上限，Player类才限制
             if (this is Monster) {
                 field = max(0, d)
@@ -291,13 +334,14 @@ abstract class FightingCharacter : Character() {
                     println("[FightingCharacter] Monster '$name' has defend: $d (no limit applied)")
                 }
             } else {
-                val limit = if (GameSettings.enableEnhancedLimits) 9999 else 999
+                val limit = playerCombatLimit
                 field = min(limit, max(0, d))
             }
         } // 防御
 
     var speed: Int = 0
         set(s) {
+            if (rawStatWrite) { field = s; return }
             // Monster类不设置上限，Player类才限制
             if (this is Monster) {
                 field = max(0, s)
@@ -305,13 +349,14 @@ abstract class FightingCharacter : Character() {
                     println("[FightingCharacter] Monster '$name' has speed: $s (no limit applied)")
                 }
             } else {
-                val limit = if (GameSettings.enableEnhancedLimits) 127 else 99
+                val limit = playerStatLimit
                 field = min(limit, max(0, s))
             }
         } // 身法
 
     var lingli: Int = 0
         set(l) {
+            if (rawStatWrite) { field = l; return }
             // Monster类不设置上限，Player类才限制
             if (this is Monster) {
                 field = max(0, l)
@@ -319,13 +364,14 @@ abstract class FightingCharacter : Character() {
                     println("[FightingCharacter] Monster '$name' has lingli: $l (no limit applied)")
                 }
             } else {
-                val limit = if (GameSettings.enableEnhancedLimits) 127 else 99
+                val limit = playerStatLimit
                 field = min(limit, max(0, l))
             }
         } // 灵力
 
     var luck: Int = 0
         set(l) {
+            if (rawStatWrite) { field = l; return }
             // Monster类不设置上限，Player类才限制
             if (this is Monster) {
                 field = max(0, l)
@@ -333,12 +379,13 @@ abstract class FightingCharacter : Character() {
                     println("[FightingCharacter] Monster '$name' has luck: $l (no limit applied)")
                 }
             } else {
-                val limit = if (GameSettings.enableEnhancedLimits) 127 else 99
+                val limit = playerStatLimit
                 field = min(limit, max(0, l))
             }
         } // 幸运
 
     var missed: Boolean = false
+    var isDefending: Boolean = false
 
     /** 免疫毒乱封眠，不同装备可能具有相同的免疫效果，叠加之 */
     protected var buff = BuffMan()
@@ -446,6 +493,7 @@ abstract class FightingCharacter : Character() {
     fun setAtbuff(mask: Int, rounds: Int) {
         atbuff.reset()
         atbuff.addBuff(mask, rounds)
+        if (this is Player && mask == 0) atbuff.buffs[0].round = rounds
     }
 
     fun resetAtbuff() {
@@ -453,16 +501,27 @@ abstract class FightingCharacter : Character() {
     }
 
     fun attack(other: FightingCharacter, rate: Double = 1.0, allowMiss: Boolean = true): BuffMan {
-        if (GameSettings.allowMiss && allowMiss) {
-            if (CalcDamage.randomMiss(this, other)) {
-                other.missed = true
-                return BuffMan()
-            }
+        return attackWithPower(other, computedAttack, rate, allowMiss)
+    }
+
+    fun attackWithPower(other: FightingCharacter, power: Int, rate: Double = 1.0, allowMiss: Boolean = true): BuffMan {
+        val guard = CombatRules.guarded(this, other)
+        val roll = if (GameSettings.useOriginalDamageFormula) CalcDamage.roll() else 0
+        if (allowMiss && CalcDamage.missed(this, other, roll, magic = false)) {
+            other.missed = true
+            return BuffMan()
         }
-        // 使用原版精确的伤害计算公式，随机已包含在calcBaseDamage中
-        val damage = (CalcDamage.calcBaseDamage(computedAttack, other.computedDefend, other is Player) * rate).toInt()
+        val damage = (CalcDamage.physical(power, other, roll, guard) * rate).toInt()
         other.hp = other.hp - damage
-        return other.beAttackedWithBuff(atbuff)
+        return other.receiveHitEffects(atbuff)
+    }
+
+    fun receiveHitEffects(effects: BuffMan, thrown: Boolean = false): BuffMan {
+        if (!GameSettings.useOriginalDamageFormula) {
+            return beAttackedWithBuff(effects, if (thrown) 0 else luck)
+        }
+        if (!isAlive || !CombatRules.inflictsStatus(luck, CalcDamage.roll())) return BuffMan()
+        return beAttackedWithBuff(effects, 0)
     }
 
     fun beAttackedWithBuff(b: BuffMan, luck: Int? = null): BuffMan {

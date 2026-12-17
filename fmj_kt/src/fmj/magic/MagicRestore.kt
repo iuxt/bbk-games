@@ -2,6 +2,7 @@ package fmj.magic
 
 import fmj.characters.FightingCharacter
 import fmj.characters.health
+import fmj.config.GameSettings
 
 /**
  * 03恢复型
@@ -40,7 +41,8 @@ class MagicRestore : BaseMagic() {
         if (wasAlive && mHp > 0) {
             println("MagicRestore.applyEffect: 角色存活，增加HP $mHp")
             // 角色活着时，正常增加HP
-            dst.hp = dst.hp + mHp
+            if (GameSettings.useOriginalDamageFormula) dst.hp = (dst.hp + mHp) and 65535
+            else dst.hp = dst.hp + mHp
             if (dst.hp > dst.maxHP) {
                 dst.hp = dst.maxHP
             }
@@ -58,7 +60,7 @@ class MagicRestore : BaseMagic() {
 
         // 状态治疗（只对存活角色有效）
         if (wasAlive) {
-            health(mBuff, dst.debuff)
+            health(mBuff and 15, dst.debuff)
         }
 
         println("MagicRestore.use: 角色 ${dst.name} 使用恢复魔法后 HP: ${dst.hp}/${dst.maxHP}")

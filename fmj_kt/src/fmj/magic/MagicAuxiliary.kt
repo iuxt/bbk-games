@@ -1,7 +1,8 @@
 package fmj.magic
 
 import fmj.characters.FightingCharacter
-import kotlin.math.min
+import fmj.config.GameSettings
+import fmj.characters.Monster
 
 /**
  * 04辅助型
@@ -19,6 +20,18 @@ class MagicAuxiliary : BaseMagic() {
         if (src.mp < costMp) return
 
         src.mp = src.mp - costMp
+        applyEffect(dst)
+    }
+
+    fun applyEffect(dst: FightingCharacter) {
+        if (GameSettings.useOriginalDamageFormula) {
+            // GAM $20740 仅对倒下的角色生效，乘法先写回两个字节。
+            if (dst.isAlive) return
+            dst.hp = ((dst.maxHP * mHp) and 65535) / 100
+            // 怪物侧 $2108d 复活后额外执行全状态清除。
+            if (dst is Monster) dst.resetDebuff()
+            return
+        }
 
         println("MagicAuxiliary.use: 角色 ${dst.name} 使用辅助魔法(起死回生)前 HP: ${dst.hp}/${dst.maxHP}, 恢复百分比: $mHp%")
         

@@ -1,3 +1,4 @@
+import { battle } from "./fmj-fixtures.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -46,14 +47,15 @@ test("production: hexDecode excludes the terminating half-pair", () => {
     assert.doesNotMatch(kotlin, /\(0\.\.s\.length\/2\)\.map/);
 });
 
-test("production: MagicAttack random floats use the host-hook Random", () => {
-    const core = source("rpg/core.js");
-    const kotlin = source("fmj_kt/src/fmj/magic/MagicAttack.kt");
-
-    assert.doesNotMatch(kotlin, /kotlin\.random\.Random\.nextInt/);
-    assert.match(kotlin, /private val random = Random\(\)/);
-    assert.doesNotMatch(core, /Random\.Default\.nextInt_za3lpa\$\(1000\)/);
-    assert.match(core, /this\.random_0\.nextInt_za3lpa\$\(1000\)/);
+test("MagicAttack uses the same host roll for dodge, HP and MP", () => {
+    const { sandbox, settings, fighter, Player, spell } = battle();
+    settings.allowMiss = true;
+    const p = fighter(Player), m = fighter();
+    let calls = 0;
+    sandbox.sysRandom = () => (++calls === 1 ? 50.1 : 0) / 2001;
+    spell(200, 100).use_qwqr58$(p, m);
+    assert.equal(m.hp, 30000 - 203);
+    assert.equal(m.mp, 30000 - 103);
 });
 
 test("production: BaseMagic reads bounded descriptions without mutating the ROM buffer", () => {

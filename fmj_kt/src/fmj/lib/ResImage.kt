@@ -8,7 +8,7 @@ import graphics.Canvas
 import graphics.Color
 import java.System
 
-class ResImage : ResBase() {
+class ResImage(private val vertical: Boolean = false) : ResBase() {
     /**
      * 切片宽
      */
@@ -107,7 +107,7 @@ class ResImage : ResBase() {
             return
         }
         
-        val bytesPerRow = width / 8 + if (width % 8 != 0) 1 else 0
+        val bytesPerPlane = if (vertical) width * ((height + 7) / 8) else height * ((width + 7) / 8)
         val typeMultiplier = buf[offset + 5].toInt() and 0xFF
         
         // typeMultiplier可能为0，这是合法的（表示空图像数据）
@@ -118,7 +118,7 @@ class ResImage : ResBase() {
         }
         
         // 使用长整型计算，防止溢出
-        val lenLong = number.toLong() * bytesPerRow.toLong() * height.toLong() * typeMultiplier.toLong()
+        val lenLong = number.toLong() * bytesPerPlane.toLong() * typeMultiplier.toLong()
         
         // 检查计算结果
         if (lenLong < 0 || lenLong > Int.MAX_VALUE) {
@@ -178,7 +178,25 @@ class ResImage : ResBase() {
         var iOfData = 0
         mBitmaps = Array(number) {
             val tmp = Array((width * height).toInt()) { Color.WHITE }
-            if (mTransparent) {
+            if (vertical) {
+                // 每组横跨整幅图，组内自低位向高位存放纵向的 8 个点或 4 个透明点。
+                val bits = if (mTransparent) 2 else 1
+                val data = mData!!
+                for (y in 0 until height) {
+                    val row = iOfData + y * bits / 8 * width
+                    val shift = y * bits % 8
+                    for (x in 0 until width) {
+                        val pixel = data[row + x].toInt() shr shift
+                        tmp[y * width + x] = when {
+                            mTransparent && pixel and 2 != 0 -> Global.COLOR_TRANSP
+                            pixel and 1 != 0 -> Global.COLOR_BLACK
+                            else -> Global.COLOR_WHITE
+                        }
+                    }
+                }
+                iOfData += width * ((height + 7) / 8) * bits
+                Bitmap.createBitmap(tmp, width, height)
+            } else if (mTransparent) {
                 var cnt = 0
                 var iOfTmp = 0
                 for (y in 0 until height) {

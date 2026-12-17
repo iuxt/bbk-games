@@ -1,3 +1,4 @@
+import { battle } from "./fmj-fixtures.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -58,18 +59,35 @@ test("production: compiled GoodsStimulant exposes eat and temporary buffs", () =
     assert.match(eat, /player\.beAttackedWithBuff_ila1b3\$\(this\.buff_0, 0\);/);
 });
 
-test("production: group item use handles all edible goods and skips corpses", () => {
-    const core = functionBody(source("rpg/core.js"), "ActionUseItemAll.prototype.preproccess");
-    const kotlin = source("fmj_kt/src/fmj/combat/actions/ActionUseItemAll.kt");
-
-    assert.match(core, /Typescript\.isType\(this\.goods_8be2vx\$, GoodsMedicine\)/);
-    assert.match(core, /Typescript\.isType\(this\.goods_8be2vx\$, IEatMedicine\)/);
-    assert.match(
-        core,
-        /if \(Typescript\.isType\(element_0, Player\) && element_0\.isAlive\) \{[\s\S]*?this\.goods_8be2vx\$\.eat_xa4yhy\$/
-    );
-
-    assert.match(kotlin, /goods is GoodsMedicine/);
-    assert.match(kotlin, /goods is IEatMedicine/);
-    assert.match(kotlin, /if \(target is Player && target\.isAlive\) \{[\s\S]*?goods\.eat\(target\)/);
+test("群体普通药和兴奋剂按原版角色槽生效，简化模式只作用于存活目标", () => {
+    const ctx = battle();
+    const { fmj, sandbox } = ctx;
+    const list = sandbox.typescript.typescript.collections.mutableListOf_i5x0yv$;
+    for (const native of [false, true]) {
+        ctx.settings.useOriginalDamageFormula = native;
+        for (const type of [9, 12]) {
+            const party = [100, 0].map(hp => {
+                const p = ctx.fighter(ctx.Player);
+                p.hp = hp;
+                p.attack = 120;
+                p.fightingSprite = { combatX: 8, combatY: 8, width: 12, height: 12 };
+                return p;
+            });
+            const item = type === 9 ? new fmj.goods.GoodsMedicine() : new fmj.goods.GoodsStimulant();
+            const buf = new Int8Array(134);
+            buf[0] = type;
+            buf[4] = 3;
+            buf[type === 9 ? 22 : 25] = 50;
+            buf[28] = 16;
+            item.setData_ir89t6$(buf, 0);
+            assert.equal(item.effectAll(), true);
+            new fmj.combat.actions.ActionUseItemAll(party[0],list(party),item).preproccess();
+            if (type === 9) {
+                assert.deepEqual(party.map(p => p.hp), native ? [150,50] : [150,0]);
+            } else {
+                assert.deepEqual(party.map(p => p.computedAttack), native ? [240,240] : [180,120]);
+                assert.equal(party[1].hp,0);
+            }
+        }
+    }
 });

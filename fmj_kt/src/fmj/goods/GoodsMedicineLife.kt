@@ -1,6 +1,7 @@
 package fmj.goods
 
 import fmj.characters.Player
+import fmj.config.GameSettings
 
 /**
  * 10灵药类
@@ -14,12 +15,19 @@ class GoodsMedicineLife : BaseGoods(), IEatMedicine {
 
     override fun setOtherData(buf: ByteArray, offset: Int) {
         mPercent = buf[offset + 0x17].toInt() and 0xff
-        if (mPercent > 100) {
+        if (!GameSettings.useOriginalDamageFormula && mPercent > 100) {
             mPercent = 100
         }
     }
 
     override fun eat(player: Player) {
+        if (GameSettings.useOriginalDamageFormula) {
+            // GAM $2183f 直接赋值，即使角色仍活着也会覆盖生命。
+            val before = player.hp
+            player.hp = ((player.maxHP * mPercent) and 65535) / 100
+            player.deltaSinceBackup = player.hp - before
+            return
+        }
         println("GoodsMedicineLife.eat: 角色 ${player.name} 使用灵药前 HP: ${player.hp}/${player.maxHP}, 恢复百分比: $mPercent%")
         
         // 根据注释，这是复活药品，恢复HP百分比并解除死亡状态

@@ -34,9 +34,11 @@ class ActionThrowItemOne(attacker: FightingCharacter, target: FightingCharacter,
         mAniX = mTarget.combatX
         // 特效锚定目标顶部中心（与攻击/法术类行动一致），不再贴脚显示。
         mAniY = mTarget.combatY - (mTarget.fightingSprite?.height ?: 16) / 2
-        weapon.attack(target)
+        if (weapon.affectHp < 0) attacker.backupStatus()
+        weapon.attack(attacker, target)
 
         mRaiseAnimations.add(target.diffToAnimation())
+        if (weapon.affectHp < 0) mRaiseAnimations.add(attacker.diffToAnimation())
     }
 
     override fun update(delta: Long): Boolean {

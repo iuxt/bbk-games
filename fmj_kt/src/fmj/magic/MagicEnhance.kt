@@ -36,6 +36,6 @@ class MagicEnhance : BaseMagic() {
     }
 
     fun applyEffect(src: FightingCharacter, dst: FightingCharacter) {
-        dst.beAttackedWithBuff(buff, 0)
+        if (dst.isAlive) dst.beAttackedWithBuff(buff, 0)
     }
 }

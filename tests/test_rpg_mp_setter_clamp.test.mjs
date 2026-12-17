@@ -33,7 +33,7 @@ import { fileURLToPath } from "node:url";
 //         set: function (mp) {
 //           var a = this.maxMP;
 //           var b = JsMath.min(a, mp);
-//           this.mp_oo4f3b$_0 = JsMath.max(0, b);   // <-- max(0, ...) added
+//           this.currentMp_0 = JsMath.max(0, b);   // <-- max(0, ...) added
 //         }
 //       });
 
@@ -123,7 +123,7 @@ test("core.js: mp setter clamps to [0, maxMP] like the hp setter", () => {
     // backing field.
     assert.match(
         body,
-        /var a = this\.maxMP;\s*var b = JsMath\.min\(a, mp\);\s*this\.mp_[\w$]+_0 = JsMath\.max\(0, b\);/,
+        /var a = this\.maxMP;\s*var b = JsMath\.min\(a, mp\);\s*this\.currentMp_[\w$]+ = JsMath\.max\(0, b\);/,
         `mp setter must clamp to [0, maxMP]; found: ${body.trim()}`
     );
 });

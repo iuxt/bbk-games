@@ -14,6 +14,8 @@ class ActionFlee
  */
 (private val player: Player, private val fleeSucceed: Boolean, private val runAfterFlee: Runnable?) : Action() {
 
+    init { mAttacker = player }
+
     private val FRAME_CNT = 5
 
     private var ox: Int = 0

@@ -2,7 +2,7 @@ package fmj.combat.actions
 
 import fmj.characters.FightingCharacter
 import fmj.characters.Player
-import fmj.combat.anim.RaiseAnimation
+import fmj.config.GameSettings
 import fmj.goods.GoodsDecorations
 import fmj.lib.DatLib
 import fmj.lib.ResSrs
@@ -10,24 +10,27 @@ import fmj.magic.MagicAttack
 
 import graphics.Canvas
 
-class ActionCoopMagic : Action {
+class ActionCoopMagic private constructor(
+    val initiator: Player,
+    private val party: List<Player>,
+    internal val magic: MagicAttack?,
+    targets: List<FightingCharacter>,
+    override val isSingleTarget: Boolean
+) : Action() {
+
+    init { mAttacker = initiator }
 
     private var mState = STATE_MOV
 
-    internal var mActors: List<Player>
+    internal val mActors = party.filter { it.isAlive }
 
-    private var mMonsters: MutableList<FightingCharacter> = mutableListOf()
+    private var mMonsters = targets.toMutableList()
 
     internal var mMonster: FightingCharacter
         get() = mMonsters[0]
         set(value) {
             mMonsters = mutableListOf(value)
         }
-
-    override var isSingleTarget: Boolean = false
-        internal set
-
-    internal var magic: MagicAttack? = null
 
     private var mAni: ResSrs = ResSrs()
 
@@ -37,27 +40,18 @@ class ActionCoopMagic : Action {
     private var mAniX: Int = 0
     private var mAniY: Int = 0
 
-    private val coopMagic: MagicAttack?
-        get() {
-            val firstPlayer = mActors[0]
-            val dc = firstPlayer.equipmentsArray[0] as GoodsDecorations?
-            return dc?.coopMagic
-        }
-
     override val priority: Int
-        get() = mActors[0].computedDefend
+        get() = if (GameSettings.useOriginalDamageFormula) super.priority else initiator.computedDefend
 
     override val isAttackerActionable: Boolean
-        get() = mActors.filter { it.isAlive && !it.isSleeping }.size >= 2
+        get() = if (GameSettings.useOriginalDamageFormula) super.isAttackerActionable
+                else mActors.count { it.isAlive && !it.isSleeping } >= 2
 
     override val isAttackerSleep: Boolean
-        get() = mActors.all { it.isSleeping }
+        get() = if (GameSettings.useOriginalDamageFormula) initiator.isSleeping else mActors.all { it.isSleeping }
 
     override val isAttackerConfusing: Boolean
-        get() = false
-
-    override val isAttackerSealed: Boolean
-        get() = false
+        get() = GameSettings.useOriginalDamageFormula && initiator.isConfusing
 
     override val isTargetAlive: Boolean
         get() = if (isSingleTarget) {
@@ -66,23 +60,6 @@ class ActionCoopMagic : Action {
             mMonsters.any { it.isAlive }
         }
 
-    constructor(actors: List<Player>, monster: FightingCharacter) {
-        mActors = actors
-        mMonster = monster
-        isSingleTarget = true
-
-        magic = coopMagic
-    }
-
-    constructor(actors: List<Player>, monsters: List<FightingCharacter>) {
-        mActors = actors
-        mMonsters = mutableListOf()
-        mMonsters.addAll(monsters)
-        isSingleTarget = false
-
-        magic = coopMagic
-    }
-
     override fun preproccess() {
         mMonsters.removeAll { !it.isAlive }
         if (mMonsters.isEmpty())
@@ -90,8 +67,7 @@ class ActionCoopMagic : Action {
         mMonsters.forEach { it.backupStatus() }
         mActors.forEach { it.backupStatus() }
 
-        // 调整合体攻击位置向右下角移动30像素
-        val midpos = arrayOf(intArrayOf(92 + 30, 52 + 30), intArrayOf(109 + 30, 63 + 30), intArrayOf(126 + 30, 74 + 30))
+        val midpos = arrayOf(intArrayOf(92, 52), intArrayOf(109, 63), intArrayOf(126, 74))
         dxy = Array(mActors.size) { FloatArray(2) }
         oxy = Array(mActors.size) { IntArray(2) }
         for (i in mActors.indices) {
@@ -120,10 +96,27 @@ class ActionCoopMagic : Action {
                 ResSrs() // 使用空的 ResSrs
             }
         } else {
-            magic!!.magicAni!!
+            magic.magicAni ?: ResSrs()
         }
         val mgc = magic
-        mActors.forEach {
+        if (GameSettings.useOriginalDamageFormula) {
+            if (mgc != null) {
+                // GAM 指令 4 只进入一次施法流程，扣发起者一份真气。
+                mgc.useCoop(initiator, mMonsters)
+            } else {
+                // GAM $26ecd：从发起者所在队列位置向后累加，各项分别右移。
+                var power = 0
+                // $26f16 检查队列槽位是否有角色，倒下不等于空位。
+                val first = party.indexOf(initiator)
+                for (i in first until party.size) {
+                    val member = party[i]
+                    val shift = i - first
+                    val bonus = (member.computedAttack - member.attack) and 65535
+                    power += (member.attack shr shift) + (bonus shr shift)
+                }
+                mMonsters.forEach { initiator.attackWithPower(it, power and 65535) }
+            }
+        } else mActors.forEach {
             val player = it
             if (mgc != null) {
                 if (isSingleTarget) {
@@ -149,6 +142,7 @@ class ActionCoopMagic : Action {
         when (mState) {
             STATE_MOV -> if (mCurrentFrame < MOV_FRAME) {
                 for (i in mActors.indices) {
+                    if (!mActors[i].isAlive) continue
                     val x = (oxy!![i][0] + dxy!![i][0] * mCurrentFrame)
                     val y = (oxy!![i][1] + dxy!![i][1] * mCurrentFrame)
                     mActors[i].setCombatPos(x.toInt(), y.toInt())
@@ -159,6 +153,7 @@ class ActionCoopMagic : Action {
 
             STATE_PRE -> if (mCurrentFrame < 10 + MOV_FRAME) {
                 for (i in mActors.indices) {
+                    if (!mActors[i].isAlive) continue
                     mActors[i].fightingSprite!!.currentFrame = (mCurrentFrame - MOV_FRAME) * 3 / 10 + 6
                 }
             } else {
@@ -192,7 +187,7 @@ class ActionCoopMagic : Action {
     }
 
     override fun postAction(): PostAction {
-        return AwardAndPunishPostAction(mActors)
+        return if (GameSettings.useOriginalDamageFormula) super.postAction() else AwardAndPunishPostAction(mActors)
     }
 
     override fun targetIsMonster(): Boolean {
@@ -200,10 +195,24 @@ class ActionCoopMagic : Action {
     }
 
     override fun decay() {
-        mActors.forEach { it.decay() }
+        if (GameSettings.useOriginalDamageFormula) super.decay() else mActors.forEach { it.decay() }
     }
 
     companion object {
+        fun targetsAll(leader: Player): Boolean {
+            if (!GameSettings.useOriginalDamageFormula) return false
+            return leader.equippedCoopMagic()?.isForAll ?: leader.hasAtbuff(FightingCharacter.BUFF_MASK_ALL)
+        }
+
+        fun create(leader: Player, party: List<Player>, monsters: List<FightingCharacter>,
+                   target: FightingCharacter): ActionCoopMagic {
+            val original = GameSettings.useOriginalDamageFormula
+            val actors = if (original) party.toList() else listOf(leader) + party.filter { it !== leader }
+            val magic = if (original) leader.equippedCoopMagic()
+                        else (leader.equipmentsArray[0] as? GoodsDecorations)?.coopMagic
+            val all = original && (magic?.isForAll ?: leader.hasAtbuff(FightingCharacter.BUFF_MASK_ALL))
+            return ActionCoopMagic(leader, actors, magic, if (all) monsters else listOf(target), !all)
+        }
 
         private val STATE_MOV = 0 // 移位动画
         private val STATE_PRE = 1 // 起手动画

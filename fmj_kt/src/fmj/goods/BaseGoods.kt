@@ -8,6 +8,7 @@ import fmj.lib.ResImage
 import fmj.lib.ResSrs
 
 import graphics.Canvas
+import kotlin.math.abs
 
 abstract class BaseGoods : ResBase() {
 
@@ -126,10 +127,13 @@ interface Throwable {
     val affectMp: Int
     val buff: BuffMan
 
-    fun attack(other: FightingCharacter) {
-        other.hp -= affectHp
-        other.mp -= affectMp
-        other.beAttackedWithBuff(buff, 0)
+    fun attack(attacker: FightingCharacter, other: FightingCharacter) {
+        other.hp -= abs(affectHp)
+        other.mp -= abs(affectMp)
+        // 原机按每个命中目标的标称数值吸取，目标剩余量不足也不折减。
+        if (affectHp < 0) attacker.hp = minOf(attacker.maxHP, attacker.hp - affectHp)
+        if (affectMp < 0) attacker.mp -= affectMp
+        if (other.isAlive) other.receiveHitEffects(buff, thrown = true)
     }
 }
 

@@ -2,6 +2,7 @@ package fmj.goods
 
 import fmj.characters.FightingCharacter
 import fmj.characters.Player
+import fmj.config.GameSettings
 import fmj.characters.health
 import fmj.lib.DatLib
 import fmj.lib.ResSrs
@@ -31,6 +32,10 @@ class GoodsMedicine : BaseGoods(), IEatMedicine {
     }
 
     override fun eat(player: Player) {
+        if (GameSettings.useOriginalDamageFormula) {
+            if (player.isAlive) applyNative(player)
+            return
+        }
         println("GoodsMedicine.eat: 角色 ${player.name} 使用药物前 HP: ${player.hp}/${player.maxHP}, 药品HP恢复: $mHp")
         
         // 检查角色是否已经阵亡（HP <= 0 表示阵亡）
@@ -66,6 +71,15 @@ class GoodsMedicine : BaseGoods(), IEatMedicine {
         }
         
         println("GoodsMedicine.eat: 角色 ${player.name} 使用药物后 HP: ${player.hp}/${player.maxHP}")
+    }
+
+    // 单体选择界面已排除倒下者。原版群体指令按角色槽位逐个加血。
+    fun applyNative(player: Player) {
+        val before = player.hp
+        player.hp = (player.hp + mHp) and 65535
+        player.mp = (player.mp + mMp) and 65535
+        player.deltaSinceBackup = player.hp - before
+        health(mBitMask and 15, player.debuff)
     }
 
     /**

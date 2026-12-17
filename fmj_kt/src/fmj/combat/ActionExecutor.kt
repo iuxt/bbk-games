@@ -2,6 +2,8 @@ package fmj.combat
 
 import fmj.combat.actions.*
 import fmj.magic.MagicAuxiliary
+import fmj.characters.Player
+import fmj.config.GameSettings
 
 import graphics.Canvas
 
@@ -16,10 +18,13 @@ class ActionExecutor(
 
     private var mIsNewAction = true
 
+    private var recovery: PostAction? = null
     private var postAction: PostAction? = null
 
     fun reset() {
         mCurrentAction = null
+        postAction = null
+        recovery = null
         mIsNewAction = true
     }
 
@@ -65,6 +70,16 @@ class ActionExecutor(
         }
 
         if (mIsNewAction) {
+            val player = mCurrentAction!!.mAttacker as? Player
+            if (GameSettings.useOriginalDamageFormula && player != null && player.isAlive) {
+                // 在睡眠、混乱、封印和耗蓝判定前结算，等待飘字时不可重复触发。
+                val effect = recovery ?: AwardAndPunishPostAction(listOf(player), beforeAction = true)
+                if (effect.update(delta)) {
+                    recovery = effect
+                    return true
+                }
+                recovery = null
+            }
             prepareAction()
             return true
         }
@@ -86,6 +101,7 @@ class ActionExecutor(
 
     private fun postAction() {
         postAction = mCurrentAction!!.postAction()
+        mCombat.collectDrops()
         mCurrentAction!!.decay()
         mCurrentAction = null
         mIsNewAction = false
@@ -102,6 +118,10 @@ class ActionExecutor(
             return
         }
 
+        val turn = mCurrentAction
+        if (turn is MonsterTurn && !turn.isAttackerConfusing) {
+            mCurrentAction = mCombat.monsterAction(turn.monster)
+        }
         // 乱
         if (mCurrentAction!!.isAttackerConfusing) {
             mCurrentAction!!.cancel()
@@ -120,7 +140,8 @@ class ActionExecutor(
                 // 选择时已 deleteGoods 扣减，直接丢弃不 cancel() 会吞道具。
                 // 普通攻击/法术的 cancel() 为空操作，安全。
                 mCurrentAction!!.cancel()
-                mCurrentAction = null
+                postAction()
+                return
             } else { // try to find an alive target
                 // 检查是否为复活药物动作（只有类型10灵药具有复活功能）
                 val isRevivalItemAction = mCurrentAction is ActionUseItemOne &&
@@ -169,6 +190,7 @@ class ActionExecutor(
     }
 
     fun draw(canvas: Canvas) {
+        recovery?.let { it.draw(canvas); return }
         postAction?.let {
             it.draw(canvas)
             return

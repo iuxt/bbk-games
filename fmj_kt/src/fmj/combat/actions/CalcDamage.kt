@@ -2,136 +2,89 @@ package fmj.combat.actions
 
 import fmj.characters.FightingCharacter
 import fmj.characters.Player
-import fmj.characters.Monster
 import fmj.config.GameSettings
-import fmj.scene.SaveLoadGame
-import java.random
+import fmj.lib.CombatVersion
+import fmj.lib.DatLib
+import java.Random
 import kotlin.math.max
 
 object CalcDamage {
+    private val random = Random()
+    private val version get() = DatLib.instance.combatVersion
 
-    /**
-     * 计算基础物理伤害 - 支持原版/简化公式切换
-     * 原版公式有不同的防御计算：
-     * - 对玩家：damage = attack / ((defense >> 2) + 1) + random % ((attack >> 4) + 1)
-     * - 对敌人：damage = attack / ((defense >> 3) + 1) + random % ((attack >> 2) + 1)
-     * 简化公式：damage = max(attack - defense, 0) + random * 10
-     */
-    fun calcBaseDamage(attack: Int, defense: Int, targetIsPlayer: Boolean = false): Int {
-        return if (GameSettings.useOriginalDamageFormula) {
-            // 原版公式：根据目标类型使用不同的防御计算
-            val baseDamage = if (targetIsPlayer) {
-                // 玩家受伤：defense >> 2 (防御效果较低)
-                attack / ((defense shr 2) + 1)
-            } else {
-                // 敌人受伤：defense >> 3 (防御效果较高)
-                attack / ((defense shr 3) + 1)
-            }
+    fun roll(): Int = random.nextInt(version.rollCount)
 
-            val randomDamage = if (attack > 0) {
-                if (targetIsPlayer) {
-                    // 对玩家：attack >> 4 (较小的随机波动)
-                    (random() * ((attack shr 4) + 1)).toInt()
-                } else {
-                    // 对敌人：attack >> 2 (较大的随机波动)
-                    (random() * ((attack shr 2) + 1)).toInt()
-                }
-            } else {
-                0
-            }
-            max(baseDamage + randomDamage, 1)
-        } else {
-            // 简化公式
-            var damage = max(attack - defense, 0)
-            if (damage <= 0) {
-                damage = 1
-            }
-            damage + (random() * 10).toInt()
+    private val checkMiss: Boolean
+        get() = when (version) {
+            CombatVersion.PERFECT, CombatVersion.FIXED_MISS -> true
+            CombatVersion.V13, CombatVersion.FINAL, CombatVersion.FINAL_127 -> GameSettings.allowMiss
+            else -> false
         }
+
+    // 1.3 怪物法术关闭闪避时跳过取随机数。按清零的调用帧处理。
+    fun magicRoll(target: FightingCharacter): Int =
+        if (target is Player && !version.legacy && !checkMiss) 0 else roll()
+
+    fun missed(src: FightingCharacter, dst: FightingCharacter, roll: Int, magic: Boolean): Boolean {
+        if (!GameSettings.useOriginalDamageFormula) {
+            if (!GameSettings.allowMiss) return false
+            val speed = src.computedSpeed + (if (src is Player) 50 else 0) -
+                dst.computedSpeed - (if (dst is Player) 50 else 0)
+            return random.nextInt(200) >= (if (speed > 0) speed else 10)
+        }
+        if (!checkMiss) return false
+        val bonus = if (magic) 20 else 50
+        val gap = ((dst.computedSpeed + bonus) and 255) - (src.computedSpeed and 255)
+        if (magic || version == CombatVersion.PERFECT) return roll % 100 < gap
+        val threshold = if (gap > 0) gap else 10
+        return roll % 200 < threshold
     }
 
-    /**
-     * 计算魔法伤害给玩家 - 支持原版/简化公式切换
-     * 原公式：damage = magicDamage / ((playerDefense >> 2) + 1) + random % ((magicDamage >> 4) + 1)
-     */
-    fun calcMagicDamageToPlayer(magicDamage: Int, playerDefense: Int): Int {
-        return if (GameSettings.useOriginalDamageFormula) {
-            // 原版公式：对玩家防御力 >> 2
-            val baseDamage = magicDamage / ((playerDefense shr 2) + 1)
-            val randomDamage = if (magicDamage > 0) {
-                (random() * ((magicDamage shr 4) + 1)).toInt()
-            } else {
-                0
-            }
-            max(baseDamage + randomDamage, 1)
-        } else {
-            // 简化公式
-            max(magicDamage, 1)
+    fun physical(attack: Int, dst: FightingCharacter, roll: Int, guard: Boolean): Int {
+        val defense = dst.computedDefend
+        if (!GameSettings.useOriginalDamageFormula) {
+            return max(attack - defense, 1) + random.nextInt(10)
         }
-    }
-
-    /**
-     * 计算魔法伤害给敌人 - 支持原版/简化公式切换  
-     * 原公式：damage = magicDamage / ((enemyDefense >> 3) + 1) + random % ((magicDamage >> 2) + 1)
-     */
-    fun calcMagicDamageToEnemy(magicDamage: Int, enemyDefense: Int): Int {
-        return if (GameSettings.useOriginalDamageFormula) {
-            // 原版公式：对敌人防御力 >> 3，随机部分 >> 2
-            val baseDamage = magicDamage / ((enemyDefense shr 3) + 1)
-            val randomDamage = if (magicDamage > 0) {
-                (random() * ((magicDamage shr 2) + 1)).toInt()
-            } else {
-                0
-            }
-            max(baseDamage + randomDamage, 1)
-        } else {
-            // 简化公式
-            max(magicDamage, 1)
-        }
-    }
-
-    /**
-     * 计算命中率 - 基于原版公式
-     * 原公式：身法差值 >= random % 200 则命中
-     */
-    fun randomMiss(attacker: FightingCharacter, defender: FightingCharacter): Boolean {
-        // 如果禁用了 Miss 功能，所有攻击都会命中（不会 miss）
-        if (!GameSettings.allowMiss) {
-            return false // 强制命中，不会 miss
-        }
-        
-        val attackerAgility: Int
-        val defenderAgility: Int
-        
-        when {
-            // 敌人攻击玩家
-            attacker is Monster && defender is Player -> {
-                // 玩家身法 = 玩家身法 + 50（基础加成）
-                defenderAgility = defender.computedSpeed + 50
-                attackerAgility = attacker.computedSpeed
-            }
-            // 玩家攻击敌人 
-            attacker is Player && defender is Monster -> {
-                // 玩家身法 = 玩家身法 + 50（基础加成）
-                attackerAgility = attacker.computedSpeed + 50
-                defenderAgility = defender.computedSpeed
-            }
-            // 其他情况使用默认计算
+        val divisor = defense shr 3
+        val damage = when {
+            dst !is Player -> attack / max(1, divisor) + roll % ((attack shr 2).takeIf { it > 0 } ?: 10)
+            !version.legacy -> attack / (divisor + 1) + roll % ((attack shr 4) + 1)
             else -> {
-                attackerAgility = attacker.computedSpeed
-                defenderAgility = defender.computedSpeed
+                // 旧版直接调用固件除法。除数为零时，非零被除数得到
+                // $ffff，余数寄存器保留上次除法的值。
+                val base = if (divisor > 0) attack / divisor else if (attack == 0) 0 else 65535
+                val extra = when {
+                    roll == 0 -> 0
+                    attack >= 16 -> roll % (attack shr 4)
+                    divisor > 0 -> attack % divisor
+                    else -> 0
+                }
+                base + extra
             }
-        }
-        
-        // 计算身法差值
-        val agilityDiff = if (attackerAgility > defenderAgility) {
-            attackerAgility - defenderAgility
+        } and 65535
+        return if (guard) damage shr 1 else damage
+    }
+
+    // 每一步均写回 16 位，下一步基于新值计算。怪物扣玩家真气时先减怪物灵力再加玩家灵力。
+    fun magic(base: Int, src: FightingCharacter, dst: FightingCharacter, roll: Int, mp: Boolean, guard: Boolean): Int {
+        val rules = version
+        fun spirit(value: Int, stat: Int) =
+            if (rules.legacy) ((value * stat) and 65535) / 100 else stat * (value shr rules.spiritShift)
+
+        if (base == 0) return 0
+        var n = base
+        var previous = 0
+        if (mp && dst is Player) {
+            n = (n - spirit(n, src.lingli)) and 65535
+            n = (n + spirit(n, dst.lingli)) and 65535
         } else {
-            10 // 最小命中率保底
+            n = (n + spirit(n, src.lingli)) and 65535
+            previous = if (rules.legacy) ((n * dst.lingli) and 65535) % 100 else n
+            n = (n - spirit(n, dst.lingli)) and 65535
         }
-        
-        // 命中检测：random % 200 < agilityDiff
-        val hitRoll = (random() * 200).toInt()
-        return hitRoll >= agilityDiff // true = miss, false = hit
+        // 灵力恰好抵消时，固件取模的零除分支沿用上一步的寄存器。
+        val remainder = if (n > 0) roll % n else if (roll != 0) previous else 0
+        n = (n + (remainder shr 4)) and 65535
+        return if (!mp && guard) n - (n shr 2) else n
     }
 }

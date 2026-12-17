@@ -1,12 +1,15 @@
 package fmj.characters
 
+import fmj.combat.actions.CalcDamage
 import fmj.goods.GoodsEquipment
+import fmj.goods.GoodsDecorations
 import fmj.goods.GoodsManage
 import fmj.graphics.TextRender
 import fmj.graphics.Util
 import fmj.lib.DatLib
 import fmj.lib.ResImage
 import fmj.magic.BaseMagic
+import fmj.magic.MagicAttack
 
 import graphics.Canvas
 
@@ -25,10 +28,34 @@ class Player : FightingCharacter(), Coder {
 
     var currentExp: Int = 0 // 当前经验值
 
+    // 原版在升满后再次超过门槛时把等级字节写成 $f3，经验门槛置零。
+    // 界面和升级表索引保留可用等级，序列化时还原标记。
+    private var mastered = false
+    val levelCode get() = if (mastered && level == levelupChain.maxLevel) 0xf3 else level
+    var wrappedNextExp: Int? = null
+    val nextExp get() = when {
+        mastered && level == levelupChain.maxLevel -> 0
+        else -> wrappedNextExp ?: levelupChain.getNextLevelExp(level)
+    }
+
     /**
      * 0装饰 1装饰 2护腕 3脚蹬 4手持 5身穿 6肩披 7头戴
      */
     val equipmentsArray = arrayOfNulls<GoodsEquipment>(8)
+
+    // 原生角色记录 +3 只有一个合击法术号。更换任一饰品时覆盖，卸下时清零。
+    // 旧存档没有装备先后顺序，按原网页的首槽优先规则恢复。
+    private var savedCoopMagic: Int? = null
+    var coopMagicIndex: Int
+        get() = savedCoopMagic ?: (equipmentsArray[0] as? GoodsDecorations)?.magicIndex
+            ?: (equipmentsArray[1] as? GoodsDecorations)?.magicIndex ?: 0
+        set(value) { savedCoopMagic = value }
+
+    fun equippedCoopMagic(): MagicAttack? {
+        val index = coopMagicIndex
+        if (index == 0) return null
+        return DatLib.getRes(DatLib.ResType.MRS, 1, index, true) as? MagicAttack
+    }
 
     // 不受限制的总属性值（用于正确处理装备加减）
     var totalMaxHP: Int = 0
@@ -215,6 +242,7 @@ class Player : FightingCharacter(), Coder {
         magicChain?.learnNum = buf[offset + 9].toInt() and 0xff
         name = getString(buf, offset + 0x0a)
         level = buf[offset + 0x20].toInt() and 0xff
+        coopMagicIndex = buf[offset + 0x23].toInt() and 255
         maxHP = get2BytesInt(buf, offset + 0x26)
         hp = get2BytesInt(buf, offset + 0x28)
         maxMP = get2BytesInt(buf, offset + 0x2a)
@@ -370,6 +398,7 @@ class Player : FightingCharacter(), Coder {
      * @param goods
      */
     fun putOn(goods: GoodsEquipment, at: Int? = null) {
+        if (!goods.canPlayerUse(index)) return
         at?.let {
             putOnAt(goods, at)
             return
@@ -451,7 +480,7 @@ class Player : FightingCharacter(), Coder {
             TextRender.drawText(canvas, "经验值", 41, 4)
             val w = Util.drawSmallNum(canvas, currentExp, 97, 4)
             TextRender.drawText(canvas, "/", 97 + w + 2, 4)
-            Util.drawSmallNum(canvas, levelupChain.getNextLevelExp(level), 97 + w + 9, 10)
+            Util.drawSmallNum(canvas, nextExp, 97 + w + 9, 10)
             TextRender.drawText(canvas, "身法   $speed", 41, 23)
             TextRender.drawText(canvas, "灵力   $lingli", 41, 41)
             TextRender.drawText(canvas, "幸运   $luck", 41, 59)
@@ -480,7 +509,9 @@ class Player : FightingCharacter(), Coder {
         magicChain = DatLib.getMlr(1, coder.readInt(), true)
         magicChain?.learnNum = coder.readInt()
         name = coder.readString()
-        level = coder.readInt()
+        val savedLevel = coder.readInt()
+        mastered = savedLevel == 0xf3 && levelupChain.maxLevel in 1..242
+        level = if (mastered) levelupChain.maxLevel else savedLevel
         // 防御：修复前的存档可能已把 magicChain.learnNum 存坏（如 0），读档
         // 后按当前等级的 levelupChain 峰值校正，避免要再升一级才恢复法术。
         magicChain?.let {
@@ -489,6 +520,7 @@ class Player : FightingCharacter(), Coder {
                 it.learnNum = peak
             }
         }
+        rawStatWrite = coder.version >= 7 && fmj.config.GameSettings.useOriginalDamageFormula
         maxHP = coder.readInt()
         hp = coder.readInt()
         maxMP = coder.readInt()
@@ -498,6 +530,7 @@ class Player : FightingCharacter(), Coder {
         speed = coder.readInt()
         lingli = coder.readInt()
         luck = coder.readInt()
+        rawStatWrite = false
         currentExp = coder.readInt()
         for (i in 0..7) {
             val type = coder.readInt()
@@ -532,20 +565,25 @@ class Player : FightingCharacter(), Coder {
         if (coder.version >= 6) {
             totalMaxHP = coder.readInt()
             totalMaxMP = coder.readInt()
-            totalAttack = coder.readInt()
-            totalDefend = coder.readInt()
-            totalSpeed = coder.readInt()
-            totalLingli = coder.readInt()
-            totalLuck = coder.readInt()
+            // 诅咒装备能把总值减至负数。存档按 16 位无符号读取，
+            // 仅在实际值已被截到零时还原负数，保证卸装后能恢复原属性。
+            fun readTotal(visible: Int): Int {
+                val raw = coder.readInt()
+                return if (visible == 0 && raw >= 0x8000) raw - 0x10000 else maxOf(visible, raw)
+            }
+            totalAttack = readTotal(attack)
+            totalDefend = readTotal(defend)
+            totalSpeed = readTotal(speed)
+            totalLingli = readTotal(lingli)
+            totalLuck = readTotal(luck)
             
             // 确保总值不小于当前值
             if (totalMaxHP < maxHP) totalMaxHP = maxHP
             if (totalMaxMP < maxMP) totalMaxMP = maxMP
-            if (totalAttack < attack) totalAttack = attack
-            if (totalDefend < defend) totalDefend = defend
-            if (totalSpeed < speed) totalSpeed = speed
-            if (totalLingli < lingli) totalLingli = lingli
-            if (totalLuck < luck) totalLuck = luck
+            if (coder.version == 6) {
+                // 只修正旧引擎保存时仍穿着的装备。已卸下的装备没有残留差额。
+                equipmentsArray.filterNotNull().forEach { it.correctLegacyStats(this) }
+            }
         } else {
             // 兼容旧版本：使用当前属性值初始化
             totalMaxHP = maxHP
@@ -571,7 +609,7 @@ class Player : FightingCharacter(), Coder {
             out.writeInt(it.learnNum)
         }
         out.writeString(name)
-        out.writeInt(level)
+        out.writeInt(levelCode)
         out.writeInt(maxHP)
         out.writeInt(hp)
         out.writeInt(maxMP)
@@ -610,7 +648,104 @@ class Player : FightingCharacter(), Coder {
         out.writeInt(totalLuck)
     }
 
+    // 脚本可以直接改写角色记录 +4/+5。保存相对饰品的差值，换装仍按增量结算。
+    var turnHpAdjustment = 0
+    var turnMpAdjustment = 0
+
+    fun turnRecovery(hp: Boolean): Int {
+        var amount = if (hp) turnHpAdjustment else turnMpAdjustment
+        for (i in 0..1) {
+            val item = equipmentsArray[i] as? GoodsDecorations ?: continue
+            amount += if (hp) item.mHp else item.mMp
+        }
+        return amount and 255
+    }
+
+    // GAM $699b。攻击状态掩码和持续回合是两个独立字节，脚本可按任意顺序写入。
+    fun scriptAttribute(type: Int): Int = when (type) {
+        0 -> levelCode
+        1 -> attack
+        2 -> defend
+        3 -> speed
+        4 -> hp
+        5 -> mp
+        6 -> currentExp
+        7 -> lingli
+        8 -> luck
+        9 -> atbuff.buffs.maxOf { it.round }
+        10 -> buff.mask()
+        11 -> atbuff.mask()
+        12 -> coopMagicIndex
+        13 -> turnRecovery(true)
+        14 -> turnRecovery(false)
+        23 -> maxHP
+        24 -> maxMP
+        else -> 0
+    }
+
+    // GAM $a2f8 原样赋值，$a891 先在对应位宽内相加，再调用 $21fe3 检查上限。
+    fun writeScriptAttribute(type: Int, operand: Int, add: Boolean) {
+        if (type !in 0..(if (add) 11 else 16)) return
+        val lib = DatLib.instance
+        if (lib.combatVersion == fmj.lib.CombatVersion.V12 && type >= (if (add) 10 else 15)) return
+        val clamp = add && lib.clampAttributeAdd
+        val field = when {
+            add && type >= 10 -> type + 13
+            !add && type >= 15 -> type + 8
+            else -> type
+        }
+        val mask = if (field in 1..2 || field in 4..6 || field >= 23) 65535 else 255
+        val value = (operand + if (add) scriptAttribute(field) else 0) and mask
+        rawStatWrite = !clamp
+        try {
+            when (field) {
+                0 -> {
+                    mastered = false
+                    wrappedNextExp = null
+                    level = value
+                }
+                1 -> { attack = value; totalAttack = attack }
+                2 -> { defend = value; totalDefend = defend }
+                3 -> { speed = value; totalSpeed = speed }
+                4 -> hp = value
+                5 -> mp = value
+                6 -> currentExp = value
+                7 -> { lingli = value; totalLingli = lingli }
+                8 -> { luck = value; totalLuck = luck }
+                9 -> atbuff.buffs.forEach { it.round = value }
+                10 -> buff = BuffMan.fromRoundAndMask(0, value)
+                11 -> setAtbuff(value, scriptAttribute(9))
+                12 -> coopMagicIndex = value
+                13 -> turnHpAdjustment = (turnHpAdjustment + value - turnRecovery(true)) and 255
+                14 -> turnMpAdjustment = (turnMpAdjustment + value - turnRecovery(false)) and 255
+                23 -> {
+                    // 仅 ATTRIBSET 保留原生命，普通换装和 ATTRIBADD 仍同步降低生命。
+                    val previous = hp
+                    maxHP = value
+                    totalMaxHP = maxHP
+                    if (!clamp) hp = previous
+                }
+                24 -> { maxMP = value; totalMaxMP = maxMP }
+            }
+        } finally {
+            rawStatWrite = false
+        }
+        if (clamp) {
+            if (maxHP > 999) { maxHP = 999; totalMaxHP = maxHP }
+            if (maxMP > 999) { maxMP = 999; totalMaxMP = maxMP }
+            if (hp > maxHP) hp = maxHP
+            if (mp > maxMP) mp = maxMP
+            if (attack > playerCombatLimit) { attack = playerCombatLimit; totalAttack = attack }
+            if (defend > playerCombatLimit) { defend = playerCombatLimit; totalDefend = defend }
+            if (speed > playerStatLimit) { speed = playerStatLimit; totalSpeed = speed }
+            if (lingli > playerStatLimit) { lingli = playerStatLimit; totalLingli = lingli }
+            if (luck > playerStatLimit) { luck = playerStatLimit; totalLuck = luck }
+        }
+    }
+
     fun setLevel(level: Int) {
+        mastered = false
+        wrappedNextExp = null
         this.level = min(level, levelupChain.maxLevel)
     }
 
@@ -622,6 +757,60 @@ class Player : FightingCharacter(), Coder {
         privateLearntMagics.add(magic)
     }
 
+    // GAM $2c606、$2e655。结算一场胜利，返回是否应显示升级画面。
+    fun gainVictoryExp(reward: Int): Boolean {
+        currentExp = (currentExp + reward) and 65535
+        val chain = levelupChain
+        if (level !in 1..chain.maxLevel || nextExp == 0 || currentExp <= nextExp) return false
+        if (level == chain.maxLevel) {
+            CalcDamage.roll()
+            wrappedNextExp = null
+            mastered = true
+            hp = maxHP
+            mp = maxMP
+            return true
+        }
+        var remaining = currentExp
+        var target = level
+        var lastCost = 0
+        while (target < chain.maxLevel) {
+            val cost = chain.getNextLevelExp(target)
+            if (remaining <= cost) break
+            remaining -= cost
+            lastCost = cost
+            target++
+        }
+        if (target == level) return false
+        // 循环用临时余额判定跨级数，写回时只减去最后跨过的那一级。
+        currentExp -= lastCost
+        val gains = chain.victoryGains(level, target, CalcDamage.roll())
+        wrappedNextExp = chain.wrappedNextExp(level, target)
+        level = target
+        totalMaxHP = ((totalMaxHP + gains[0]) and 65535).coerceAtMost(999)
+        totalMaxMP = ((totalMaxMP + gains[1]) and 65535).coerceAtMost(999)
+        // 字段先按原机位宽写回，再受角色上限约束。未溢出时保留装备的隐藏加成。
+        fun add(visible: Int, total: Int, gain: Int, mask: Int): Int {
+            val next = visible + gain
+            return if (next in 0..mask) total + gain else next and mask
+        }
+        totalAttack = add(attack, totalAttack, gains[2], 65535)
+        totalDefend = add(defend, totalDefend, gains[3], 65535)
+        totalSpeed = add(speed, totalSpeed, gains[4], 255)
+        totalLingli = add(lingli, totalLingli, gains[5], 255)
+        totalLuck = add(luck, totalLuck, gains[6], 255)
+        maxHP = totalMaxHP
+        maxMP = totalMaxMP
+        attack = totalAttack
+        defend = totalDefend
+        speed = totalSpeed
+        lingli = totalLingli
+        luck = totalLuck
+        hp = maxHP
+        mp = maxMP
+        magicChain?.learnNum = chain.getLearnMagicNum(level)
+        return true
+    }
+
     fun levelUp(to: Int) {
         if (to <= level )
             return
@@ -629,6 +818,7 @@ class Player : FightingCharacter(), Coder {
         val c = levelupChain
         val p = this
 
+        wrappedNextExp = null
         p.level = to
 
         // 更新不受限制的总属性值

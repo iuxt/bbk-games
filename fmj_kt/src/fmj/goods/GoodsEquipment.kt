@@ -18,11 +18,34 @@ open class GoodsEquipment : BaseGoods() {
     protected var mBitEffect: Int = 0 // 0、0、0、0（07武器类此处为全体效果）、毒、乱、封、眠（影响免疫效果，07武器类为攻击效果）
     protected var mLuck: Int = 0 // 吉运
 
+    // 旧版网页将攻防两个字节都当作无符号数。保留旧值供 v6 读档迁移。
+    private var legacyAttack = 0
+    private var legacyDefend = 0
+
+    protected fun readCombatStats(buf: ByteArray, offset: Int) {
+        // GAM $2111f：武器的主攻击和防具的主防御为无符号字节，副属性为原码。
+        legacyAttack = buf[offset + 0x19].toInt() and 255
+        legacyDefend = buf[offset + 0x18].toInt() and 255
+        mat = if (type == 7) legacyAttack else get1ByteSInt(buf, offset + 0x19)
+        mdf = if (type in 1..5) legacyDefend else get1ByteSInt(buf, offset + 0x18)
+    }
+
+    internal fun correctLegacyStats(p: Player) {
+        // 角色总值比装备的旧加成还小时，无法按旧算法推断，保留存档值。
+        if (mat != legacyAttack && p.totalAttack >= legacyAttack) {
+            p.totalAttack += mat - legacyAttack
+            p.attack = p.totalAttack
+        }
+        if (mdf != legacyDefend && p.totalDefend >= legacyDefend) {
+            p.totalDefend += mdf - legacyDefend
+            p.defend = p.totalDefend
+        }
+    }
+
     override fun setOtherData(buf: ByteArray, offset: Int) {
         mMpMax = get1ByteSInt(buf, offset + 0x16)
         mHpMax = get1ByteSInt(buf, offset + 0x17)
-        mdf = buf[offset + 0x18].toInt() and 0xff
-        mat = buf[offset + 0x19].toInt() and 0xff
+        readCombatStats(buf, offset)
         mlingli = get1ByteSInt(buf, offset + 0x1a)
         mSpeed = get1ByteSInt(buf, offset + 0x1b)
         mBitEffect = buf[offset + 0x1c].toInt() and 0xff

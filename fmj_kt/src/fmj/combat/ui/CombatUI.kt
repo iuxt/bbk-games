@@ -1,5 +1,7 @@
 package fmj.combat.ui
 
+import fmj.config.GameSettings
+
 import fmj.Global
 import fmj.characters.FightingCharacter
 import fmj.characters.FightingCharacter.Companion.BUFF_MASK_LUAN
@@ -221,9 +223,9 @@ class CombatUI(override val parent: GameNode,
                 Global.KEY_DOWN -> mCurIconIndex = 3
 
                 Global.KEY_RIGHT -> {
-                    val aliveCount = mPlayerList.filter {
-                        it.isAlive && !it.isSleeping
-                    }.size
+                    val aliveCount = mPlayerList.count {
+                        it.isAlive && (GameSettings.useOriginalDamageFormula || !it.isSleeping)
+                    }
 
                     if (aliveCount <= 1) { // 只有一人不能合击
                         return
@@ -326,24 +328,18 @@ class CombatUI(override val parent: GameNode,
 
                     4//合击
                     -> {
-                        // 检查第一个玩家是否装备了合击装备
-                        val first = selectedPlayer ?: return
-                        val decoration = first.equipmentsArray[0] as? fmj.goods.GoodsDecorations
-                        if (decoration?.coopMagic == null) {
-                            // 如果没有合击装备，仍然允许使用普通合击（物理攻击）
-                            // 但可以在这里添加提示信息或其他逻辑
+                        val leader = selectedPlayer ?: return
+                        if (ActionCoopMagic.targetsAll(leader)) {
+                            val target = mMonsterList.firstOrNull { it.isAlive } ?: return
+                            onActionSelected(ActionCoopMagic.create(leader, mPlayerList, mMonsterList, target))
+                        } else {
+                            pushScreen(MenuCharacterSelect(this, mMonsterIndicator, sMonsterIndicatorPos,
+                                    mMonsterList, object : OnCharacterSelectedListener {
+                                override fun onCharacterSelected(fc: FightingCharacter) {
+                                    onActionSelected(ActionCoopMagic.create(leader, mPlayerList, mMonsterList, fc))
+                                }
+                            }, true))
                         }
-                        
-                        pushScreen(MenuCharacterSelect(this, mMonsterIndicator, sMonsterIndicatorPos,
-                                mMonsterList, object : OnCharacterSelectedListener {
-
-                            override fun onCharacterSelected(fc: FightingCharacter) {
-                                val lst = arrayListOf<Player>()
-                                lst.add(first)
-                                lst.addAll(mPlayerList.filter { it.isAlive && it != first })
-                                onActionSelected(ActionCoopMagic(lst, fc))
-                            }
-                        }, true))
                     }
                 }
             } else if (key == Global.KEY_CANCEL) {

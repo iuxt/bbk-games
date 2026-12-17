@@ -1,6 +1,8 @@
 package fmj.combat.actions
 
 import fmj.characters.FightingCharacter
+import fmj.characters.Player
+import fmj.config.GameSettings
 import fmj.combat.anim.Animation
 import graphics.Canvas
 
@@ -20,7 +22,18 @@ abstract class Action {
      * @return 动作发起者的身法
      */
     open val priority: Int
-        get() = mAttacker!!.computedSpeed
+        get() {
+            val speed = mAttacker!!.computedSpeed
+            if (!GameSettings.useOriginalDamageFormula) return speed
+            val fast = mAttacker is Player && when (this) {
+                is ActionMagicHelpOne -> magic.type in 3..4
+                is ActionMagicHelpAll -> magic.type in 3..4
+                is ActionUseItemOne -> goods.type in 9..10
+                is ActionUseItemAll -> goods.type in 9..10
+                else -> false
+            }
+            return (if (fast) speed + (speed shr 1) else speed) and 255
+        }
 
     open val isAttackerActionable: Boolean
         get() = mAttacker!!.isAlive && !isAttackerSleep

@@ -2,25 +2,33 @@ package fmj.combat.actions
 
 import fmj.characters.FightingCharacter
 import fmj.characters.Player
+import fmj.config.GameSettings
+import fmj.goods.GoodsDecorations
 import fmj.combat.anim.Animation
 import fmj.combat.anim.RaiseAnimation
 import graphics.Canvas
 
-class AwardAndPunishPostAction(attackers: Iterable<FightingCharacter>): PostAction() {
+class AwardAndPunishPostAction(attackers: Iterable<FightingCharacter>, beforeAction: Boolean = false): PostAction() {
     var animations: MutableList<Animation> = arrayListOf()
     init {
         for (attacker in attackers) {
             if (!attacker.isAlive) {
                 continue
             }
-            if (attacker is Player) {
+            if (attacker is Player && (beforeAction || !GameSettings.useOriginalDamageFormula)) {
                 attacker.backupStatus()
-                val decs = attacker.equipmentsArray
+                val decs = if (beforeAction) emptyList() else attacker.equipmentsArray
                         .sliceArray(0..1)
-                        .filterNotNull()
-                if (!decs.isEmpty()) {
-                    decs.forEach {
-                        it.affect(attacker)
+                        .filterIsInstance<GoodsDecorations>()
+                if (beforeAction || decs.isNotEmpty()) {
+                    if (beforeAction) {
+                        // GAM $3d20c 读取角色 +4/+5，两个饰品先合成一个无符号字节。
+                        val hp = attacker.turnRecovery(true)
+                        val mp = attacker.turnRecovery(false)
+                        if (hp != 0) attacker.hp += hp
+                        if (mp != 0) attacker.mp += mp
+                    } else {
+                        decs.forEach { it.affect(attacker) }
                     }
                     // hp/mp setter 钳制到上限，因此 hp - backup.hp 是实际
                     // 恢复量：满血/满真气不飘字，近满只飘实际值。
@@ -38,15 +46,15 @@ class AwardAndPunishPostAction(attackers: Iterable<FightingCharacter>): PostActi
                 }
             }
 
-            if (attacker.isPoisoned) {
-                attacker.backupStatus()
-                if (attacker.hp == 1) {
-                    attacker.hp = 0
-                } else {
-                    val hp = attacker.hp.toDouble() * 0.75
-                    attacker.hp = hp.toInt()
+            if (!beforeAction && attacker.isPoisoned) {
+                // GAM $3e1e4 先右移再扣血，剩余 1～3 点生命时本次毒伤为零。
+                val damage = if (GameSettings.useOriginalDamageFormula) attacker.hp shr 2
+                             else attacker.hp - (attacker.hp * 0.75).toInt()
+                if (damage > 0) {
+                    attacker.backupStatus()
+                    attacker.hp -= damage
+                    animations.add(attacker.diffToAnimation())
                 }
-                animations.add(attacker.diffToAnimation())
             }
         }
     }

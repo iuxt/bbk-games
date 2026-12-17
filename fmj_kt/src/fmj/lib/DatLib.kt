@@ -31,6 +31,21 @@ class DatLib(buffer: ByteArray) {
      * DAT.LIB文件的所有内容
      */
     private var mBuffer = buffer
+    private val fingerprint by lazy { CombatVersion.fingerprint(mBuffer) }
+    val combatVersion by lazy { CombatVersion.identify(fingerprint) }
+
+    // ATTRIBADD 末尾是否调用上限检查。金庸群侠传保留了这次调用，
+    // 其余完美版分支在 $af97 直接返回，伏魔记 1.2 在 $b100 返回。
+    val clampAttributeAdd get() = combatVersion != CombatVersion.V12 &&
+        (combatVersion != CombatVersion.PERFECT || fingerprint == 516848617)
+
+    // 七剑、热血传奇、问道、仙界传说、英雄坛、遗忘传说的 GAM 使用纵向点阵。
+    private val verticalImages by lazy {
+        when (fingerprint) {
+            -885446046, 1090038993, -1653976326, 1865234710, -107975720, -566968349 -> true
+            else -> false
+        }
+    }
 
     /**
      * 保存资源数据相对文件首字节的偏移量
@@ -133,11 +148,11 @@ class DatLib(buffer: ByteArray) {
 
                         ResType.MRS -> getMagic(type)
 
-                        ResType.SRS -> ResSrs()
+                        ResType.SRS -> ResSrs(verticalImages)
 
                         ResType.GRS -> getGoods(type)
 
-                        ResType.TIL, ResType.ACP, ResType.GDP, ResType.GGJ, ResType.PIC -> ResImage()
+                        ResType.TIL, ResType.ACP, ResType.GDP, ResType.GGJ, ResType.PIC -> ResImage(verticalImages)
 
                         ResType.MLR -> when(type) {
                             1 -> ResMagicChain()
@@ -154,8 +169,8 @@ class DatLib(buffer: ByteArray) {
         if (allowNull) return res
         if (res == null) {
             res = when (resType) {
-                ResType.SRS -> ResSrs()
-                ResType.TIL, ResType.ACP, ResType.GDP, ResType.GGJ, ResType.PIC -> ResImage()
+                ResType.SRS -> ResSrs(verticalImages)
+                ResType.TIL, ResType.ACP, ResType.GDP, ResType.GGJ, ResType.PIC -> ResImage(verticalImages)
                 ResType.MLR -> when(type) {
                     1 -> ResMagicChain()
                     2 -> ResLevelupChain()

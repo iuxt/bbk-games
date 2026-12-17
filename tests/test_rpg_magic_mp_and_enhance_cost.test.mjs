@@ -1,3 +1,4 @@
+import { battle } from "./fmj-fixtures.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -47,21 +48,22 @@ test("mechanism: group attack magic resolves MP for every hit target", () => {
     assert.equal(caster.mp, 140, "negative MP damage restores the caster once per hit target");
 });
 
-test("production: list-form MagicAttack resolves target MP and caster MP drain", () => {
-    const core = functionBody(source("rpg/core.js"), "MagicAttack.prototype.use_h32lzv$");
-    const kotlin = source("fmj_kt/src/fmj/magic/MagicAttack.kt");
-
-    assert.match(
-        core,
-        /var mpHurt = this\.calcMpHurt_0\(src, fc, this\.mMp_0\);/,
-        "group path must compute MP damage per non-missed target"
-    );
-    assert.match(core, /fc\.mp = fc\.mp - abs\(mpHurt\) \| 0;/);
-    assert.match(core, /if \(mpHurt < 0\) \{[\s\S]*?src\.mp = src\.mp - mpHurt \| 0;/);
-
-    assert.match(kotlin, /val mpHurt = calcMpHurt\(src, fc, mMp\)/);
-    assert.match(kotlin, /fc\.mp -= abs\(mpHurt\)/);
-    assert.match(kotlin, /if \(mpHurt < 0\) \{[\s\S]*?src\.mp -= mpHurt/);
+test("group drain skips misses, caps transfers and pays MP once", () => {
+    const { sandbox, settings, fighter, Player, spell } = battle();
+    settings.allowMiss = true;
+    sandbox.sysRandom = () => 50.1 / 2001;
+    const p = fighter(Player);
+    p.hp = p.mp = 100;
+    const targets = [fighter(), fighter(), fighter()];
+    targets[0].speed = 80;
+    targets[1].mp = 12;
+    targets[1].hp = 7;
+    const group = sandbox.typescript.typescript.collections.listOf_i5x0yv$(targets);
+    spell(20, -30, 8).use_h32lzv$(p, group);
+    assert.ok(targets[0].missed);
+    assert.deepEqual(targets.map(t => [t.hp, t.mp]), [[30000, 30000], [0, 0], [29980, 29969]]);
+    assert.equal(p.hp, 127);
+    assert.equal(p.mp, 100 - 8 + 12 + 31);
 });
 
 test("production: MagicEnhance costs MP once for single and group casts", () => {
@@ -86,17 +88,27 @@ test("production: MagicEnhance costs MP once for single and group casts", () => 
     assert.match(helpAllKt, /currentMagic\.applyEffect\(attacker, it\)/);
 });
 
-test("production: a group enhance cast deducts the cost only once", () => {
-    const core = functionBody(
-        source("rpg/core.js"),
-        "ActionMagicHelpAll.prototype.preproccess"
-    );
-    const branch = core.match(/if \(Typescript\.isType\(currentMagic, MagicEnhance\)\) \{([\s\S]*?)\n    \} else \{/);
-    assert.ok(branch, "MagicEnhance must have a dedicated group branch");
-    assert.equal((branch[1].match(/attacker\.mp = attacker\.mp - currentMagic\.costMp \| 0;/g) ?? []).length, 1);
-
-    const kotlin = source("fmj_kt/src/fmj/combat/actions/ActionMagicHelpAll.kt");
-    const ktBranch = kotlin.match(/if \(currentMagic is MagicEnhance\) \{([\s\S]*?)\n        \} else \{/);
-    assert.ok(ktBranch, "Kotlin MagicEnhance must have a dedicated group branch");
-    assert.equal((ktBranch[1].match(/attacker\.mp = attacker\.mp - currentMagic\.costMp/g) ?? []).length, 1);
+test("group enhancement, healing and revival apply to both targets and charge once", () => {
+    const { sandbox, fmj, fighter, Player } = battle();
+    const { DatLib } = fmj.lib;
+    const actor = fighter(Player);
+    const targets = [fighter(), fighter()];
+    for (const c of [actor, ...targets]) {
+        c.fightingSprite = { combatX: 10, combatY: 10, height: 12, width: 12 };
+        c.defend = 100;
+        c.hp = 100;
+    }
+    const group = sandbox.typescript.typescript.collections.listOf_i5x0yv$(targets);
+    for (const type of [2, 3, 4]) {
+        const magic = DatLib.Companion.getRes_2et8c9$(DatLib.ResType.MRS, type, 1);
+        const before = actor.mp;
+        if (type === 4) targets.forEach(t => { t.hp = 0; });
+        new fmj.combat.actions.ActionMagicHelpAll(actor, group, magic).preproccess();
+        assert.equal(actor.mp, before - magic.costMp, magic.magicName);
+        for (const t of targets) {
+            if (type === 2) assert.ok(t.computedDefend > 100);
+            if (type === 3) assert.equal(t.hp, 175);
+            if (type === 4) assert.equal(t.hp, Math.floor(((30000 * 10) & 65535) / 100));
+        }
+    }
 });

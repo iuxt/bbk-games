@@ -1,0 +1,54 @@
+package fmj.combat
+
+import fmj.characters.Monster
+import fmj.characters.Player
+import fmj.characters.FightingCharacter
+import fmj.combat.actions.CalcDamage
+import fmj.config.GameSettings
+import fmj.magic.BaseMagic
+
+object CombatRules {
+    // GAM $277dd：每次敌方行动前检查，自动防御只对本次攻击生效。
+    fun guarded(src: FightingCharacter, dst: FightingCharacter): Boolean =
+        GameSettings.useOriginalDamageFormula && src is Monster && dst is Player &&
+            (dst.isDefending || (!dst.isConfusing && !dst.isSleeping && CalcDamage.roll() % 100 > 90))
+
+    // GAM $43153：物理攻击、投掷和法术附加异常状态的吉运判定。
+    fun inflictsStatus(luck: Int, roll: Int): Boolean = roll % 90 > minOf(luck, 60)
+
+    // GAM $2475f：先从完整已学列表选定，再检查真气。不能预先过滤或重抽。
+    fun monsterMagic(monster: Monster, choice: Int): BaseMagic? {
+        if (monster.isSealed || choice < ((100 - monster.mIQ) and 255)) return null
+        val chain = monster.magicChain ?: return null
+        val count = minOf(chain.learnNum, chain.getMagicCount())
+        if (count <= 0) return null
+        return chain.getMagic(choice % count).takeIf { it.costMp <= monster.mp }
+    }
+
+    // GAM $3d033：同一个随机数分别按双方的幸运、身法取模。平手逃跑失败。
+    fun canEscape(player: Player, monster: Monster, roll: Int): Boolean {
+        fun score(luck: Int, speed: Int) =
+            (roll % (luck + 1) + roll % (speed + 1)) and 255
+        return score(player.luck, player.speed) > score(monster.luck, monster.speed)
+    }
+
+    // GAM $435d3：队首与怪物分别取模，再排除四的倍数。
+    fun dropsLoot(leaderLuck: Int, monsterLuck: Int, slot: Int, roll: Int): Boolean {
+        if (roll % 4 == 0) return false
+        // 幸运为零时固件保留上次余数。第一次取模前寄存器指向怪物属性块。
+        val player = if (leaderLuck == 0) 0x38 + slot * 0x33 else roll % leaderLuck
+        val monster = if (monsterLuck == 0) player else roll % monsterLuck
+        return player + 1 > monster
+    }
+
+    // GAM $2c065：全队共享百分比，倒下的角色只恢复到 1 点生命。
+    fun recover(player: Player, percent: Int) {
+        if (!player.isAlive) {
+            player.hp = 1
+            return
+        }
+        fun gain(missing: Int) = ((missing * percent) and 65535) / 100
+        player.hp += gain(player.maxHP - player.hp)
+        if (player.mp < player.maxMP) player.mp += gain(player.maxMP - player.mp)
+    }
+}
