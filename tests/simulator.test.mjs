@@ -267,15 +267,11 @@ test("all-target healing pays once and applies healing to every target", () => {
     );
 });
 
-test("single-target attack magic renders at the device-accurate target anchor", () => {
+test("single-target magic keeps its target anchor when native playback is inactive", () => {
     const source = readFileSync(new URL("../rpg/core.js", import.meta.url), "utf8");
 
-    // Single-target attack magic anchors the authored frame 0 at the target's
-    // top-centre (combatX, combatY - height/2) via drawAbsolutely, reproducing
-    // the original device behaviour (the authored layout settles the effect at
-    // the target's feet) and matching ActionCoopMagic. Anchoring the area-
-    // weighted visual centre there instead (drawAtTarget) centred the burst on
-    // the top-centre and floated it over the target's head.
+    // The fallback anchors frame 0 at the top-centre of the target.
+    // Native playback is exercised through the 6502 animation comparison.
     assert.match(
         source,
         /this\.mAniY_0\s*=\s*target\.combatY\s*-\s*\(ensureNotNull\(target\.fightingSprite\)\.height\s*\/\s*2\s*\|\s*0\)\s*\|\s*0/
@@ -294,10 +290,10 @@ test("single-target attack magic renders at the device-accurate target anchor", 
     assert.doesNotMatch(attackDraw, /drawAtTarget_2g4tob/);
 });
 
-test("all-target attack magic anchors its effect on the target formation", () => {
+test("all-target magic anchors its fallback effect on the target formation", () => {
     const source = readFileSync(new URL("../rpg/core.js", import.meta.url), "utf8");
     const action = source.slice(
-        source.indexOf("ActionMagicAttackAll.prototype.preproccess"),
+        source.indexOf("ActionMagicAttackAll.prototype.setFormationAnchor_0"),
         source.indexOf("ActionMagicAttackAll.prototype.update_s8cxhz$")
     );
     const draw = source.slice(

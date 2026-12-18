@@ -14,6 +14,7 @@ import fmj.gamemenu.ScreenGameSettings
 import fmj.graphics.Util
 import fmj.graphics.TextRender
 import fmj.lib.DatLib
+import fmj.lib.CombatVersion
 import fmj.lib.ResMap
 import fmj.script.ScriptProcess
 import fmj.script.ScriptVM
@@ -93,6 +94,18 @@ class ScreenMainGame(
      * id--NPC或场景对象 (1-40)
      */
     private var mNPCObj = Array(41) { NPC.empty }
+    private var npcEventElapsed = 0L
+
+    internal val usesNativeNpcEvents: Boolean
+        get() = GameSettings.useOriginalDamageFormula && DatLib.instance.combatVersion == CombatVersion.V13
+
+    private fun advanceMapEvent() {
+        if (currentMap == null) return
+        for (npc in mNPCObj) {
+            if (!npc.isEmpty) npc.advanceMapEvent()
+        }
+        scriptProcess.advanceMapTimer()
+    }
 
     private val mCanWalk = object : NPC.ICanWalk {
 
@@ -209,16 +222,27 @@ class ScreenMainGame(
     }
 
     override fun update(delta: Long) {
+        // The 4988's idle map event arrives about every 27 frames at 60 Hz.
+        // Events during dialogue/battle do not queue up as future NPC moves.
+        val npcEvent = if (usesNativeNpcEvents) {
+            npcEventElapsed += delta
+            val due = npcEventElapsed >= 450
+            npcEventElapsed %= 450
+            due
+        } else false
         if (scriptProcess.running) {
             scriptProcess.process()
             scriptProcess.update(delta)
-            scriptProcess.timerStep(delta)
+            if (!usesNativeNpcEvents) scriptProcess.timerStep(delta)
         } else if (Combat.IsActive()) { // TODO fix this test
             Combat.Update(delta)
         } else {
-            mNPCObj.filterNot { it.isEmpty }
-                   .forEach { it.update(delta) }
-            scriptProcess.timerStep(delta)
+            if (usesNativeNpcEvents) {
+                if (npcEvent) advanceMapEvent()
+            } else {
+                mNPCObj.filterNot { it.isEmpty }.forEach { it.update(delta) }
+                scriptProcess.timerStep(delta)
+            }
         }
     }
 
@@ -312,6 +336,13 @@ class ScreenMainGame(
                     triggerSceneObjEvent()
                 }
             }
+            // In the map dispatcher ($14270), movement/encounters come before
+            // NPC updates, then any selected map/NPC script begins.
+            if (usesNativeNpcEvents && !Combat.IsActive() &&
+                (key == Global.KEY_LEFT || key == Global.KEY_RIGHT ||
+                 key == Global.KEY_UP || key == Global.KEY_DOWN || key == Global.KEY_ENTER)) {
+                advanceMapEvent()
+            }
         }
     }
 
@@ -380,7 +411,8 @@ class ScreenMainGame(
             
             scriptProcess.triggerEvent(npcId)
             return
-        } else if (triggerMapEvent(x, y)) {// 地图切换
+        } else if (!usesNativeNpcEvents) {
+            triggerMapEvent(x, y)
         }
     }
 
@@ -390,8 +422,10 @@ class ScreenMainGame(
      * @param x
      * @param y
      */
-    private fun triggerMapEvent(x: Int, y: Int): Boolean {
-        // println("triggerMapEvent: x=$x y=$y")
+    private fun triggerMapEvent(x: Int, y: Int, moved: Boolean = true): Boolean {
+        // $14997 rolls for encounters after an accepted move, before delivering
+        // its tile event. A blocked move can still select an event on that tile.
+        if (usesNativeNpcEvents && moved && Combat.StartNewRandomCombat()) return true
         if (currentMap != null) {
             val id = currentMap!!.getEventNum(x, y)
             if (id != 0) {
@@ -400,7 +434,7 @@ class ScreenMainGame(
             }
         }
         // 未触发地图事件，随机战斗
-        Combat.StartNewRandomCombat()
+        if (!usesNativeNpcEvents) Combat.StartNewRandomCombat()
         return false
     }
 
@@ -481,8 +515,7 @@ class ScreenMainGame(
 
     private fun walkLeft() {
         val (x, y) = player!!.posInMap
-        triggerMapEvent(x - 1, y)
-        if (canPlayerWalk(x - 1, y)) {
+        if (preparePlayerStep(x - 1, y)) {
             player!!.walk(Direction.West)
             // 相机锁死跟随：每步卷动，玩家固定在屏幕 (4,3)
             mMapScreenPos.x -= 1
@@ -496,8 +529,7 @@ class ScreenMainGame(
 
     private fun walkUp() {
         val (x, y) = player!!.posInMap
-        triggerMapEvent(x, y - 1)
-        if (canPlayerWalk(x, y - 1)) {
+        if (preparePlayerStep(x, y - 1)) {
             player!!.walk(Direction.North)
             // 同 walkLeft：相机锁死跟随
             mMapScreenPos.y -= 1
@@ -511,8 +543,7 @@ class ScreenMainGame(
 
     private fun walkRight() {
         val (x, y) = player!!.posInMap
-        triggerMapEvent(x + 1, y)
-        if (canPlayerWalk(x + 1, y)) {
+        if (preparePlayerStep(x + 1, y)) {
             // 相机锁死跟随（原版设计）：每步卷动，玩家固定在屏幕 (4,3)；
             // 地图边缘的可行走余量保证相机不会越出地图。
             mMapScreenPos.x += 1
@@ -527,8 +558,7 @@ class ScreenMainGame(
 
     private fun walkDown() {
         val (x, y) = player!!.posInMap
-        triggerMapEvent(x, y + 1)
-        if (canPlayerWalk(x, y + 1)) {
+        if (preparePlayerStep(x, y + 1)) {
             // 同 walkRight：相机锁死跟随
             mMapScreenPos.y += 1
             SaveLoadGame.MapScreenY = mMapScreenPos.y
@@ -538,6 +568,16 @@ class ScreenMainGame(
         } else {
             player!!.walkStay(Direction.South)
         }
+    }
+
+    private fun preparePlayerStep(x: Int, y: Int): Boolean {
+        if (!usesNativeNpcEvents) {
+            triggerMapEvent(x, y)
+            return canPlayerWalk(x, y)
+        }
+        val canMove = canPlayerWalk(x, y)
+        triggerMapEvent(x, y, moved = canMove)
+        return canMove
     }
 
     /**

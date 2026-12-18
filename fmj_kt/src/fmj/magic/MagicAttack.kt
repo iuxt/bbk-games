@@ -7,6 +7,7 @@ import fmj.characters.Monster
 import fmj.combat.actions.CalcDamage
 import fmj.combat.CombatRules
 import fmj.config.GameSettings
+import fmj.lib.CombatVersion
 import fmj.lib.DatLib
 import kotlin.math.abs
 import kotlin.math.max
@@ -16,6 +17,8 @@ import kotlin.math.max
  * @author Chen
  */
 class MagicAttack : BaseMagic() {
+    internal val usesNativeAnimation: Boolean
+        get() = GameSettings.useOriginalDamageFormula && DatLib.instance.combatVersion == CombatVersion.V13
 
     private var mHp: Int = 0//-8000~+8000，为正数时表示敌人损失生命的基数，为负数时表示从敌人身上吸取生命的基数
     private var mMp: Int = 0//-8000~+8000，为正数时表示敌人损失真气的基数，为负数时表示从敌人身上吸取真气的基数

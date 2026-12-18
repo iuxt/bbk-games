@@ -999,7 +999,15 @@ class ScriptVM(override val parent: GameNode): Control {
 
             return makeCommand(4) {
                 cmdPrint("cmd_npcmovemod")
-                game.mainScene.getNPC(id) .state = Character.State.fromInt(state)
+                val scene = game.mainScene
+                scene.getNPC(id).state = if (scene.usesNativeNpcEvents) {
+                    // GAM $060d3 stores STOP, PAUSE or ACTIVE for mode 0, 1 or 2+.
+                    when (state and 255) {
+                        0 -> Character.State.STOP
+                        1 -> Character.State.PAUSE
+                        else -> Character.State.ACTIVE
+                    }
+                } else Character.State.fromInt(state)
                 null
             }
         }
@@ -1531,8 +1539,11 @@ class ScriptVM(override val parent: GameNode): Control {
         fun cmd_randrade(code: ByteArray, start: Int): Command {
             return makeCommand(4) {
                 cmdPrint("cmd_randrade")
-                val roll = if (GameSettings.useOriginalDamageFormula) CombatRandom.next() % 1000 else (random() * 1000).toInt()
-                if (roll <= get2ByteInt(code, start)) {
+                val threshold = get2ByteInt(code, start)
+                // $07364 jumps only if the unsigned roll is below the threshold.
+                val taken = if (GameSettings.useOriginalDamageFormula) CombatRandom.next() % 1000 < threshold
+                            else (random() * 1000).toInt() <= threshold
+                if (taken) {
                     it.gotoAddress(get2ByteInt(code, start + 2))
                 }
                 null

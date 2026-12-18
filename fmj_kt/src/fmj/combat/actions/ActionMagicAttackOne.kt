@@ -20,6 +20,7 @@ class ActionMagicAttackOne(attacker: FightingCharacter, target: FightingCharacte
     private var mState = 1
 
     private var mAni: ResSrs? = null
+    private var nativeAnimation = false
 
     private var mAniX: Int = 0
     private var mAniY: Int = 0
@@ -40,8 +41,13 @@ class ActionMagicAttackOne(attacker: FightingCharacter, target: FightingCharacte
         ox = attacker.combatX
         oy = attacker.combatY
         mAni = magic.magicAni
-        mAni?.start()
-        mAni?.setIteratorNum(2)
+        nativeAnimation = (magic as? MagicAttack)?.usesNativeAnimation == true
+        if (nativeAnimation) {
+            mAni?.startNativeSpell(target is Player, opponents.indexOf(target))
+        } else {
+            mAni?.start()
+            mAni?.setIteratorNum(2)
+        }
         if (magic is MagicAttack) {
             magic.useSingle(attacker, target, opponents)
         }
@@ -82,7 +88,7 @@ class ActionMagicAttackOne(attacker: FightingCharacter, target: FightingCharacte
                 mState = STATE_ANI
             }
 
-            STATE_ANI -> if (!mAni!!.update(delta)) {
+            STATE_ANI -> if (mAni?.let { if (nativeAnimation) it.updateNativeSpell(delta) else it.update(delta) } != true) {
                 mState = STATE_AFT
                 if (mAttacker is Player) {
                     (mAttacker as Player).setFrameByState()
@@ -114,7 +120,8 @@ class ActionMagicAttackOne(attacker: FightingCharacter, target: FightingCharacte
 
     override fun draw(canvas: Canvas) {
         when (mState) {
-            STATE_ANI -> mAni?.drawAbsolutely(canvas, mAniX, mAniY)
+            STATE_ANI -> if (nativeAnimation) mAni?.drawNativeSpell(canvas)
+                         else mAni?.drawAbsolutely(canvas, mAniX, mAniY)
             STATE_AFT -> drawRaiseAnimation(canvas)
             STATE_TIP -> tip?.draw(canvas)
         }

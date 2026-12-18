@@ -133,7 +133,9 @@ class ActionCoopMagic private constructor(
         }
         mMonsters.forEach { mRaiseAnimations.add(it.diffToAnimation()) }
         mActors.forEach { mRaiseAnimations.add(it.diffToAnimation()) }
-        mAni.start()
+        if (magic?.usesNativeAnimation == true) {
+            mAni.startNativeSpell(false, if (isSingleTarget) opponents.indexOf(mMonster) else null)
+        } else mAni.start()
     }
 
     override fun update(delta: Long): Boolean {
@@ -161,7 +163,7 @@ class ActionCoopMagic private constructor(
                 mState = STATE_ANI
             }
 
-            STATE_ANI -> if (!mAni.update(delta)) {
+            STATE_ANI -> if (!(if (magic?.usesNativeAnimation == true) mAni.updateNativeSpell(delta) else mAni.update(delta))) {
                 mState = STATE_AFT
                 for (i in mActors.indices) {
                     mActors[i].setFrameByState()
@@ -178,7 +180,8 @@ class ActionCoopMagic private constructor(
 
     override fun draw(canvas: Canvas) {
         when (mState) {
-            STATE_ANI -> mAni.drawAbsolutely(canvas, mAniX, mAniY)
+            STATE_ANI -> if (magic?.usesNativeAnimation == true) mAni.drawNativeSpell(canvas)
+                         else mAni.drawAbsolutely(canvas, mAniX, mAniY)
             STATE_AFT -> drawRaiseAnimation(canvas)
         }
     }

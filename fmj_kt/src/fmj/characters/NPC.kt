@@ -1,5 +1,6 @@
 package fmj.characters
 
+import fmj.combat.CombatRandom
 import java.Random
 import java.Coder
 import java.ObjectOutput
@@ -19,6 +20,9 @@ open class NPC : Character(), Coder {
     private var mPauseCnt = (mDelay * 100).toLong()
     private var mActiveCnt: Long = 0
     private var mWalkingCnt: Long = 0
+    private var pauseTicks: Int = -1
+    private var destinationX: Int = -1
+    private var destinationY: Int = -1
 
     override fun setData(buf: ByteArray, offset: Int) {
         type = buf[offset].toInt() and 0xFF
@@ -80,6 +84,47 @@ open class NPC : Character(), Coder {
 
     fun setICanWalk(arg: ICanWalk) {
         mCanWalk = arg
+    }
+
+    // 1.3 GAM $15865 visits the slots once per map event. A pause expiry
+    // chooses a destination. Each subsequent event advances at most one tile.
+    internal fun advanceMapEvent() {
+        when (state) {
+            State.PAUSE -> {
+                if (pauseTicks < 0) pauseTicks = mDelay
+                pauseTicks = (pauseTicks - 1) and 255
+                if (pauseTicks != 0) return
+                val roll = CombatRandom.next() % 200
+                direction = Direction.fromInt(roll % 4 + 1)
+                val distance = roll % 5
+                destinationX = (posInMap.x + when (direction) {
+                    Direction.East -> distance
+                    Direction.West -> -distance
+                    else -> 0
+                }) and 255
+                destinationY = (posInMap.y + when (direction) {
+                    Direction.South -> distance
+                    Direction.North -> -distance
+                    else -> 0
+                }) and 255
+                state = State.WALKING
+            }
+            State.FORCE_MOVE, State.WALKING -> {
+                val x = posInMap.x
+                val y = posInMap.y
+                if (destinationX in 0..224 && destinationY in 0..224 &&
+                    (destinationX != x || destinationY != y)) {
+                    walk()
+                    if (posInMap.x != x || posInMap.y != y) return
+                }
+                destinationX = -1
+                destinationY = -1
+                pauseTicks = mDelay
+                state = State.PAUSE
+            }
+            State.ACTIVE -> walkStay()
+            State.STOP -> Unit
+        }
     }
 
     fun update(delta: Long) {

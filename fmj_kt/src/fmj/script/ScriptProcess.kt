@@ -31,6 +31,7 @@ class ScriptProcess
      * 当前正在执行的操作在mOperateList中的位置
      */
     private var mCurExeOperateIndex: Int = 0
+    private var jumped = false
 
     /**
      * 当前是否正在执行 update() draw()
@@ -158,6 +159,7 @@ class ScriptProcess
         }
         
         mCurExeOperateIndex = targetIndex
+        jumped = true
         if (curOp != null) { // 不在Operate.process()中调用的gotoAddress
             curOp = null
             --mCurExeOperateIndex
@@ -191,6 +193,7 @@ class ScriptProcess
                 }
                 
                 while (mCurExeOperateIndex < commands.size && goonExecute) {
+                    jumped = false
                     // 记录执行前的索引，用于检测 goto
                     val indexBeforeExecution = mCurExeOperateIndex
                     val cmd = commands[mCurExeOperateIndex]
@@ -203,9 +206,8 @@ class ScriptProcess
                         return
                     }
 
-                    // 检查是否执行了 goto（索引被 gotoAddress 改变）
-                    // 如果执行了 goto，索引已经被更新，不需要递增
-                    if (mCurExeOperateIndex == indexBeforeExecution) {
+                    // 跳回当前指令时索引也可能不变，例如 RANDRADE 重抽。
+                    if (!jumped && mCurExeOperateIndex == indexBeforeExecution) {
                         ++mCurExeOperateIndex
                     }
                     // else: goto 已经改变了索引，直接继续执行新位置的命令
@@ -239,6 +241,17 @@ class ScriptProcess
                 timerCounter += timer
                 triggerEvent(timerEventId)
             }
+        }
+    }
+
+    // $14277 decrements SETEVENTTIMER once after NPCs, including on a key
+    // event. It clears the timer before dispatching the event.
+    internal fun advanceMapTimer() {
+        if (timerCounter <= 0) return
+        timerCounter = (timerCounter - 500).coerceAtLeast(0)
+        if (timerCounter == 0) {
+            timer = 0
+            if (timerEventId != 0) triggerEvent(timerEventId)
         }
     }
 

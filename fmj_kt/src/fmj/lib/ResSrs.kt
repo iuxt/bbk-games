@@ -25,6 +25,15 @@ class ResSrs(private val vertical: Boolean = false) : ResBase() {
     private var mFrameHeader: Array<IntArray>? = null
 
     private var mImage: Array<ResImage>? = null
+    private var trailingFrame: IntArray? = null
+
+    private class SpellFrame(val header: IntArray, val start: Int, val end: Int)
+    private var spellFrames = emptyList<SpellFrame>()
+    private var spellTick = 0
+    private var spellEnd = 0
+    private var spellElapsed = 0L
+    private var spellX = 0
+    private var spellY = 0
 
     private var ITERATOR = 1 // update 迭代次数
     private val mShowList = mutableListOf<Key>()
@@ -50,6 +59,11 @@ class ResSrs(private val vertical: Boolean = false) : ResBase() {
             mFrameHeader!![i][3] = buf[ptr++].toInt() and 0xFF // nShow
             mFrameHeader!![i][4] = buf[ptr++].toInt() and 0xFF // 图号
         }
+
+        // Some original SRS files (e.g. 飞剑斩) end one record past their
+        // frame table. The 6502 reads the first image header as that record.
+        trailingFrame = if (mEndFrame == mFrameNum && mImageNum > 0 && ptr + 5 <= buf.size)
+            IntArray(5) { buf[ptr + it].toInt() and 255 } else null
 
         // 读入mImageNum个ResImage
         mImage = Array(mImageNum) {
@@ -98,6 +112,52 @@ class ResSrs(private val vertical: Boolean = false) : ResBase() {
         if (mFrameNum == 0 || mFrameHeader == null || mImage == null) return
         mShowList.clear()
         mShowList.add(Key(0))
+    }
+
+    internal fun startNativeSpell(targetsPlayers: Boolean, slot: Int?) {
+        // GAM $2ae7b. The authored frame coordinates are relative to (60, 50).
+        val positions = if (targetsPlayers) playerSpellPositions else monsterSpellPositions
+        val position = positions[slot?.coerceIn(0, 2) ?: 3]
+        spellX = position[0] - 60
+        spellY = position[1] - 50
+        spellTick = 0
+        spellElapsed = 0L
+        spellEnd = 0
+        var start = 0
+        val frames = mFrameHeader
+        spellFrames = if (frames == null || mFrameNum == 0) emptyList() else buildList {
+            val end = minOf(mEndFrame, if (trailingFrame != null) frames.size else frames.lastIndex)
+            for (i in mStartFrame..end) {
+                val header = frames.getOrNull(i) ?: trailingFrame ?: break
+                val duration = (header[2] - 1).coerceAtLeast(0)
+                add(SpellFrame(header, start, start + duration))
+                spellEnd = maxOf(spellEnd, start + maxOf(1, duration))
+                // $0e654 starts the next frame at count 1. Subsequent
+                // records of count 0 or 1 can join the same tick.
+                start += maxOf(if (i == mStartFrame) 1 else 0, header[3] - 1)
+            }
+        }
+    }
+
+    internal fun updateNativeSpell(delta: Long): Boolean {
+        // Keep the web player's existing nominal SRS clock of two ticks
+        // per 40 ms update. Frame order is independent of render cadence.
+        spellElapsed += delta
+        spellTick += (spellElapsed / 20).toInt()
+        spellElapsed %= 20
+        return spellTick < spellEnd
+    }
+
+    internal fun drawNativeSpell(canvas: Canvas) {
+        val images = mImage ?: return
+        for (frame in spellFrames) {
+            if (spellTick < frame.start || spellTick >= frame.end) continue
+            val h = frame.header
+            val image = images.getOrNull(h[4]) ?: continue
+            val x = (h[0] + spellX) and 255
+            val y = (h[1] + spellY).toByte().toInt()
+            image.drawBattleSprite(canvas, x, y)
+        }
     }
 
     /**
@@ -246,6 +306,11 @@ class ResSrs(private val vertical: Boolean = false) : ResBase() {
         if (ITERATOR < 1) {
             ITERATOR = 1
         }
+    }
+
+    private companion object {
+        val playerSpellPositions = arrayOf(intArrayOf(64, 52), intArrayOf(96, 48), intArrayOf(128, 40), intArrayOf(90, 46))
+        val monsterSpellPositions = arrayOf(intArrayOf(12, 25), intArrayOf(44, 14), intArrayOf(82, 11), intArrayOf(40, 12))
     }
 
 }

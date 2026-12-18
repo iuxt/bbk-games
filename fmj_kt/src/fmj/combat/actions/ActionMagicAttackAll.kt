@@ -17,6 +17,7 @@ class ActionMagicAttackAll(attacker: FightingCharacter,
     private var mState = 1
 
     private var mAni: ResSrs? = null
+    private var nativeAnimation = false
     
     // 动画显示位置
     private var mAnix: Int = 0
@@ -39,13 +40,26 @@ class ActionMagicAttackAll(attacker: FightingCharacter,
         ox = attacker.combatX
         oy = attacker.combatY
         mAni = magic.magicAni
-        mAni!!.start()
-        mAni!!.setIteratorNum(2)
+        nativeAnimation = magic.usesNativeAnimation
+        if (nativeAnimation) {
+            mAni?.startNativeSpell(mTargets.firstOrNull() is Player, null)
+        } else {
+            mAni?.start()
+            mAni?.setIteratorNum(2)
+            setFormationAnchor()
+        }
 
-        // 全体攻击特效锚定在目标阵营的几何中心（上/中/下三槽位中点），
-        // 与当前存活数量无关——否则只剩 1 个站在上/下槽位的目标时，特效
-        // 会跟着它偏离中心。阵营按首个目标类型选取槽位表：玩家目标用
-        // Combat.sPlayerPos，怪物目标用 Monster.arr。
+        // 结算前截取活着的目标，保留本次击杀的飘字。
+        val aliveTargets = mTargets.filter { it.isAlive }
+        // 怪物群攻在伤害前按原阵位取自动防御随机数，不能提前压缩掉倒下的角色。
+        if (attacker is Monster && GameSettings.useOriginalDamageFormula) magic.use(attacker, mTargets)
+        else magic.use(attacker, aliveTargets)
+
+        mRaiseAnimations.add(attacker.diffToAnimation())
+        mRaiseAnimations.addAll(aliveTargets.map { it.diffToAnimation() })
+    }
+
+    private fun setFormationAnchor() {
         var sumW = 0
         var sumH = 0
         var sampled = 0
@@ -74,19 +88,6 @@ class ActionMagicAttackAll(attacker: FightingCharacter,
             println("ActionMagicAttackAll: 动画位置计算完成（目标阵营中心） -> ($mAnix, $mAniy)")
         }
 
-        // 过滤出活着的敌人，但不修改原始mTargets列表。
-        // 过滤发生在施法之前，因此被本法术击杀的目标仍在 aliveTargets 中、
-        // 会飘出真实伤害数字（diffToAnimation 用未钳制增量）；本就死亡的
-        // 尸体被排除，不飘字。
-        val aliveTargets = mTargets.filter { it.isAlive }
-
-        // 怪物群攻在伤害前按原阵位取自动防御随机数，不能提前压缩掉倒下的角色。
-        if (attacker is Monster && GameSettings.useOriginalDamageFormula) magic.use(attacker, mTargets)
-        else magic.use(attacker, aliveTargets)
-
-        mRaiseAnimations.add(attacker.diffToAnimation())
-        // 只为活着的敌人生成动画
-        mRaiseAnimations.addAll(aliveTargets.map { it.diffToAnimation() })
     }
 
     override fun update(delta: Long): Boolean {
@@ -102,7 +103,7 @@ class ActionMagicAttackAll(attacker: FightingCharacter,
                 mState = STATE_ANI
             }
 
-            STATE_ANI -> if (!mAni!!.update(delta)) {
+            STATE_ANI -> if (mAni?.let { if (nativeAnimation) it.updateNativeSpell(delta) else it.update(delta) } != true) {
                 mState = STATE_AFT
                 if (mAttacker is Player) {
                     (mAttacker as Player).setFrameByState()
@@ -139,10 +140,8 @@ class ActionMagicAttackAll(attacker: FightingCharacter,
     override fun draw(canvas: Canvas) {
         super.draw(canvas)
         if (mState == STATE_ANI) {
-            println("ActionMagicAttackAll: 绘制动画 at ($mAnix, $mAniy)")
-            // 多目标攻击 SRS 的原始编队坐标是按玩家队伍制作的，以特效
-            // 视觉锚点为基准对准目标阵营中心绘制。
-            mAni!!.drawAtTarget(canvas, mAnix, mAniy)
+            if (nativeAnimation) mAni?.drawNativeSpell(canvas)
+            else mAni?.drawAtTarget(canvas, mAnix, mAniy)
         } else if (mState == STATE_AFT) {
             drawRaiseAnimation(canvas)
         }

@@ -284,6 +284,50 @@ class ResImage(private val vertical: Boolean = false) : ResBase() {
         }
     }
 
+    // GAM $18000 clips signed Y and addresses unsigned X in the packed LCD
+    // buffer. Pixels carried past the right edge continue on the next line.
+    internal fun drawBattleSprite(canvas: Canvas, left: Int, top: Int) {
+        val bitmap = mBitmaps?.firstOrNull() ?: return
+        if (!mTransparent) {
+            drawOpaqueBattleSprite(canvas, bitmap, left, top)
+            return
+        }
+        val target = canvas.buffer
+        val width = canvas.width
+        for (row in maxOf(0, -top) until minOf(bitmap.height, canvas.height - top)) {
+            val destination = (top + row) * width + left
+            for (col in 0 until bitmap.width) {
+                val color = bitmap.buffer[row * bitmap.width + col]
+                if (color.a > 0 && destination + col < target.size) {
+                    target[destination + col] = color
+                }
+            }
+        }
+    }
+
+    // The firmware's opaque blitter clips the height before copying from
+    // source row zero. Its single-byte branch ORs the row's padding bits.
+    private fun drawOpaqueBattleSprite(canvas: Canvas, bitmap: Bitmap, left: Int, top: Int) {
+        val right = left + bitmap.width - 1
+        if (right >= canvas.width) return
+        val y = maxOf(0, top)
+        val height = minOf(top + bitmap.height, canvas.height) - y
+        val rowBytes = (bitmap.width + 7) / 8
+        val singleByte = (left shr 3) == (right shr 3) && !vertical
+        for (row in 0 until height) {
+            val offset = (y + row) * canvas.width + left
+            for (col in 0 until bitmap.width) {
+                canvas.buffer[offset + col] = bitmap.buffer[row * bitmap.width + col]
+            }
+            if (singleByte) {
+                val source = mData?.getOrNull(row * rowBytes)?.toInt() ?: 0
+                for (col in bitmap.width until (8 - (left and 7))) {
+                    if ((source and (128 shr col)) != 0) canvas.buffer[offset + col] = Global.COLOR_BLACK
+                }
+            }
+        }
+    }
+
     fun getBitmap(index: Int): Bitmap? {
         // 检查是否有有效的位图数组
         if (mBitmaps == null || mBitmaps!!.isEmpty() || index >= number || index < 0) {
