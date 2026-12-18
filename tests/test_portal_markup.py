@@ -247,7 +247,7 @@ class SimulatorMarkupTests(unittest.TestCase):
         self.assertEqual(self.parser.h1_count, 1)
         self.assertEqual(
             self.parser.stylesheets,
-            ["../css/portal.css?v=2", "app.css?v=9"],
+            ["../css/portal.css?v=2", "app.css?v=10"],
         )
         self.assertEqual(
             self.parser.scripts,
@@ -256,7 +256,7 @@ class SimulatorMarkupTests(unittest.TestCase):
                 "../js/game-page.js?v=2",
                 "srs-anchor.js?v=2",
                 "rom-store.js?v=1",
-                "app.js?v=21",
+                "app.js?v=22",
             ],
         )
         self.assertIn("../index.html", self.parser.links)
@@ -294,6 +294,9 @@ class SimulatorMarkupTests(unittest.TestCase):
         self.assertIn('id="save-manager-open"', markup)
         self.assertIn('id="desktop-controls"', markup)
         self.assertIn('id="touchpad"', markup)
+        self.assertIn('data-auto-walk aria-pressed="false">空格 · 自动走路</button>', markup)
+        self.assertIn('>Space</button>', markup)
+        self.assertNotIn("Space / Esc", markup)
         self.assertNotIn('class="simulator-tools"', markup)
         self.assertNotIn("static/js", markup)
         self.assertNotIn("src_cross", markup)

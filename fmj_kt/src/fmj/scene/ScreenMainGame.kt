@@ -25,6 +25,7 @@ import fmj.views.GameNode
 import graphics.Canvas
 import graphics.Point
 import java.sysGetMapContainerState
+import java.sysSetAutoWalk
 import java.sysShowMapBase64
 import java.sysUpdatePlayerPosition
 import java.sysUpdateTreasureBoxes
@@ -95,6 +96,24 @@ class ScreenMainGame(
      */
     private var mNPCObj = Array(41) { NPC.empty }
     private var npcEventElapsed = 0L
+    private var autoWalking = false
+    private var walkElapsed = 0L
+
+    fun stopAutoWalk() {
+        if (!autoWalking) return
+        autoWalking = false
+        sysSetAutoWalk(null)
+    }
+
+    private fun canAutoWalk() = player != null && currentMap != null &&
+        !scriptProcess.running && !Combat.IsActive()
+
+    private fun updateAutoWalk(delta: Long) {
+        if (!canAutoWalk()) return stopAutoWalk()
+        walkElapsed += delta
+        if (walkElapsed < 200) return
+        movePlayer(player!!.direction)
+    }
 
     internal val usesNativeNpcEvents: Boolean
         get() = GameSettings.useOriginalDamageFormula && DatLib.instance.combatVersion == CombatVersion.V13
@@ -222,6 +241,7 @@ class ScreenMainGame(
     }
 
     override fun update(delta: Long) {
+        if (autoWalking) updateAutoWalk(delta)
         // The 4988's idle map event arrives about every 27 frames at 60 Hz.
         // Events during dialogue/battle do not queue up as future NPC moves.
         val npcEvent = if (usesNativeNpcEvents) {
@@ -303,6 +323,19 @@ class ScreenMainGame(
     }
 
     override fun onKeyDown(key: Int) {
+        if (key == Global.KEY_SPACE) {
+            if (autoWalking) {
+                stopAutoWalk()
+            } else if (canAutoWalk()) {
+                autoWalking = true
+                walkElapsed = 0L
+                sysSetAutoWalk { stopAutoWalk() }
+            }
+            return
+        }
+        if (key == Global.KEY_ENTER || key == Global.KEY_CANCEL || key == Global.KEY_HELP) {
+            stopAutoWalk()
+        }
         DebugLogger.trace(DebugLogger.Tags.INPUT_EVENTS, "KeyInput", 
             "按键按下 - 键值: $key, 脚本运行: ${scriptProcess.running}, 战斗中: ${Combat.IsActive()}")
             
@@ -315,38 +348,35 @@ class ScreenMainGame(
             return
         } else if (player != null) {
             when (key) {
-                Global.KEY_LEFT -> {
-                    DebugLogger.trace(DebugLogger.Tags.PLAYER_ACTIONS, "Movement", "玩家向左移动")
-                    walkLeft()
-                }
-                Global.KEY_RIGHT -> {
-                    DebugLogger.trace(DebugLogger.Tags.PLAYER_ACTIONS, "Movement", "玩家向右移动")
-                    walkRight()
-                }
-                Global.KEY_UP -> {
-                    DebugLogger.trace(DebugLogger.Tags.PLAYER_ACTIONS, "Movement", "玩家向上移动")
-                    walkUp()
-                }
-                Global.KEY_DOWN -> {
-                    DebugLogger.trace(DebugLogger.Tags.PLAYER_ACTIONS, "Movement", "玩家向下移动")
-                    walkDown()
-                }
+                Global.KEY_LEFT -> movePlayer(Direction.West)
+                Global.KEY_RIGHT -> movePlayer(Direction.East)
+                Global.KEY_UP -> movePlayer(Direction.North)
+                Global.KEY_DOWN -> movePlayer(Direction.South)
                 Global.KEY_ENTER -> {
                     DebugLogger.debug(DebugLogger.Tags.PLAYER_ACTIONS, "Interaction", "玩家触发交互事件")
                     triggerSceneObjEvent()
+                    if (usesNativeNpcEvents && !Combat.IsActive()) advanceMapEvent()
                 }
-            }
-            // In the map dispatcher ($14270), movement/encounters come before
-            // NPC updates, then any selected map/NPC script begins.
-            if (usesNativeNpcEvents && !Combat.IsActive() &&
-                (key == Global.KEY_LEFT || key == Global.KEY_RIGHT ||
-                 key == Global.KEY_UP || key == Global.KEY_DOWN || key == Global.KEY_ENTER)) {
-                advanceMapEvent()
             }
         }
     }
 
+    private fun movePlayer(direction: Direction) {
+        DebugLogger.trace(DebugLogger.Tags.PLAYER_ACTIONS, "Movement", "玩家移动: $direction")
+        walkElapsed = 0L
+        when (direction) {
+            Direction.West -> walkLeft()
+            Direction.East -> walkRight()
+            Direction.North -> walkUp()
+            Direction.South -> walkDown()
+        }
+        // $14270: movement/encounters precede NPC updates and map scripts.
+        if (usesNativeNpcEvents && !Combat.IsActive()) advanceMapEvent()
+        if (autoWalking && !canAutoWalk()) stopAutoWalk()
+    }
+
     override fun onKeyUp(key: Int) {
+        if (key == Global.KEY_CANCEL || key == Global.KEY_HELP) stopAutoWalk()
         if (scriptProcess.running) {
             scriptProcess.keyUp(key)
         } else if (Combat.IsActive()) {
@@ -571,12 +601,10 @@ class ScreenMainGame(
     }
 
     private fun preparePlayerStep(x: Int, y: Int): Boolean {
-        if (!usesNativeNpcEvents) {
-            triggerMapEvent(x, y)
-            return canPlayerWalk(x, y)
-        }
+        if (!usesNativeNpcEvents) triggerMapEvent(x, y)
         val canMove = canPlayerWalk(x, y)
-        triggerMapEvent(x, y, moved = canMove)
+        if (usesNativeNpcEvents) triggerMapEvent(x, y, moved = canMove)
+        if (!canMove) stopAutoWalk()
         return canMove
     }
 

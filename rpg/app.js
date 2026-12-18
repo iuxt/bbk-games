@@ -269,6 +269,7 @@
     }
 
     function openPicker() {
+        stopAutoWalk();
         var overlay = byId("game-picker");
         var dialog = overlay.querySelector(".game-picker-dialog");
         state.opener = global.document.activeElement;
@@ -354,6 +355,7 @@
         if (!activeStorageId() || !state.romReady) {
             return;
         }
+        stopAutoWalk();
         state.opener = global.document.activeElement;
         byId("save-game-name").textContent = activeGameName();
         setSaveMessage("", "");
@@ -554,15 +556,37 @@
             });
     }
 
+    function stopAutoWalk() {
+        if (global.game && global.game.stopAutoWalk) global.game.stopAutoWalk();
+    }
+
     function bindControlKeyboard() {
-        var controls = byId("touchpad").querySelectorAll(".btn");
+        var controls = global.document.querySelectorAll("#touchpad .btn, [data-auto-walk]");
+        global.addEventListener("blur", stopAutoWalk);
+        global.addEventListener("pagehide", stopAutoWalk);
+        global.document.addEventListener("visibilitychange", function () {
+            if (global.document.hidden) stopAutoWalk();
+        });
         Array.prototype.forEach.call(controls, function (button) {
+            // 点击方向键后，实体空格仍应控制自动走路。Tab 导航保留按钮焦点。
+            button.addEventListener("pointerdown", function (event) {
+                event.preventDefault();
+            });
+            if (button.hasAttribute("data-auto-walk")) {
+                button.addEventListener("click", function () {
+                    if (global.game && global.game.toggleAutoWalk) global.game.toggleAutoWalk();
+                });
+            }
             button.addEventListener("keydown", function (event) {
                 if (event.key !== "Enter" && event.key !== " ") {
                     return;
                 }
                 event.preventDefault();
                 event.stopPropagation();
+                if (button.hasAttribute("data-auto-walk")) {
+                    if (!event.repeat) button.click();
+                    return;
+                }
                 if (typeof global.document.body.onpointerdown === "function") {
                     global.document.body.onpointerdown({ target: button });
                 }
@@ -596,7 +620,7 @@
         var script = global.document.createElement("script");
 
         global.renderPeixel = [1, 1, 1];
-        script.src = "core.js?v=40";
+        script.src = "core.js?v=41";
         script.addEventListener("load", function () {
             if (global.game && global.game.rom && global.game.rom["GAME.ROM"]) {
                 status.hidden = true;

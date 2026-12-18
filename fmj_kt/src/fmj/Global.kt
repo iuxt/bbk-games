@@ -37,6 +37,7 @@ object Global {
     val KEY_REPEAT = 9
     val KEY_DEBUG = 10  // 调试菜单快捷键 (可映射到F1或其他键)
     val KEY_HELP = 11   // H键 - 游戏设置菜单
+    val KEY_SPACE = 12
 
     var disableSave = false
     const val delta = 40

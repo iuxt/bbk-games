@@ -121,14 +121,18 @@ class MainGame: Game {
     }
 
     private fun keyDown(key: Int) {
+        // 空格只在地图上生效，不能让剧情、菜单或战斗收到额外按键。
+        if (key == Global.KEY_SPACE && getCurScreen() !== mainScene) return
         screenStack.keyDown(key)
     }
 
     private fun keyUp(key: Int) {
+        if (key == Global.KEY_SPACE) return
         screenStack.keyUp(key)
     }
 
     override fun changeScreen(screenType: ScreenViewType) {
+        mainScene.stopAutoWalk()
         println("Changing screen to: $screenType")
         val scr: BaseScreen =
                 when (screenType) {

@@ -37,7 +37,7 @@
     <link rel="apple-touch-icon" href="/icons/icon-192.png">
     <link rel="manifest" href="/manifest.webmanifest">
     <link rel="stylesheet" href="../css/portal.css?v=2">
-    <link rel="stylesheet" href="app.css?v=9">
+    <link rel="stylesheet" href="app.css?v=10">
     <script src="/js/pwa.js" defer></script>
     <script src="../js/game-page.js?v=2"></script>
 </head>
@@ -76,8 +76,13 @@
                     <span>确认 / 输入</span>
                 </div>
                 <div class="key-map-item">
-                    <span class="key-chip">Space / Esc</span>
+                    <span class="key-chip">Esc</span>
                     <span>取消 / 返回</span>
+                </div>
+                <div class="key-map-item">
+                    <button class="key-chip" type="button" data-auto-walk aria-pressed="false"
+                            aria-label="空格，自动走路" title="沿当前方向自动走路，再按停止">Space</button>
+                    <span>自动走路</span>
                 </div>
                 <div class="key-map-item">
                     <span class="key-chip">[ ]</span>
@@ -105,6 +110,9 @@
                 <button id="8" class="btn" type="button">取消</button>
                 <button id="9" class="btn" type="button" aria-label="重复上次行动">R</button>
                 <button id="7" class="btn enter" type="button">确认</button>
+            </div>
+            <div class="kb-row">
+                <button class="btn" type="button" data-auto-walk aria-pressed="false">空格 · 自动走路</button>
             </div>
         </div>
 
@@ -193,6 +201,6 @@
 
     <script src="srs-anchor.js?v=2"></script>
     <script src="rom-store.js?v=1"></script>
-    <script src="app.js?v=21"></script>
+    <script src="app.js?v=22"></script>
 </body>
 </html>

@@ -68057,13 +68057,14 @@
   var KEY_PAGEDOWN = 6;
   var KEY_ENTER = 7;
   var KEY_CANCEL = 8;
+  var KEY_SPACE = 12;
   function transCode(k) {
     switch (k) {
      case 13:
       return KEY_ENTER;
 
      case 32:
-      return KEY_CANCEL;
+      return KEY_SPACE;
 
      case 27:
       return KEY_CANCEL;
@@ -68157,12 +68158,25 @@
       throw new Error(e + "\n" + e.stack);
     }
   }
+  global.sysSetAutoWalk = function(stop) {
+    game.stopAutoWalk = stop;
+    if (document.querySelectorAll) {
+      document.querySelectorAll("[data-auto-walk]").forEach(function(button) {
+        button.setAttribute("aria-pressed", String(!!stop));
+      });
+    }
+  };
   global.sysAddKeyDownListener = function(callback) {
+    game.toggleAutoWalk = function() { call(callback, KEY_SPACE); };
     document.body.onkeydown = function(e) {
-      call(callback, transCode(e.keyCode));
+      var key = transCode(e.keyCode);
+      if (e.repeat && (key === KEY_SPACE ||
+          (game.stopAutoWalk && key >= KEY_UP && key <= KEY_RIGHT))) return;
+      call(callback, key);
     };
     document.body.onpointerdown = function(e) {
-      call(callback, Number(e.target.id));
+      var key = Number(e.target.id);
+      if (key) call(callback, key);
     };
   };
   global.sysAddKeyUpListener = function(callback) {
@@ -68170,7 +68184,8 @@
       call(callback, transCode(e.keyCode));
     };
     document.body.onpointerup = function(e) {
-      call(callback, Number(e.target.id));
+      var key = Number(e.target.id);
+      if (key) call(callback, key);
     };
   };
   var updateCallback = null;
@@ -69242,13 +69257,18 @@ window["game.core"] = function(_, Typescript) {
     this.screenStack_0.update_s8cxhz$(delta);
   };
   MainGame.prototype.keyDown_0 = function (key) {
+    if (key === Global_getInstance().KEY_SPACE && this.getCurScreen() !== this.mainScene)
+      return;
     this.screenStack_0.keyDown_za3lpa$(key);
   };
   MainGame.prototype.keyUp_0 = function (key) {
+    if (key === Global_getInstance().KEY_SPACE)
+      return;
     this.screenStack_0.keyUp_za3lpa$(key);
   };
   MainGame.prototype.changeScreen_gacx6e$ = function (screenType) {
     var tmp$, tmp$_0;
+    this.mainScene.stopAutoWalk();
     println('Changing screen to: ' + screenType);
     switch (screenType.name) {
       case 'SCREEN_DEV_LOGO':
@@ -69372,6 +69392,7 @@ window["game.core"] = function(_, Typescript) {
     this.KEY_REPEAT = 9;
     this.KEY_DEBUG = 10;
     this.KEY_HELP = 11;
+    this.KEY_SPACE = 12;
     this.disableSave = false;
     this.delta = 40;
   }
@@ -85203,6 +85224,8 @@ window["game.core"] = function(_, Typescript) {
     }
     this.mNPCObj_0 = array;
     this.npcEventElapsed_0 = L0;
+    this.autoWalking_0 = false;
+    this.walkElapsed_0 = L0;
     this.mCanWalk_0 = new ScreenMainGame$mCanWalk$ObjectLiteral(this);
     if (SaveLoadGame_getInstance().startNewGame) {
       Combat$Companion_getInstance().FightDisable();
@@ -85326,6 +85349,23 @@ window["game.core"] = function(_, Typescript) {
       return this.game.playerList;
     }
   });
+  ScreenMainGame.prototype.stopAutoWalk = function () {
+    if (!this.autoWalking_0)
+      return;
+    this.autoWalking_0 = false;
+    sysSetAutoWalk(null);
+  };
+  ScreenMainGame.prototype.canAutoWalk_0 = function () {
+    return this.player != null && this.currentMap != null && !this.scriptProcess.running && !Combat$Companion_getInstance().IsActive();
+  };
+  ScreenMainGame.prototype.updateAutoWalk_0 = function (delta) {
+    if (!this.canAutoWalk_0())
+      return this.stopAutoWalk();
+    this.walkElapsed_0 = this.walkElapsed_0.add(delta);
+    if (this.walkElapsed_0.toNumber() < 200)
+      return;
+    this.movePlayer_0(ensureNotNull(this.player).direction);
+  };
   Object.defineProperty(ScreenMainGame.prototype, 'usesNativeNpcEvents_8be2vx$', {
     configurable: true,
     get: function () {
@@ -85379,6 +85419,8 @@ window["game.core"] = function(_, Typescript) {
   };
   ScreenMainGame.prototype.update_s8cxhz$ = function (delta) {
     var tmp$;
+    if (this.autoWalking_0)
+      this.updateAutoWalk_0(delta);
     if (this.usesNativeNpcEvents_8be2vx$) {
       this.npcEventElapsed_0 = this.npcEventElapsed_0.add(delta);
       var due = this.npcEventElapsed_0.toNumber() >= 450;
@@ -85467,7 +85509,26 @@ window["game.core"] = function(_, Typescript) {
     }
     Util_getInstance().drawSideFrame_9in0vv$(canvas);
   };
+  function ScreenMainGame$onKeyDown$lambda(this$ScreenMainGame) {
+    return function () {
+      this$ScreenMainGame.stopAutoWalk();
+      return Unit;
+    };
+  }
   ScreenMainGame.prototype.onKeyDown_za3lpa$ = function (key) {
+    if (key === Global_getInstance().KEY_SPACE) {
+      if (this.autoWalking_0) {
+        this.stopAutoWalk();
+      } else if (this.canAutoWalk_0()) {
+        this.autoWalking_0 = true;
+        this.walkElapsed_0 = L0;
+        sysSetAutoWalk(ScreenMainGame$onKeyDown$lambda(this));
+      }
+      return;
+    }
+    if (key === Global_getInstance().KEY_ENTER || key === Global_getInstance().KEY_CANCEL || key === Global_getInstance().KEY_HELP) {
+      this.stopAutoWalk();
+    }
     DebugLogger_getInstance().trace(DebugLogger$Tags_getInstance().INPUT_EVENTS, 'KeyInput', '\u6309\u952E\u6309\u4E0B - \u952E\u503C: ' + key + ', \u811A\u672C\u8FD0\u884C: ' + this.scriptProcess.running + ', \u6218\u6597\u4E2D: ' + Combat$Companion_getInstance().IsActive());
     if (this.scriptProcess.running) {
       this.scriptProcess.keyDown_za3lpa$(key);
@@ -85478,32 +85539,51 @@ window["game.core"] = function(_, Typescript) {
     } else if (this.player != null) {
       switch (key) {
         case 3:
-          DebugLogger_getInstance().trace(DebugLogger$Tags_getInstance().PLAYER_ACTIONS, 'Movement', '\u73A9\u5BB6\u5411\u5DE6\u79FB\u52A8');
-          this.walkLeft_0();
+          this.movePlayer_0(Direction$West_getInstance());
           break;
         case 4:
-          DebugLogger_getInstance().trace(DebugLogger$Tags_getInstance().PLAYER_ACTIONS, 'Movement', '\u73A9\u5BB6\u5411\u53F3\u79FB\u52A8');
-          this.walkRight_0();
+          this.movePlayer_0(Direction$East_getInstance());
           break;
         case 1:
-          DebugLogger_getInstance().trace(DebugLogger$Tags_getInstance().PLAYER_ACTIONS, 'Movement', '\u73A9\u5BB6\u5411\u4E0A\u79FB\u52A8');
-          this.walkUp_0();
+          this.movePlayer_0(Direction$North_getInstance());
           break;
         case 2:
-          DebugLogger_getInstance().trace(DebugLogger$Tags_getInstance().PLAYER_ACTIONS, 'Movement', '\u73A9\u5BB6\u5411\u4E0B\u79FB\u52A8');
-          this.walkDown_0();
+          this.movePlayer_0(Direction$South_getInstance());
           break;
         case 7:
           DebugLogger_getInstance().debug(DebugLogger$Tags_getInstance().PLAYER_ACTIONS, 'Interaction', '\u73A9\u5BB6\u89E6\u53D1\u4EA4\u4E92\u4E8B\u4EF6');
           this.triggerSceneObjEvent_0();
+          if (this.usesNativeNpcEvents_8be2vx$ && !Combat$Companion_getInstance().IsActive())
+            this.advanceMapEvent_0();
           break;
-      }
-      if (this.usesNativeNpcEvents_8be2vx$ && !Combat$Companion_getInstance().IsActive() && (key === Global_getInstance().KEY_LEFT || key === Global_getInstance().KEY_RIGHT || key === Global_getInstance().KEY_UP || key === Global_getInstance().KEY_DOWN || key === Global_getInstance().KEY_ENTER)) {
-        this.advanceMapEvent_0();
       }
     }
   };
+  ScreenMainGame.prototype.movePlayer_0 = function (direction) {
+    DebugLogger_getInstance().trace(DebugLogger$Tags_getInstance().PLAYER_ACTIONS, 'Movement', '\u73A9\u5BB6\u79FB\u52A8: ' + direction);
+    this.walkElapsed_0 = L0;
+    switch (direction.name) {
+      case 'West':
+        this.walkLeft_0();
+        break;
+      case 'East':
+        this.walkRight_0();
+        break;
+      case 'North':
+        this.walkUp_0();
+        break;
+      case 'South':
+        this.walkDown_0();
+        break;
+    }
+    if (this.usesNativeNpcEvents_8be2vx$ && !Combat$Companion_getInstance().IsActive())
+      this.advanceMapEvent_0();
+    if (this.autoWalking_0 && !this.canAutoWalk_0())
+      this.stopAutoWalk();
+  };
   ScreenMainGame.prototype.onKeyUp_za3lpa$ = function (key) {
+    if (key === Global_getInstance().KEY_CANCEL || key === Global_getInstance().KEY_HELP)
+      this.stopAutoWalk();
     if (this.scriptProcess.running) {
       this.scriptProcess.keyUp_za3lpa$(key);
     } else if (Combat$Companion_getInstance().IsActive()) {
@@ -85684,12 +85764,13 @@ window["game.core"] = function(_, Typescript) {
     }
   };
   ScreenMainGame.prototype.preparePlayerStep_0 = function (x, y) {
-    if (!this.usesNativeNpcEvents_8be2vx$) {
+    if (!this.usesNativeNpcEvents_8be2vx$)
       this.triggerMapEvent_0(x, y);
-      return this.canPlayerWalk_0(x, y);
-    }
     var canMove = this.canPlayerWalk_0(x, y);
-    this.triggerMapEvent_0(x, y, canMove);
+    if (this.usesNativeNpcEvents_8be2vx$)
+      this.triggerMapEvent_0(x, y, canMove);
+    if (!canMove)
+      this.stopAutoWalk();
     return canMove;
   };
   function ScreenMainGame$loadMap$lambda(this$ScreenMainGame) {

@@ -1225,13 +1225,14 @@
   var KEY_PAGEDOWN = 6;
   var KEY_ENTER = 7;
   var KEY_CANCEL = 8;
+  var KEY_SPACE = 12;
   function transCode(k) {
     switch (k) {
      case 13:
       return KEY_ENTER;
 
      case 32:
-      return KEY_CANCEL;
+      return KEY_SPACE;
 
      case 27:
       return KEY_CANCEL;
@@ -1325,12 +1326,25 @@
       throw new Error(e + "\n" + e.stack);
     }
   }
+  global.sysSetAutoWalk = function(stop) {
+    game.stopAutoWalk = stop;
+    if (document.querySelectorAll) {
+      document.querySelectorAll("[data-auto-walk]").forEach(function(button) {
+        button.setAttribute("aria-pressed", String(!!stop));
+      });
+    }
+  };
   global.sysAddKeyDownListener = function(callback) {
+    game.toggleAutoWalk = function() { call(callback, KEY_SPACE); };
     document.body.onkeydown = function(e) {
-      call(callback, transCode(e.keyCode));
+      var key = transCode(e.keyCode);
+      if (e.repeat && (key === KEY_SPACE ||
+          (game.stopAutoWalk && key >= KEY_UP && key <= KEY_RIGHT))) return;
+      call(callback, key);
     };
     document.body.onpointerdown = function(e) {
-      call(callback, Number(e.target.id));
+      var key = Number(e.target.id);
+      if (key) call(callback, key);
     };
   };
   global.sysAddKeyUpListener = function(callback) {
@@ -1338,7 +1352,8 @@
       call(callback, transCode(e.keyCode));
     };
     document.body.onpointerup = function(e) {
-      call(callback, Number(e.target.id));
+      var key = Number(e.target.id);
+      if (key) call(callback, key);
     };
   };
   var updateCallback = null;
