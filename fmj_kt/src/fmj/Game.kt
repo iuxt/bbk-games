@@ -28,6 +28,8 @@ class MainGame: Game {
     override val parent get() = screenStack
     override val game = this
     override var mainScene: ScreenMainGame
+    override var autoWalkEnabled = false
+        private set
     override val playerList = arrayListOf<Player>()
     override val bag get() = Player.sGoodsList
     override val combat get() = Combat.Companion
@@ -120,9 +122,21 @@ class MainGame: Game {
         screenStack.update(delta)
     }
 
+    private fun canAutoWalk() = getCurScreen() === mainScene && mainScene.canAutoWalk()
+
     private fun keyDown(key: Int) {
-        // 空格只在地图上生效，不能让剧情、菜单或战斗收到额外按键。
-        if (key == Global.KEY_SPACE && getCurScreen() !== mainScene) return
+        // 连走开关跨场景保留，只有在可操作的地图上按空格才切换。
+        if (key == Global.KEY_SPACE) {
+            if (!canAutoWalk()) return
+            autoWalkEnabled = !autoWalkEnabled
+            if (autoWalkEnabled) {
+                sysSetAutoWalk { mainScene.stopAutoWalk() }
+            } else {
+                mainScene.stopAutoWalk()
+                sysSetAutoWalk(null)
+            }
+            return
+        }
         screenStack.keyDown(key)
     }
 
@@ -161,9 +175,7 @@ class MainGame: Game {
 
     fun listenUIEvents() {
         val delta = Global.delta.toLong()
-        sysAddKeyDownListener {
-            keyDown(it)
-        }
+        sysAddKeyDownListener(::keyDown) { autoWalkEnabled && canAutoWalk() }
         sysAddKeyUpListener {
             keyUp(it)
         }

@@ -44,6 +44,7 @@ interface Control: GameNode {
 interface Game: Control {
     fun changeScreen(screenType: ScreenViewType)
     val mainScene: ScreenMainGame
+    val autoWalkEnabled: Boolean
     val vm: ScriptVM
     val playerList: MutableList<Player>
     val bag: GoodsManage

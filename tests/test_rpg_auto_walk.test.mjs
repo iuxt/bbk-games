@@ -19,6 +19,14 @@ function mapGame() {
         getEventNum_vux9f0$: () => 0
     };
     const { body } = sandbox.document;
+    const buttons = Array.from({ length: 2 }, () => ({
+        setAttribute(name, value) { this[name] = value; }
+    }));
+    sandbox.document.querySelectorAll = selector => selector === "[data-auto-walk]" ? buttons : [];
+    const assertEnabled = enabled => {
+        for (const button of buttons) assert.equal(button["aria-pressed"], String(enabled));
+        assert.equal(!!sandbox.game.stopAutoWalk, enabled);
+    };
     const key = keyCode => {
         body.onkeydown({ keyCode });
         body.onkeyup({ keyCode });
@@ -27,7 +35,7 @@ function mapGame() {
         for (let i = 0; i < count; i++) fmj.game.update_s8cxhz$(sandbox.typescript.Long.fromInt(40));
     };
     const position = () => [player.posInMap.x, player.posInMap.y];
-    return { fmj, scene, host: sandbox.game, body, key, tick, position };
+    return { fmj, scene, host: sandbox.game, body, key, tick, position, assertEnabled };
 }
 
 test("空格只切换连走，按方向键才起步，转向后沿新方向继续", () => {
@@ -76,22 +84,27 @@ test("触控和键盘共用连走开关，重新开启不会沿上次方向起�
     assert.deepEqual(position(), [12, 12]);
 });
 
-test("撞墙自动停步，解除阻挡后不会自行恢复", () => {
-    const { host, scene, key, tick, position } = mapGame();
+test("撞墙只停步，解除阻挡后等方向键重新连走", () => {
+    const { assertEnabled, scene, key, tick, position } = mapGame();
     key(32);
     key(39);
     tick(20);
     assert.deepEqual(position(), [13, 10]);
-    assert.equal(host.stopAutoWalk, null);
+    assertEnabled(true);
     scene.currentMap.canPlayerWalk_vux9f0$ = () => true;
     tick();
     assert.deepEqual(position(), [13, 10]);
     key(39);
-    assert.deepEqual(position(), [14, 10]);
+    tick();
+    assert.deepEqual(position(), [15, 10]);
+    key(32);
+    assertEnabled(false);
+    tick();
+    assert.deepEqual(position(), [15, 10]);
 });
 
-test("自动走到事件格会触发剧情，剧情结束后留在原地", () => {
-    const { host, scene, key, tick, position } = mapGame();
+test("自动走到事件格会触发剧情，剧情结束后留在原地并保留连走", () => {
+    const { assertEnabled, scene, key, tick, position } = mapGame();
     const events = [];
     scene.currentMap.getEventNum_vux9f0$ = x => x === 12 ? 3 : 0;
     scene.scriptProcess.triggerEvent_za3lpa$ = id => {
@@ -104,11 +117,57 @@ test("自动走到事件格会触发剧情，剧情结束后留在原地", () =>
     tick(20);
     assert.deepEqual(events, [43]);
     assert.deepEqual(position(), [12, 10]);
-    assert.equal(host.stopAutoWalk, null);
+    assertEnabled(true);
+    key(37);
+    tick();
+    assert.deepEqual(position(), [10, 10]);
 });
 
-test("剧情、战斗和菜单不接收自动走路，Esc 仍能打开菜单", () => {
-    const { fmj, host, scene, key, position } = mapGame();
+test("换地图只停步，不沿旧方向移动，按方向键仍能连走", () => {
+    const { scene, key, tick, position, assertEnabled } = mapGame();
+    key(32);
+    key(39);
+    const oldMap = scene.currentMap;
+    scene.loadMap_tjonv8$(1, 1, 0, 0);
+    assert.notEqual(scene.currentMap, oldMap);
+    scene.currentMap.canPlayerWalk_vux9f0$ = () => true;
+    scene.currentMap.getEventNum_vux9f0$ = () => 0;
+    const arrival = position();
+    tick(10);
+    assert.deepEqual(position(), arrival);
+    assertEnabled(true);
+    key(37);
+    tick();
+    assert.deepEqual(position(), [arrival[0] - 2, arrival[1]]);
+});
+
+test("重建主场景保留连走，页面暂停回调作用于新场景", () => {
+    const { fmj, host, scene, key, tick, position, assertEnabled } = mapGame();
+    const { game } = fmj;
+    const player = scene.player;
+    key(32);
+    key(39);
+    game.changeScreen_gacx6e$(fmj.ScreenViewType.SCREEN_MAIN_GAME);
+    assert.notEqual(game.mainScene, scene);
+    game.mainScene.scriptProcess.stop();
+    game.mainScene.currentMap_say9n7$_0 = scene.currentMap;
+    game.playerList.add_11rb$(player);
+    player.setPosInMap_vux9f0$(10, 10);
+    tick();
+    assert.deepEqual(position(), [10, 10]);
+    key(40);
+    tick();
+    assert.deepEqual(position(), [10, 12]);
+    host.stopAutoWalk();
+    tick();
+    assert.deepEqual(position(), [10, 12]);
+    assertEnabled(true);
+    key(32);
+    assertEnabled(false);
+});
+
+test("剧情、战斗和菜单不处理连走开关，菜单保留方向键连按", () => {
+    const { fmj, host, body, scene, key, tick, position, assertEnabled } = mapGame();
     scene.scriptProcess.start();
     key(32);
     assert.ok(!host.stopAutoWalk);
@@ -118,11 +177,21 @@ test("剧情、战斗和菜单不接收自动走路，Esc 仍能打开菜单", (
     assert.ok(!host.stopAutoWalk);
     fmj.game.combat.IsActive = () => false;
     key(32);
+    key(39);
     key(27);
     const menu = fmj.game.getCurScreen();
     assert.notEqual(menu, scene);
     key(32);
     assert.equal(fmj.game.getCurScreen(), menu);
-    assert.equal(host.stopAutoWalk, null);
-    assert.deepEqual(position(), [10, 10]);
+    assertEnabled(true);
+    const selected = menu.mSelIndex_0;
+    body.onkeydown({ keyCode: 40, repeat: true });
+    assert.equal(menu.mSelIndex_0, (selected + 1) % 4);
+    key(27);
+    assert.equal(fmj.game.getCurScreen(), scene);
+    tick();
+    assert.deepEqual(position(), [11, 10]);
+    key(38);
+    tick();
+    assert.deepEqual(position(), [11, 8]);
 });

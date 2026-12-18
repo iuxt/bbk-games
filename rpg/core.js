@@ -68166,12 +68166,12 @@
       });
     }
   };
-  global.sysAddKeyDownListener = function(callback) {
+  global.sysAddKeyDownListener = function(callback, suppressArrowRepeat) {
     game.toggleAutoWalk = function() { call(callback, KEY_SPACE); };
     document.body.onkeydown = function(e) {
       var key = transCode(e.keyCode);
       if (e.repeat && (key === KEY_SPACE ||
-          (game.stopAutoWalk && key >= KEY_UP && key <= KEY_RIGHT))) return;
+          (key >= KEY_UP && key <= KEY_RIGHT && suppressArrowRepeat()))) return;
       call(callback, key);
     };
     document.body.onpointerdown = function(e) {
@@ -68298,8 +68298,9 @@ window["game.core"] = function(_, Typescript) {
   var LinkedHashMap_init = Typescript.typescript.collections.LinkedHashMap_init_q3lmfv$;
   var StringBuilder_init = Typescript.typescript.text.StringBuilder_init;
   var println = Typescript.typescript.io.println_s8jyv4$;
-  var L40 = Typescript.Long.fromInt(40);
   var Unit = Typescript.typescript.Unit;
+  var L40 = Typescript.Long.fromInt(40);
+  var getCallableRef = Typescript.getCallableRef;
   var ArrayList_init = Typescript.typescript.collections.ArrayList_init_287e2$;
   var contains = Typescript.typescript.text.contains_li3zpu$;
   var split = Typescript.typescript.text.split_ip8yn$;
@@ -68415,7 +68416,6 @@ window["game.core"] = function(_, Typescript) {
   var L50 = Typescript.Long.fromInt(50);
   var L20 = Typescript.Long.fromInt(20);
   var split_0 = Typescript.typescript.text.split_o64adg$;
-  var getCallableRef = Typescript.getCallableRef;
   var trim = Typescript.typescript.text.trim_gw00vp$;
   var IllegalArgumentException_init = Typescript.typescript.IllegalArgumentException_init_pdl1vj$;
   var last_0 = Typescript.typescript.collections.last_2p1efm$;
@@ -69137,6 +69137,7 @@ window["game.core"] = function(_, Typescript) {
     this.vm_hiku1h$_0 = new ScriptVM(this);
     this.game_153mds$_0 = this;
     this.mainScene_1hx16p$_0 = null;
+    this.autoWalkEnabled_cgyua1$_0 = false;
     this.playerList_ghq937$_0 = ArrayList_init();
   }
   function MainGame$Companion() {
@@ -69180,6 +69181,15 @@ window["game.core"] = function(_, Typescript) {
     },
     set: function (mainScene) {
       this.mainScene_1hx16p$_0 = mainScene;
+    }
+  });
+  Object.defineProperty(MainGame.prototype, 'autoWalkEnabled', {
+    configurable: true,
+    get: function () {
+      return this.autoWalkEnabled_cgyua1$_0;
+    },
+    set: function (autoWalkEnabled) {
+      this.autoWalkEnabled_cgyua1$_0 = autoWalkEnabled;
     }
   });
   Object.defineProperty(MainGame.prototype, 'playerList', {
@@ -69257,9 +69267,28 @@ window["game.core"] = function(_, Typescript) {
   MainGame.prototype.update_s8cxhz$ = function (delta) {
     this.screenStack_0.update_s8cxhz$(delta);
   };
+  MainGame.prototype.canAutoWalk_0 = function () {
+    return this.getCurScreen() === this.mainScene && this.mainScene.canAutoWalk();
+  };
+  function MainGame$keyDown$lambda(this$MainGame) {
+    return function () {
+      this$MainGame.mainScene.stopAutoWalk();
+      return Unit;
+    };
+  }
   MainGame.prototype.keyDown_0 = function (key) {
-    if (key === Global_getInstance().KEY_SPACE && this.getCurScreen() !== this.mainScene)
+    if (key === Global_getInstance().KEY_SPACE) {
+      if (!this.canAutoWalk_0())
+        return;
+      this.autoWalkEnabled = !this.autoWalkEnabled;
+      if (this.autoWalkEnabled) {
+        sysSetAutoWalk(MainGame$keyDown$lambda(this));
+      } else {
+        this.mainScene.stopAutoWalk();
+        sysSetAutoWalk(null);
+      }
       return;
+    }
     this.screenStack_0.keyDown_za3lpa$(key);
   };
   MainGame.prototype.keyUp_0 = function (key) {
@@ -69329,9 +69358,8 @@ window["game.core"] = function(_, Typescript) {
     this.screenStack_0.changeScreen_2o7n0o$(scr);
   };
   function MainGame$listenUIEvents$lambda(this$MainGame) {
-    return function (it) {
-      this$MainGame.keyDown_0(it);
-      return Unit;
+    return function () {
+      return this$MainGame.autoWalkEnabled && this$MainGame.canAutoWalk_0();
     };
   }
   function MainGame$listenUIEvents$lambda_0(this$MainGame) {
@@ -69350,7 +69378,9 @@ window["game.core"] = function(_, Typescript) {
   }
   MainGame.prototype.listenUIEvents = function () {
     var delta = L40;
-    sysAddKeyDownListener(MainGame$listenUIEvents$lambda(this));
+    sysAddKeyDownListener(getCallableRef('keyDown', function ($receiver, p1) {
+      return $receiver.keyDown_0(p1), Unit;
+    }.bind(null, this)), MainGame$listenUIEvents$lambda(this));
     sysAddKeyUpListener(MainGame$listenUIEvents$lambda_0(this));
     sysSetInterval(40, MainGame$listenUIEvents$lambda_1(delta, this));
   };
@@ -85219,7 +85249,6 @@ window["game.core"] = function(_, Typescript) {
     }
     this.mNPCObj_0 = array;
     this.npcEventElapsed_0 = L0;
-    this.autoWalkEnabled_0 = false;
     this.autoWalkDirection_0 = null;
     this.walkElapsed_0 = L0;
     this.mCanWalk_0 = new ScreenMainGame$mCanWalk$ObjectLiteral(this);
@@ -85346,24 +85375,21 @@ window["game.core"] = function(_, Typescript) {
     }
   });
   ScreenMainGame.prototype.stopAutoWalk = function () {
-    if (!this.autoWalkEnabled_0)
-      return;
-    this.autoWalkEnabled_0 = false;
     this.autoWalkDirection_0 = null;
-    sysSetAutoWalk(null);
+    this.walkElapsed_0 = L0;
   };
-  ScreenMainGame.prototype.canAutoWalk_0 = function () {
+  ScreenMainGame.prototype.canAutoWalk = function () {
     return this.player != null && this.currentMap != null && !this.scriptProcess.running && !Combat$Companion_getInstance().IsActive();
   };
   ScreenMainGame.prototype.updateAutoWalk_0 = function (delta) {
     var tmp$;
-    if (!this.canAutoWalk_0())
-      return this.stopAutoWalk();
     tmp$ = this.autoWalkDirection_0;
     if (tmp$ == null) {
       return;
     }
     var direction = tmp$;
+    if (!this.canAutoWalk())
+      return this.stopAutoWalk();
     this.walkElapsed_0 = this.walkElapsed_0.add(delta);
     if (this.walkElapsed_0.toNumber() < 200)
       return;
@@ -85422,8 +85448,7 @@ window["game.core"] = function(_, Typescript) {
   };
   ScreenMainGame.prototype.update_s8cxhz$ = function (delta) {
     var tmp$;
-    if (this.autoWalkEnabled_0)
-      this.updateAutoWalk_0(delta);
+    this.updateAutoWalk_0(delta);
     if (this.usesNativeNpcEvents_8be2vx$) {
       this.npcEventElapsed_0 = this.npcEventElapsed_0.add(delta);
       var due = this.npcEventElapsed_0.toNumber() >= 450;
@@ -85512,22 +85537,7 @@ window["game.core"] = function(_, Typescript) {
     }
     Util_getInstance().drawSideFrame_9in0vv$(canvas);
   };
-  function ScreenMainGame$onKeyDown$lambda(this$ScreenMainGame) {
-    return function () {
-      this$ScreenMainGame.stopAutoWalk();
-      return Unit;
-    };
-  }
   ScreenMainGame.prototype.onKeyDown_za3lpa$ = function (key) {
-    if (key === Global_getInstance().KEY_SPACE) {
-      if (this.autoWalkEnabled_0) {
-        this.stopAutoWalk();
-      } else if (this.canAutoWalk_0()) {
-        this.autoWalkEnabled_0 = true;
-        sysSetAutoWalk(ScreenMainGame$onKeyDown$lambda(this));
-      }
-      return;
-    }
     if (key === Global_getInstance().KEY_ENTER || key === Global_getInstance().KEY_CANCEL || key === Global_getInstance().KEY_HELP) {
       this.stopAutoWalk();
     }
@@ -85563,6 +85573,8 @@ window["game.core"] = function(_, Typescript) {
   };
   ScreenMainGame.prototype.movePlayer_0 = function (direction) {
     DebugLogger_getInstance().trace(DebugLogger$Tags_getInstance().PLAYER_ACTIONS, 'Movement', '\u73A9\u5BB6\u79FB\u52A8: ' + direction);
+    if (this.game.autoWalkEnabled)
+      this.autoWalkDirection_0 = direction;
     this.walkElapsed_0 = L0;
     switch (direction.name) {
       case 'West':
@@ -85580,12 +85592,8 @@ window["game.core"] = function(_, Typescript) {
     }
     if (this.usesNativeNpcEvents_8be2vx$ && !Combat$Companion_getInstance().IsActive())
       this.advanceMapEvent_0();
-    if (this.autoWalkEnabled_0) {
-      if (this.canAutoWalk_0())
-        this.autoWalkDirection_0 = direction;
-      else
-        this.stopAutoWalk();
-    }
+    if (this.autoWalkDirection_0 != null && !this.canAutoWalk())
+      this.stopAutoWalk();
   };
   ScreenMainGame.prototype.onKeyUp_za3lpa$ = function (key) {
     if (key === Global_getInstance().KEY_CANCEL || key === Global_getInstance().KEY_HELP)
@@ -85794,6 +85802,7 @@ window["game.core"] = function(_, Typescript) {
     }
     var mapRes = DatLib$Companion_getInstance().getRes_2et8c9$(DatLib$ResType$MAP_getInstance(), type, index);
     if (Typescript.isType(mapRes, ResMap)) {
+      this.stopAutoWalk();
       this.currentMap = mapRes;
     } else {
       println('Warning: Failed to load map type=' + type + ', index=' + index + ' - got non-ResMap object or null');

@@ -359,7 +359,7 @@ external fun sysStorageHas(path: String): Boolean
 external fun sysGbkEncode(str: String): Array<Byte>
 external fun sysGbkDecode(data: Array<Byte>): String
 external fun sysRandom(): Double
-external fun sysAddKeyDownListener(callback:(keyCode: Int) -> Unit)
+external fun sysAddKeyDownListener(callback: (keyCode: Int) -> Unit, suppressArrowRepeat: () -> Boolean)
 external fun sysAddKeyUpListener(callback:(keyCode: Int) -> Unit)
 external fun sysSetAutoWalk(stop: (() -> Unit)?)
 external fun sysSetInterval(interval: Int, callback:() -> Unit): Int

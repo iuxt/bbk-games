@@ -25,7 +25,6 @@ import fmj.views.GameNode
 import graphics.Canvas
 import graphics.Point
 import java.sysGetMapContainerState
-import java.sysSetAutoWalk
 import java.sysShowMapBase64
 import java.sysUpdatePlayerPosition
 import java.sysUpdateTreasureBoxes
@@ -96,24 +95,21 @@ class ScreenMainGame(
      */
     private var mNPCObj = Array(41) { NPC.empty }
     private var npcEventElapsed = 0L
-    private var autoWalkEnabled = false
-    // 开启连走后等方向键起步，不能直接用角色的当前朝向。
+    // 停步只清除本次行走方向，下一次按方向键仍可连走。
     private var autoWalkDirection: Direction? = null
     private var walkElapsed = 0L
 
     fun stopAutoWalk() {
-        if (!autoWalkEnabled) return
-        autoWalkEnabled = false
         autoWalkDirection = null
-        sysSetAutoWalk(null)
+        walkElapsed = 0L
     }
 
-    private fun canAutoWalk() = player != null && currentMap != null &&
+    fun canAutoWalk() = player != null && currentMap != null &&
         !scriptProcess.running && !Combat.IsActive()
 
     private fun updateAutoWalk(delta: Long) {
-        if (!canAutoWalk()) return stopAutoWalk()
         val direction = autoWalkDirection ?: return
+        if (!canAutoWalk()) return stopAutoWalk()
         walkElapsed += delta
         if (walkElapsed < 200) return
         movePlayer(direction)
@@ -245,7 +241,7 @@ class ScreenMainGame(
     }
 
     override fun update(delta: Long) {
-        if (autoWalkEnabled) updateAutoWalk(delta)
+        updateAutoWalk(delta)
         // The 4988's idle map event arrives about every 27 frames at 60 Hz.
         // Events during dialogue/battle do not queue up as future NPC moves.
         val npcEvent = if (usesNativeNpcEvents) {
@@ -327,15 +323,6 @@ class ScreenMainGame(
     }
 
     override fun onKeyDown(key: Int) {
-        if (key == Global.KEY_SPACE) {
-            if (autoWalkEnabled) {
-                stopAutoWalk()
-            } else if (canAutoWalk()) {
-                autoWalkEnabled = true
-                sysSetAutoWalk { stopAutoWalk() }
-            }
-            return
-        }
         if (key == Global.KEY_ENTER || key == Global.KEY_CANCEL || key == Global.KEY_HELP) {
             stopAutoWalk()
         }
@@ -366,6 +353,8 @@ class ScreenMainGame(
 
     private fun movePlayer(direction: Direction) {
         DebugLogger.trace(DebugLogger.Tags.PLAYER_ACTIONS, "Movement", "玩家移动: $direction")
+        // 先记录方向，让碰撞或换图能在本步内清除它。
+        if (game.autoWalkEnabled) autoWalkDirection = direction
         walkElapsed = 0L
         when (direction) {
             Direction.West -> walkLeft()
@@ -375,9 +364,7 @@ class ScreenMainGame(
         }
         // $14270: movement/encounters precede NPC updates and map scripts.
         if (usesNativeNpcEvents && !Combat.IsActive()) advanceMapEvent()
-        if (autoWalkEnabled) {
-            if (canAutoWalk()) autoWalkDirection = direction else stopAutoWalk()
-        }
+        if (autoWalkDirection != null && !canAutoWalk()) stopAutoWalk()
     }
 
     override fun onKeyUp(key: Int) {
@@ -628,6 +615,7 @@ class ScreenMainGame(
         // 加载新地图
         val mapRes = DatLib.getRes(DatLib.ResType.MAP, type, index)
         if (mapRes is ResMap) {
+            stopAutoWalk()
             currentMap = mapRes
         } else {
             println("Warning: Failed to load map type=$type, index=$index - got non-ResMap object or null")

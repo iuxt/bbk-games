@@ -1334,12 +1334,12 @@
       });
     }
   };
-  global.sysAddKeyDownListener = function(callback) {
+  global.sysAddKeyDownListener = function(callback, suppressArrowRepeat) {
     game.toggleAutoWalk = function() { call(callback, KEY_SPACE); };
     document.body.onkeydown = function(e) {
       var key = transCode(e.keyCode);
       if (e.repeat && (key === KEY_SPACE ||
-          (game.stopAutoWalk && key >= KEY_UP && key <= KEY_RIGHT))) return;
+          (key >= KEY_UP && key <= KEY_RIGHT && suppressArrowRepeat()))) return;
       call(callback, key);
     };
     document.body.onpointerdown = function(e) {
