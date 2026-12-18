@@ -2,6 +2,7 @@ package fmj.magic
 
 import fmj.characters.FightingCharacter
 import fmj.config.GameSettings
+import fmj.combat.CombatRules
 import fmj.characters.Monster
 
 /**
@@ -27,7 +28,7 @@ class MagicAuxiliary : BaseMagic() {
         if (GameSettings.useOriginalDamageFormula) {
             // GAM $20740 仅对倒下的角色生效，乘法先写回两个字节。
             if (dst.isAlive) return
-            dst.hp = ((dst.maxHP * mHp) and 65535) / 100
+            dst.hp = CombatRules.recoveryAmount(dst, dst.maxHP, mHp)
             // 怪物侧 $2108d 复活后额外执行全状态清除。
             if (dst is Monster) dst.resetDebuff()
             return

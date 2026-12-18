@@ -68313,6 +68313,8 @@ window["game.core"] = function(_, Typescript) {
   var Kind_INTERFACE = Typescript.Kind.INTERFACE;
   var L0 = Typescript.Long.ZERO;
   var throwUPAE = Typescript.throwUPAE;
+  var coerceIn = Typescript.typescript.ranges.coerceIn_e4yvb3$;
+  var repeat = Typescript.typescript.text.repeat_94bcnn$;
   var StringBuilder = Typescript.typescript.text.StringBuilder;
   var filterNotNull = Typescript.typescript.collections.filterNotNull_emfgvx$;
   var plus = Typescript.typescript.collections.plus_mydzjv$;
@@ -68323,7 +68325,6 @@ window["game.core"] = function(_, Typescript) {
   var until = Typescript.typescript.ranges.until_dqglrj$;
   var downTo = Typescript.typescript.ranges.downTo_dqglrj$;
   var get_indices = Typescript.typescript.collections.get_indices_gzk92b$;
-  var coerceIn = Typescript.typescript.ranges.coerceIn_e4yvb3$;
   var take = Typescript.typescript.collections.take_ba2ldo$;
   var joinToString = Typescript.typescript.collections.joinToString_fmv235$;
   var firstOrNull = Typescript.typescript.collections.firstOrNull_2p1efm$;
@@ -68387,7 +68388,6 @@ window["game.core"] = function(_, Typescript) {
   var printStackTrace = Typescript.typescript.printStackTrace_dbl4o4$;
   var startsWith = Typescript.typescript.text.startsWith_7epoxm$;
   var sortedWith = Typescript.typescript.collections.sortedWith_eknfly$;
-  var repeat = Typescript.typescript.text.repeat_94bcnn$;
   var eachCount = Typescript.typescript.collections.eachCount_kji7v9$;
   var Grouping = Typescript.typescript.collections.Grouping;
   var defineInlineFunction = Typescript.defineInlineFunction;
@@ -70339,7 +70339,7 @@ window["game.core"] = function(_, Typescript) {
   FightingCharacter.prototype.payCoopCost_kcn2v3$ = function (cost) {
     this.currentMp_jzq376$_0 = this.currentMp_jzq376$_0 - cost & 65535;
   };
-  Object.defineProperty(FightingCharacter.prototype, 'playerCombatLimit', {
+  Object.defineProperty(FightingCharacter.prototype, 'playerCombatLimit_8be2vx$', {
     configurable: true,
     get: function () {
       if (GameSettings_getInstance().enableEnhancedLimits)
@@ -70350,12 +70350,15 @@ window["game.core"] = function(_, Typescript) {
         return 999;
     }
   });
-  Object.defineProperty(FightingCharacter.prototype, 'playerStatLimit', {
+  Object.defineProperty(FightingCharacter.prototype, 'playerStatLimit_8be2vx$', {
     configurable: true,
     get: function () {
-      var a = GameSettings_getInstance().enableEnhancedLimits ? 127 : 99;
-      var b = GameSettings_getInstance().useOriginalDamageFormula ? DatLib$Companion_getInstance().instance.combatVersion.statLimit : 99;
-      return JsMath.max(a, b);
+      if (GameSettings_getInstance().extendedStats)
+        return 255;
+      else if (GameSettings_getInstance().useOriginalDamageFormula)
+        return DatLib$Companion_getInstance().instance.combatVersion.statLimit;
+      else
+        return 99;
     }
   });
   Object.defineProperty(FightingCharacter.prototype, 'attack', {
@@ -70374,7 +70377,7 @@ window["game.core"] = function(_, Typescript) {
           println("[FightingCharacter] Monster '" + this.name + "' has attack: " + at + ' (no limit applied)');
         }
       } else {
-        var limit = this.playerCombatLimit;
+        var limit = this.playerCombatLimit_8be2vx$;
         var b = JsMath.max(0, at);
         this.attack_2swbku$_0 = JsMath.min(limit, b);
       }
@@ -70396,7 +70399,7 @@ window["game.core"] = function(_, Typescript) {
           println("[FightingCharacter] Monster '" + this.name + "' has defend: " + d + ' (no limit applied)');
         }
       } else {
-        var limit = this.playerCombatLimit;
+        var limit = this.playerCombatLimit_8be2vx$;
         var b = JsMath.max(0, d);
         this.defend_xwzut0$_0 = JsMath.min(limit, b);
       }
@@ -70418,7 +70421,7 @@ window["game.core"] = function(_, Typescript) {
           println("[FightingCharacter] Monster '" + this.name + "' has speed: " + s + ' (no limit applied)');
         }
       } else {
-        var limit = this.playerStatLimit;
+        var limit = this.playerStatLimit_8be2vx$;
         var b = JsMath.max(0, s);
         this.speed_7obhy5$_0 = JsMath.min(limit, b);
       }
@@ -70440,7 +70443,7 @@ window["game.core"] = function(_, Typescript) {
           println("[FightingCharacter] Monster '" + this.name + "' has lingli: " + l + ' (no limit applied)');
         }
       } else {
-        var limit = this.playerStatLimit;
+        var limit = this.playerStatLimit_8be2vx$;
         var b = JsMath.max(0, l);
         this.lingli_bak3kn$_0 = JsMath.min(limit, b);
       }
@@ -70462,7 +70465,7 @@ window["game.core"] = function(_, Typescript) {
           println("[FightingCharacter] Monster '" + this.name + "' has luck: " + l + ' (no limit applied)');
         }
       } else {
-        var limit = this.playerStatLimit;
+        var limit = this.playerStatLimit_8be2vx$;
         var b = JsMath.max(0, l);
         this.luck_ge355z$_0 = JsMath.min(limit, b);
       }
@@ -71388,6 +71391,19 @@ window["game.core"] = function(_, Typescript) {
       return null;
     return Typescript.isType(tmp$ = DatLib$Companion_getInstance().getRes_2et8c9$(DatLib$ResType$MRS_getInstance(), 1, index, true), MagicAttack) ? tmp$ : null;
   };
+  Player.prototype.refreshCombatStats_8be2vx$ = function () {
+    this.attack = this.totalAttack;
+    this.defend = this.totalDefend;
+  };
+  Player.prototype.refreshSecondaryStats_8be2vx$ = function () {
+    this.speed = this.totalSpeed;
+    this.lingli = this.totalLingli;
+    this.luck = this.totalLuck;
+  };
+  Player.prototype.resourceLimit_kcn2v3$ = function (current) {
+    var b = GameSettings_getInstance().enableEnhancedLimits ? 9999 : 999;
+    return JsMath.max(current, b);
+  };
   Player.prototype.logAttributeChange_61zpoe$ = function (reason) {
     var hpChanged = this.hp !== this.lastHP_0;
     var mpChanged = this.mp !== this.lastMP_0;
@@ -71500,16 +71516,14 @@ window["game.core"] = function(_, Typescript) {
     this.mp = ResBase$Companion_getInstance().get2BytesInt_ir89t6$(buf, offset + 44 | 0);
     this.attack = ResBase$Companion_getInstance().get2BytesInt_ir89t6$(buf, offset + 46 | 0);
     this.defend = ResBase$Companion_getInstance().get2BytesInt_ir89t6$(buf, offset + 48 | 0);
-    this.speed = buf[offset + 54 | 0] & 255;
-    this.lingli = buf[offset + 55 | 0] & 255;
-    this.luck = buf[offset + 56 | 0] & 255;
+    this.totalSpeed = buf[offset + 54 | 0] & 255;
+    this.totalLingli = buf[offset + 55 | 0] & 255;
+    this.totalLuck = buf[offset + 56 | 0] & 255;
+    this.refreshSecondaryStats_8be2vx$();
     this.totalMaxHP = this.maxHP;
     this.totalMaxMP = this.maxMP;
     this.totalAttack = this.attack;
     this.totalDefend = this.defend;
-    this.totalSpeed = this.speed;
-    this.totalLingli = this.lingli;
-    this.totalLuck = this.luck;
     this.currentExp = ResBase$Companion_getInstance().get2BytesInt_ir89t6$(buf, offset + 50 | 0);
     var levelupRes = DatLib$Companion_getInstance().getRes_2et8c9$(DatLib$ResType$MLR_getInstance(), 2, this.index, true);
     this.levelupChain = Typescript.isType(levelupRes, ResLevelupChain) ? levelupRes : new ResLevelupChain();
@@ -71701,12 +71715,20 @@ window["game.core"] = function(_, Typescript) {
     }
     return false;
   };
+  function Player$drawState$resource(closure$canvas) {
+    return function (label, value, limit, y) {
+      var numbers = value.toString() + '/' + limit;
+      var gap = repeat(' ', coerceIn(10 - numbers.length | 0, 0, 3));
+      TextRender_getInstance().drawText_kkuqvh$(closure$canvas, label + gap + numbers, 41, y);
+    };
+  }
   Player.prototype.drawState_86va19$ = function (canvas, page) {
     canvas.drawLine_x3aj6j$(37, 10, 37, 87, Util_getInstance().sBlackPaint);
     if (page === 0) {
       TextRender_getInstance().drawText_kkuqvh$(canvas, '\u7B49\u7EA7   ' + this.level, 41, 4);
-      TextRender_getInstance().drawText_kkuqvh$(canvas, '\u751F\u547D   ' + this.hp + '/' + this.maxHP, 41, 23);
-      TextRender_getInstance().drawText_kkuqvh$(canvas, '\u771F\u6C14   ' + this.mp + '/' + this.maxMP, 41, 41);
+      var resource = Player$drawState$resource(canvas);
+      resource('\u751F\u547D', this.hp, this.maxHP, 23);
+      resource('\u771F\u6C14', this.mp, this.maxMP, 41);
       TextRender_getInstance().drawText_kkuqvh$(canvas, '\u653B\u51FB\u529B ' + this.attack, 41, 59);
       TextRender_getInstance().drawText_kkuqvh$(canvas, '\u9632\u5FA1\u529B ' + this.defend, 41, 77);
     } else if (page === 1) {
@@ -71716,7 +71738,7 @@ window["game.core"] = function(_, Typescript) {
       Util_getInstance().drawSmallNum_tj1hu5$(canvas, this.nextExp, 97 + w + 9 | 0, 10);
       TextRender_getInstance().drawText_kkuqvh$(canvas, '\u8EAB\u6CD5   ' + this.speed, 41, 23);
       TextRender_getInstance().drawText_kkuqvh$(canvas, '\u7075\u529B   ' + this.lingli, 41, 41);
-      TextRender_getInstance().drawText_kkuqvh$(canvas, '\u5E78\u8FD0   ' + this.luck, 41, 59);
+      TextRender_getInstance().drawText_kkuqvh$(canvas, '\u5409\u8FD0   ' + this.luck, 41, 59);
       var sb = new StringBuilder('\u514D\u75AB   ');
       var tmp = StringBuilder_init();
       if (this.hasBuff_za3lpa$(FightingCharacter$Companion_getInstance().BUFF_MASK_DU))
@@ -71820,6 +71842,14 @@ window["game.core"] = function(_, Typescript) {
       this.totalSpeed = readTotal(this.speed);
       this.totalLingli = readTotal(this.lingli);
       this.totalLuck = readTotal(this.luck);
+      if (GameSettings_getInstance().extendedStats)
+        this.refreshSecondaryStats_8be2vx$();
+      if (GameSettings_getInstance().enableEnhancedLimits && coder.version >= 7) {
+        if (this.attack === 999)
+          this.attack = this.totalAttack;
+        if (this.defend === 999)
+          this.defend = this.totalDefend;
+      }
       if (this.totalMaxHP < this.maxHP)
         this.totalMaxHP = this.maxHP;
       if (this.totalMaxMP < this.maxMP)
@@ -71981,6 +72011,23 @@ window["game.core"] = function(_, Typescript) {
     else
       tmp$_0 = type;
     var field = tmp$_0;
+    if (add && GameSettings_getInstance().extendedStats && (field === 3 || field === 7 || field === 8)) {
+      switch (field) {
+        case 3:
+          this.totalSpeed = Player$Companion_getInstance().changeStat_6xvm5r$(this.totalSpeed, operand);
+          break;
+        case 7:
+          this.totalLingli = Player$Companion_getInstance().changeStat_6xvm5r$(this.totalLingli, operand);
+          break;
+        case 8:
+          this.totalLuck = Player$Companion_getInstance().changeStat_6xvm5r$(this.totalLuck, operand);
+          break;
+      }
+      this.refreshSecondaryStats_8be2vx$();
+      return;
+    }
+    var hpLimit = this.resourceLimit_kcn2v3$(this.maxHP);
+    var mpLimit = this.resourceLimit_kcn2v3$(this.maxMP);
     var mask = 1 <= field && field <= 2 || (4 <= field && field <= 6) || field >= 23 ? 65535 : 255;
     var value = operand + (add ? this.scriptAttribute_za3lpa$(field) : 0) & mask;
     this.rawStatWrite = !clamp;
@@ -72060,36 +72107,36 @@ window["game.core"] = function(_, Typescript) {
       this.rawStatWrite = false;
     }
     if (clamp) {
-      if (this.maxHP > 999) {
-        this.maxHP = 999;
+      if (this.maxHP > hpLimit) {
+        this.maxHP = hpLimit;
         this.totalMaxHP = this.maxHP;
       }
-      if (this.maxMP > 999) {
-        this.maxMP = 999;
+      if (this.maxMP > mpLimit) {
+        this.maxMP = mpLimit;
         this.totalMaxMP = this.maxMP;
       }
       if (this.hp > this.maxHP)
         this.hp = this.maxHP;
       if (this.mp > this.maxMP)
         this.mp = this.maxMP;
-      if (this.attack > this.playerCombatLimit) {
-        this.attack = this.playerCombatLimit;
+      if (this.attack > this.playerCombatLimit_8be2vx$) {
+        this.attack = this.playerCombatLimit_8be2vx$;
         this.totalAttack = this.attack;
       }
-      if (this.defend > this.playerCombatLimit) {
-        this.defend = this.playerCombatLimit;
+      if (this.defend > this.playerCombatLimit_8be2vx$) {
+        this.defend = this.playerCombatLimit_8be2vx$;
         this.totalDefend = this.defend;
       }
-      if (this.speed > this.playerStatLimit) {
-        this.speed = this.playerStatLimit;
+      if (this.speed > this.playerStatLimit_8be2vx$) {
+        this.speed = this.playerStatLimit_8be2vx$;
         this.totalSpeed = this.speed;
       }
-      if (this.lingli > this.playerStatLimit) {
-        this.lingli = this.playerStatLimit;
+      if (this.lingli > this.playerStatLimit_8be2vx$) {
+        this.lingli = this.playerStatLimit_8be2vx$;
         this.totalLingli = this.lingli;
       }
-      if (this.luck > this.playerStatLimit) {
-        this.luck = this.playerStatLimit;
+      if (this.luck > this.playerStatLimit_8be2vx$) {
+        this.luck = this.playerStatLimit_8be2vx$;
         this.totalLuck = this.luck;
       }
     }
@@ -72107,6 +72154,8 @@ window["game.core"] = function(_, Typescript) {
     this.privateLearntMagics.add_11rb$(magic);
   };
   function Player$gainVictoryExp$add(visible, total, gain, mask) {
+    if (mask === 255 && GameSettings_getInstance().extendedStats)
+      return Player$Companion_getInstance().changeStat_6xvm5r$(total, gain);
     var next = visible + gain | 0;
     return 0 <= next && next <= mask ? total + gain | 0 : next & mask;
   }
@@ -72143,8 +72192,8 @@ window["game.core"] = function(_, Typescript) {
     var gains = chain.victoryGains_qt1dr2$(this.level, target, CalcDamage_getInstance().roll());
     this.wrappedNextExp = chain.wrappedNextExp_vux9f0$(this.level, target);
     this.level = target;
-    this.totalMaxHP = coerceAtMost(this.totalMaxHP + gains[0] & 65535, 999);
-    this.totalMaxMP = coerceAtMost(this.totalMaxMP + gains[1] & 65535, 999);
+    this.totalMaxHP = coerceAtMost(this.totalMaxHP + gains[0] & 65535, this.resourceLimit_kcn2v3$(this.maxHP));
+    this.totalMaxMP = coerceAtMost(this.totalMaxMP + gains[1] & 65535, this.resourceLimit_kcn2v3$(this.maxMP));
     var add = Player$gainVictoryExp$add;
     this.totalAttack = add(this.attack, this.totalAttack, gains[2], 65535);
     this.totalDefend = add(this.defend, this.totalDefend, gains[3], 65535);
@@ -72153,11 +72202,8 @@ window["game.core"] = function(_, Typescript) {
     this.totalLuck = add(this.luck, this.totalLuck, gains[6], 255);
     this.maxHP = this.totalMaxHP;
     this.maxMP = this.totalMaxMP;
-    this.attack = this.totalAttack;
-    this.defend = this.totalDefend;
-    this.speed = this.totalSpeed;
-    this.lingli = this.totalLingli;
-    this.luck = this.totalLuck;
+    this.refreshCombatStats_8be2vx$();
+    this.refreshSecondaryStats_8be2vx$();
     this.hp = this.maxHP;
     this.mp = this.maxMP;
     (tmp$_1 = this.magicChain) != null ? (tmp$_1.learnNum = chain.getLearnMagicNum_za3lpa$(this.level)) : null;
@@ -72183,16 +72229,13 @@ window["game.core"] = function(_, Typescript) {
     p.totalMaxMP = p.totalMaxMP + mpIncrease | 0;
     p.totalAttack = p.totalAttack + attackIncrease | 0;
     p.totalDefend = p.totalDefend + defendIncrease | 0;
-    p.totalSpeed = p.totalSpeed + speedIncrease | 0;
-    p.totalLingli = p.totalLingli + lingliIncrease | 0;
-    p.totalLuck = p.totalLuck + luckIncrease | 0;
+    p.totalSpeed = Player$Companion_getInstance().changeStat_6xvm5r$(p.totalSpeed, speedIncrease);
+    p.totalLingli = Player$Companion_getInstance().changeStat_6xvm5r$(p.totalLingli, lingliIncrease);
+    p.totalLuck = Player$Companion_getInstance().changeStat_6xvm5r$(p.totalLuck, luckIncrease);
     p.maxHP = p.totalMaxHP;
     p.maxMP = p.totalMaxMP;
-    p.attack = p.totalAttack;
-    p.defend = p.totalDefend;
-    p.speed = p.totalSpeed;
-    p.lingli = p.totalLingli;
-    p.luck = p.totalLuck;
+    p.refreshCombatStats_8be2vx$();
+    p.refreshSecondaryStats_8be2vx$();
     p.hp = p.maxHP;
     p.mp = p.maxMP;
     (tmp$ = p.magicChain) != null ? (tmp$.learnNum = c.getLearnMagicNum_za3lpa$(to)) : null;
@@ -72206,6 +72249,9 @@ window["game.core"] = function(_, Typescript) {
     this.sGoodsList = new GoodsManage();
     this.sMoney = 0;
   }
+  Player$Companion.prototype.changeStat_6xvm5r$ = function (total, delta) {
+    return GameSettings_getInstance().extendedStats ? coerceIn(total + delta | 0, JsMath.min(total, 0), JsMath.max(total, 255)) : total + delta | 0;
+  };
   Player$Companion.$metadata$ = {
     kind: Kind_OBJECT,
     simpleName: 'Companion',
@@ -74586,13 +74632,14 @@ window["game.core"] = function(_, Typescript) {
     return $receiver.costMp <= monster.mp ? $receiver : null;
   };
   function CombatRules$canEscape$score(closure$roll) {
-    return function (luck, speed) {
-      return closure$roll % (luck + 1 | 0) + closure$roll % (speed + 1 | 0) & 255;
+    return function (actor) {
+      var sum = closure$roll % (actor.luck + 1 | 0) + closure$roll % (actor.speed + 1 | 0) | 0;
+      return GameSettings_getInstance().extendedStats && Typescript.isType(actor, Player) ? sum : sum & 255;
     };
   }
   CombatRules.prototype.canEscape_9pwmed$ = function (player, monster, roll) {
     var score = CombatRules$canEscape$score(roll);
-    return score(player.luck, player.speed) > score(monster.luck, monster.speed);
+    return score(player) > score(monster);
   };
   CombatRules.prototype.dropsLoot_tjonv8$ = function (leaderLuck, monsterLuck, slot, roll) {
     if (roll % 4 === 0)
@@ -74601,20 +74648,18 @@ window["game.core"] = function(_, Typescript) {
     var monster = monsterLuck === 0 ? player : roll % monsterLuck;
     return (player + 1 | 0) > monster;
   };
-  function CombatRules$recover$gain(closure$percent) {
-    return function (missing) {
-      return (Typescript.imul(missing, closure$percent) & 65535) / 100 | 0;
-    };
-  }
+  CombatRules.prototype.recoveryAmount_okxj36$ = function (target, amount, percent) {
+    var product = Typescript.imul(amount, percent);
+    return Typescript.isType(target, Player) && GameSettings_getInstance().enableEnhancedLimits ? product / 100 | 0 : (product & 65535) / 100 | 0;
+  };
   CombatRules.prototype.recover_s1xwjw$ = function (player, percent) {
     if (!player.isAlive) {
       player.hp = 1;
       return;
     }
-    var gain = CombatRules$recover$gain(percent);
-    player.hp = player.hp + gain(player.maxHP - player.hp | 0) | 0;
+    player.hp = player.hp + this.recoveryAmount_okxj36$(player, player.maxHP - player.hp | 0, percent) | 0;
     if (player.mp < player.maxMP)
-      player.mp = player.mp + gain(player.maxMP - player.mp | 0) | 0;
+      player.mp = player.mp + this.recoveryAmount_okxj36$(player, player.maxMP - player.mp | 0, percent) | 0;
   };
   CombatRules.$metadata$ = {
     kind: Kind_OBJECT,
@@ -74672,7 +74717,8 @@ window["game.core"] = function(_, Typescript) {
       } else
         tmp$_3 = false;
       var fast = tmp$_3;
-      return (fast ? speed + (speed >> 1) | 0 : speed) & 255;
+      var priority = fast ? speed + (speed >> 1) | 0 : speed;
+      return GameSettings_getInstance().extendedStats && Typescript.isType(this.mAttacker, Player) ? priority : priority & 255;
     }
   });
   Object.defineProperty(Action.prototype, 'isAttackerActionable', {
@@ -77005,6 +77051,10 @@ window["game.core"] = function(_, Typescript) {
       return 34601 + (6 * src.battleSlot_8be2vx$ | 0) | 0;
     return 0;
   };
+  function CalcDamage$missed$speed(actor, extra) {
+    var value = actor.computedSpeed + extra | 0;
+    return GameSettings_getInstance().extendedStats && Typescript.isType(actor, Player) ? value : value & 255;
+  }
   CalcDamage.prototype.missed_fm3x23$ = function (src, dst, roll, magic) {
     if (!GameSettings_getInstance().useOriginalDamageFormula) {
       if (!GameSettings_getInstance().allowMiss)
@@ -77015,7 +77065,8 @@ window["game.core"] = function(_, Typescript) {
     if (!this.checkMiss_0)
       return false;
     var bonus = magic ? 20 : 50;
-    var gap = (dst.computedSpeed + bonus & 255) - (src.computedSpeed & 255) | 0;
+    var speed_0 = CalcDamage$missed$speed;
+    var gap = speed_0(dst, bonus) - speed_0(src, 0) | 0;
     if (magic || this.version_0 === CombatVersion$PERFECT_getInstance())
       return roll % 100 < gap;
     var threshold = gap > 0 ? gap : 10;
@@ -77050,28 +77101,42 @@ window["game.core"] = function(_, Typescript) {
     var damage = tmp$_1 & 65535;
     return guard ? damage >> 1 : damage;
   };
-  function CalcDamage$magic$spirit(closure$rules) {
+  function CalcDamage$magic$spirit(closure$rules, closure$wide) {
     return function (value, stat) {
-      return closure$rules.legacy ? (Typescript.imul(value, stat) & 65535) / 100 | 0 : Typescript.imul(stat, value >> closure$rules.spiritShift);
+      if (!closure$rules.legacy)
+        return Typescript.imul(stat, value >> closure$rules.spiritShift);
+      else if (closure$wide)
+        return Typescript.imul(value, stat) / 100 | 0;
+      else
+        return (Typescript.imul(value, stat) & 65535) / 100 | 0;
+    };
+  }
+  function CalcDamage$magic$word(closure$wide) {
+    return function (value) {
+      return closure$wide ? coerceIn(value, 0, 65535) : value & 65535;
     };
   }
   CalcDamage.prototype.magic_8lt584$ = function (base, src, dst, roll, mp, guard) {
     var rules = this.version_0;
-    var spirit = CalcDamage$magic$spirit(rules);
     if (base === 0)
       return 0;
+    var wide = GameSettings_getInstance().extendedStats && (Typescript.isType(src, Player) && src.lingli > 99 || (Typescript.isType(dst, Player) && dst.lingli > 99));
+    var spirit = CalcDamage$magic$spirit(rules, wide);
+    var word = CalcDamage$magic$word(wide);
     var n = base;
     var previous = 0;
     if (mp && Typescript.isType(dst, Player)) {
-      n = n - spirit(n, src.lingli) & 65535;
-      n = n + spirit(n, dst.lingli) & 65535;
+      n = word(n - spirit(n, src.lingli) | 0);
+      n = word(n + spirit(n, dst.lingli) | 0);
     } else {
-      n = n + spirit(n, src.lingli) & 65535;
+      n = word(n + spirit(n, src.lingli) | 0);
       previous = rules.legacy ? (Typescript.imul(n, dst.lingli) & 65535) % 100 : n;
-      n = n - spirit(n, dst.lingli) & 65535;
+      n = word(n - spirit(n, dst.lingli) | 0);
     }
+    if (wide && n === 0)
+      return 0;
     var remainder = n > 0 ? roll % n : roll !== 0 ? previous : 0;
-    n = n + (remainder >> 4) & 65535;
+    n = word(n + (remainder >> 4) | 0);
     return !mp && guard ? n - (n >> 2) | 0 : n;
   };
   CalcDamage.$metadata$ = {
@@ -78549,6 +78614,7 @@ window["game.core"] = function(_, Typescript) {
     this.STORAGE_KEY_PREFIX_0 = 'sav/fmj_settings_';
     this._useOriginalDamageFormula_0 = true;
     this._enableEnhancedLimits_0 = false;
+    this._extendedStats_0 = true;
     this._showCoordinates_0 = true;
     this._allowWallWalking_0 = false;
     this._allowMiss_0 = false;
@@ -78572,6 +78638,16 @@ window["game.core"] = function(_, Typescript) {
     set: function (value) {
       this._enableEnhancedLimits_0 = value;
       this.saveSetting_0('enableEnhancedLimits', value.toString());
+    }
+  });
+  Object.defineProperty(GameSettings.prototype, 'extendedStats', {
+    configurable: true,
+    get: function () {
+      return this._extendedStats_0;
+    },
+    set: function (value) {
+      this._extendedStats_0 = value;
+      this.saveSetting_0('extendedStats', value.toString());
     }
   });
   Object.defineProperty(GameSettings.prototype, 'showCoordinates', {
@@ -78640,7 +78716,7 @@ window["game.core"] = function(_, Typescript) {
   };
   GameSettings.prototype.resetToDefaults = function () {
     try {
-      var settingKeys = listOf_0(['useOriginalDamageFormula', 'enableEnhancedLimits', 'showCoordinates', 'allowWallWalking', 'allowMiss']);
+      var settingKeys = listOf_0(['useOriginalDamageFormula', 'enableEnhancedLimits', 'extendedStats', 'showCoordinates', 'allowWallWalking', 'allowMiss']);
       var tmp$;
       tmp$ = settingKeys.iterator();
       while (tmp$.hasNext()) {
@@ -78652,6 +78728,7 @@ window["game.core"] = function(_, Typescript) {
       }
       this._useOriginalDamageFormula_0 = true;
       this._enableEnhancedLimits_0 = false;
+      this._extendedStats_0 = true;
       this._showCoordinates_0 = true;
       this._allowWallWalking_0 = false;
       this._allowMiss_0 = false;
@@ -78668,6 +78745,7 @@ window["game.core"] = function(_, Typescript) {
     try {
       println('GameSettings: \u6B63\u5728\u4ECE localStorage \u52A0\u8F7D\u8BBE\u7F6E...');
       this._useOriginalDamageFormula_0 = !equals(this.loadSetting_0('useOriginalDamageFormula', 'true'), 'false');
+      this._extendedStats_0 = !equals(this.loadSetting_0('extendedStats', 'true'), 'false');
       this._enableEnhancedLimits_0 = toBoolean(this.loadSetting_0('enableEnhancedLimits', 'false'));
       this._showCoordinates_0 = toBoolean(this.loadSetting_0('showCoordinates', 'true'));
       this._allowWallWalking_0 = toBoolean(this.loadSetting_0('allowWallWalking', 'false'));
@@ -78684,6 +78762,7 @@ window["game.core"] = function(_, Typescript) {
   GameSettings.prototype.saveAllSettings = function () {
     try {
       this.saveSetting_0('useOriginalDamageFormula', this._useOriginalDamageFormula_0.toString());
+      this.saveSetting_0('extendedStats', this._extendedStats_0.toString());
       this.saveSetting_0('enableEnhancedLimits', this._enableEnhancedLimits_0.toString());
       this.saveSetting_0('showCoordinates', this._showCoordinates_0.toString());
       this.saveSetting_0('allowWallWalking', this._allowWallWalking_0.toString());
@@ -78715,7 +78794,7 @@ window["game.core"] = function(_, Typescript) {
     return tmp$;
   };
   GameSettings.prototype.getSettingsSummary = function () {
-    return trimIndent('\n' + '            \u6E38\u620F\u8BBE\u7F6E\u6458\u8981:' + '\n' + '            - \u539F\u7248\u4F24\u5BB3\u516C\u5F0F: ' + (this.useOriginalDamageFormula ? '\u5F00\u542F' : '\u5173\u95ED') + '\n' + '            - \u5C5E\u6027\u4E0A\u9650\u589E\u5F3A: ' + (this.enableEnhancedLimits ? '\u5F00\u542F' : '\u5173\u95ED') + '\n' + '            - \u5730\u56FE\u5750\u6807\u663E\u793A: ' + (this.showCoordinates ? '\u5F00\u542F' : '\u5173\u95ED') + '\n' + '            - Miss\u529F\u80FD: ' + (this.allowMiss ? '\u5F00\u542F' : '\u5173\u95ED') + '\n' + '            - \u7A7F\u5899\u6A21\u5F0F: ' + (this.allowWallWalking ? '\u5F00\u542F' : '\u5173\u95ED') + ' (\u89E3\u9501\u72B6\u6001: ' + (this.isWallWalkingUnlocked ? '\u5DF2\u89E3\u9501' : '\u672A\u89E3\u9501') + ')' + '\n' + '            - Miss\u5207\u6362\u6B21\u6570: ' + this.missToggleCount + '/10' + '\n' + '            - LocalStorage \u53EF\u7528: ' + (this.isLocalStorageAvailable() ? '\u662F' : '\u5426') + '\n' + '        ');
+    return trimIndent('\n' + '            \u6E38\u620F\u8BBE\u7F6E\u6458\u8981:' + '\n' + '            - \u539F\u7248\u4F24\u5BB3\u516C\u5F0F: ' + (this.useOriginalDamageFormula ? '\u5F00\u542F' : '\u5173\u95ED') + '\n' + '            - \u8EAB\u6CD5\u3001\u7075\u529B\u3001\u5409\u8FD0\u4E0A\u9650: ' + (this.extendedStats ? '255' : '\u539F\u7248') + '\n' + '            - \u5C5E\u6027\u4E0A\u9650\u589E\u5F3A: ' + (this.enableEnhancedLimits ? '\u5F00\u542F' : '\u5173\u95ED') + '\n' + '            - \u5730\u56FE\u5750\u6807\u663E\u793A: ' + (this.showCoordinates ? '\u5F00\u542F' : '\u5173\u95ED') + '\n' + '            - Miss\u529F\u80FD: ' + (this.allowMiss ? '\u5F00\u542F' : '\u5173\u95ED') + '\n' + '            - \u7A7F\u5899\u6A21\u5F0F: ' + (this.allowWallWalking ? '\u5F00\u542F' : '\u5173\u95ED') + ' (\u89E3\u9501\u72B6\u6001: ' + (this.isWallWalkingUnlocked ? '\u5DF2\u89E3\u9501' : '\u672A\u89E3\u9501') + ')' + '\n' + '            - Miss\u5207\u6362\u6B21\u6570: ' + this.missToggleCount + '/10' + '\n' + '            - LocalStorage \u53EF\u7528: ' + (this.isLocalStorageAvailable() ? '\u662F' : '\u5426') + '\n' + '        ');
   };
   GameSettings.$metadata$ = {
     kind: Kind_OBJECT,
@@ -79624,8 +79703,8 @@ window["game.core"] = function(_, Typescript) {
     this.frameX_0 = (Global_getInstance().SCREEN_WIDTH - this.frameWidth_0 | 0) / 2 | 0;
     this.frameY_0 = (Global_getInstance().SCREEN_HEIGHT - this.frameHeight_0 | 0) / 2 | 0;
     this.frameRect_0 = new Rect(this.frameX_0, this.frameY_0, this.frameX_0 + this.frameWidth_0 | 0, this.frameY_0 + this.frameHeight_0 | 0);
-    this.baseMenuItems_0 = mutableListOf(['Miss \u529F\u80FD', '\u5730\u56FE\u4FE1\u606F', '\u539F\u7248\u4F24\u5BB3', '\u5C5E\u6027\u589E\u5F3A', '\u67E5\u627E\u952E\uFF08\u529F\u80FD\u952E1\uFF09', '\u63D2\u5165\u952E\uFF08\u529F\u80FD\u952E2\uFF09', '\u4FEE\u6539\u952E\uFF08\u529F\u80FD\u952E3\uFF09', '\u5220\u9664\u952E\uFF08\u529F\u80FD\u952E4\uFF09', '\u5BF9\u8BDD\u5386\u53F2']);
-    this.hiddenMenuItems_0 = mutableListOf(['Miss \u529F\u80FD', '\u5730\u56FE\u4FE1\u606F', '\u7A7F\u5899\u6A21\u5F0F', '\u539F\u7248\u4F24\u5BB3', '\u5C5E\u6027\u589E\u5F3A', '\u67E5\u627E\u952E\uFF08\u529F\u80FD\u952E1\uFF09', '\u63D2\u5165\u952E\uFF08\u529F\u80FD\u952E2\uFF09', '\u4FEE\u6539\u952E\uFF08\u529F\u80FD\u952E3\uFF09', '\u5220\u9664\u952E\uFF08\u529F\u80FD\u952E4\uFF09', '\u5BF9\u8BDD\u5386\u53F2']);
+    this.baseMenuItems_0 = mutableListOf(['Miss \u529F\u80FD', '\u5730\u56FE\u4FE1\u606F', '\u539F\u7248\u4F24\u5BB3', '\u5C5E\u6027\u589E\u5F3A', '\u8EAB\u6CD5\u7075\u529B\u5409\u8FD0', '\u67E5\u627E\u952E\uFF08\u529F\u80FD\u952E1\uFF09', '\u63D2\u5165\u952E\uFF08\u529F\u80FD\u952E2\uFF09', '\u4FEE\u6539\u952E\uFF08\u529F\u80FD\u952E3\uFF09', '\u5220\u9664\u952E\uFF08\u529F\u80FD\u952E4\uFF09', '\u5BF9\u8BDD\u5386\u53F2']);
+    this.hiddenMenuItems_0 = mutableListOf(['Miss \u529F\u80FD', '\u5730\u56FE\u4FE1\u606F', '\u7A7F\u5899\u6A21\u5F0F', '\u539F\u7248\u4F24\u5BB3', '\u5C5E\u6027\u589E\u5F3A', '\u8EAB\u6CD5\u7075\u529B\u5409\u8FD0', '\u67E5\u627E\u952E\uFF08\u529F\u80FD\u952E1\uFF09', '\u63D2\u5165\u952E\uFF08\u529F\u80FD\u952E2\uFF09', '\u4FEE\u6539\u952E\uFF08\u529F\u80FD\u952E3\uFF09', '\u5220\u9664\u952E\uFF08\u529F\u80FD\u952E4\uFF09', '\u5BF9\u8BDD\u5386\u53F2']);
     this.selectedIndex_0 = 0;
     this.scrollOffset_0 = 0;
     this.visibleItemCount_0 = 4;
@@ -79699,9 +79778,13 @@ window["game.core"] = function(_, Typescript) {
           var statusText_2 = GameSettings_getInstance().useOriginalDamageFormula ? '[\u5F00\u542F]' : '[\u5173\u95ED]';
           TextRender_getInstance().drawText_kkuqvh$(canvas, statusText_2, this.frameRect_0.right - 60 | 0, y);
           break;
+        case '\u8EAB\u6CD5\u7075\u529B\u5409\u8FD0':
+          var statusText_3 = GameSettings_getInstance().extendedStats ? '[255]' : '\u539F\u7248';
+          TextRender_getInstance().drawText_kkuqvh$(canvas, statusText_3, this.frameRect_0.right - 56 | 0, y);
+          break;
         case '\u5C5E\u6027\u589E\u5F3A':
-          var statusText_3 = GameSettings_getInstance().enableEnhancedLimits ? '[\u5F00\u542F]' : '[\u5173\u95ED]';
-          TextRender_getInstance().drawText_kkuqvh$(canvas, statusText_3, this.frameRect_0.right - 60 | 0, y);
+          var statusText_4 = GameSettings_getInstance().enableEnhancedLimits ? '[\u5F00\u542F]' : '[\u5173\u95ED]';
+          TextRender_getInstance().drawText_kkuqvh$(canvas, statusText_4, this.frameRect_0.right - 60 | 0, y);
           break;
       }
     }
@@ -79792,14 +79875,39 @@ window["game.core"] = function(_, Typescript) {
             break;
           case '\u539F\u7248\u4F24\u5BB3':
             GameSettings_getInstance().useOriginalDamageFormula = !GameSettings_getInstance().useOriginalDamageFormula;
+            var tmp$_0;
+            tmp$_0 = SaveLoadGame_getInstance().playerDb.iterator();
+            while (tmp$_0.hasNext()) {
+              var element = tmp$_0.next();
+              element.refreshCombatStats_8be2vx$();
+              element.refreshSecondaryStats_8be2vx$();
+            }
+
             var statusText_1 = GameSettings_getInstance().useOriginalDamageFormula ? '\u5F00\u542F' : '\u5173\u95ED';
             this.showMessage_4wgjuj$('\u539F\u7248\u4F24\u5BB3\u516C\u5F0F\u5DF2' + statusText_1, L1000);
             break;
           case '\u5C5E\u6027\u589E\u5F3A':
             GameSettings_getInstance().enableEnhancedLimits = !GameSettings_getInstance().enableEnhancedLimits;
-            var statusText_2 = GameSettings_getInstance().enableEnhancedLimits ? '\u5F00\u542F' : '\u5173\u95ED';
-            var limitsText = GameSettings_getInstance().enableEnhancedLimits ? 'HP/MP/\u653B\u51FB/\u9632\u5FA1\u63D0\u5347\u81F39999\uFF0C\u901F\u5EA6/\u7075\u529B/\u5E78\u8FD0\u63D0\u5347\u81F3127' : '\u6062\u590D\u539F\u7248\u5C5E\u6027\u4E0A\u9650';
-            this.showMessage_4wgjuj$('\u5C5E\u6027\u589E\u5F3A\u5DF2' + statusText_2 + ' - ' + limitsText, L3000);
+            var tmp$_1;
+            tmp$_1 = SaveLoadGame_getInstance().playerDb.iterator();
+            while (tmp$_1.hasNext()) {
+              var element_0 = tmp$_1.next();
+              element_0.refreshCombatStats_8be2vx$();
+            }
+
+            this.showMessage_4wgjuj$(GameSettings_getInstance().enableEnhancedLimits ? '\u751F\u547D\u3001\u771F\u6C14\u3001\u653B\u9632\u4E0A\u9650\u5347\u81F39999' : '\u751F\u547D\u3001\u771F\u6C14\u3001\u653B\u9632\u6062\u590D\u539F\u7248\u4E0A\u9650', L2000);
+            break;
+          case '\u8EAB\u6CD5\u7075\u529B\u5409\u8FD0':
+            GameSettings_getInstance().extendedStats = !GameSettings_getInstance().extendedStats;
+            var tmp$_2;
+            tmp$_2 = SaveLoadGame_getInstance().playerDb.iterator();
+            while (tmp$_2.hasNext()) {
+              var element_1 = tmp$_2.next();
+              element_1.refreshSecondaryStats_8be2vx$();
+            }
+
+            var limit = GameSettings_getInstance().extendedStats ? '255' : '\u539F\u7248';
+            this.showMessage_4wgjuj$('\u8EAB\u6CD5\u3001\u7075\u529B\u3001\u5409\u8FD0\u4E0A\u9650\u8BBE\u4E3A' + limit, L2000);
             break;
           case '\u67E5\u627E\u952E\uFF08\u529F\u80FD\u952E1\uFF09':
             println('\uD83D\uDD27 \u6267\u884C\u67E5\u627E\u6307\u4EE4 - \u89E6\u53D1\u5267\u60C5 0-6');
@@ -79833,6 +79941,14 @@ window["game.core"] = function(_, Typescript) {
             break;
           case '\u91CD\u7F6E\u8BBE\u7F6E':
             GameSettings_getInstance().resetToDefaults();
+            var tmp$_3;
+            tmp$_3 = SaveLoadGame_getInstance().playerDb.iterator();
+            while (tmp$_3.hasNext()) {
+              var element_2 = tmp$_3.next();
+              element_2.refreshCombatStats_8be2vx$();
+              element_2.refreshSecondaryStats_8be2vx$();
+            }
+
             this.showMessage_4wgjuj$('\u6240\u6709\u8BBE\u7F6E\u5DF2\u91CD\u7F6E\u4E3A\u9ED8\u8BA4\u503C\u5E76\u6E05\u9664\u672C\u5730\u5B58\u50A8', L2000);
             break;
           case '\u8FD4\u56DE':
@@ -80468,6 +80584,7 @@ window["game.core"] = function(_, Typescript) {
             this.pushScreen_2o7n0o$(new ScreenSaveLoadGame(this, ScreenSaveLoadGame$Operate$SAVE_getInstance()));
           break;
         case 2:
+          this.pushScreen_2o7n0o$(new ScreenGameSettings(this));
           break;
         case 3:
           this.game.changeScreen_gacx6e$(ScreenViewType$SCREEN_MENU_getInstance());
@@ -81517,14 +81634,16 @@ window["game.core"] = function(_, Typescript) {
     this.mSpeed_0 = ResBase$Companion_getInstance().get1ByteSInt_ir89t6$(buf, offset + 27 | 0);
     this.mLuck_0 = ResBase$Companion_getInstance().get1ByteSInt_ir89t6$(buf, offset + 29 | 0);
   };
-  function GoodsMedicineChg4Ever$eat$change(closure$native, closure$version, closure$wrap) {
+  function GoodsMedicineChg4Ever$eat$change(closure$native, closure$player, closure$wrap) {
     return function (total, visible, delta, mask) {
+      if (mask === 255 && GameSettings_getInstance().extendedStats)
+        return Player$Companion_getInstance().changeStat_6xvm5r$(total, delta);
       if (!closure$native)
         return total + delta | 0;
       var next = visible + delta | 0;
       if (0 <= next && next <= mask)
         return total + delta | 0;
-      var limit = mask === 255 ? closure$version.statLimit : closure$version.combatLimit;
+      var limit = mask === 255 ? closure$player.playerStatLimit_8be2vx$ : closure$player.playerCombatLimit_8be2vx$;
       return closure$wrap ? coerceAtMost(next & mask, limit) : coerceIn(next, 0, limit);
     };
   }
@@ -81532,7 +81651,7 @@ window["game.core"] = function(_, Typescript) {
     var native = GameSettings_getInstance().useOriginalDamageFormula;
     var version = DatLib$Companion_getInstance().instance.combatVersion;
     var wrap = version.legacy || version === CombatVersion$PERFECT_getInstance();
-    var change = GoodsMedicineChg4Ever$eat$change(native, version, wrap);
+    var change = GoodsMedicineChg4Ever$eat$change(native, player, wrap);
     player.totalMaxMP = change(player.totalMaxMP, player.maxMP, this.mMpMax_0, 65535);
     player.totalMaxHP = change(player.totalMaxHP, player.maxHP, this.mHpMax_0, 65535);
     player.totalDefend = change(player.totalDefend, player.defend, this.mdf_0, 65535);
@@ -81541,16 +81660,13 @@ window["game.core"] = function(_, Typescript) {
     player.totalSpeed = change(player.totalSpeed, player.speed, this.mSpeed_0, 255);
     player.totalLuck = change(player.totalLuck, player.luck, this.mLuck_0, 255);
     if (native) {
-      player.totalMaxHP = coerceIn(player.totalMaxHP, 0, 999);
-      player.totalMaxMP = coerceIn(player.totalMaxMP, 0, 999);
+      player.totalMaxHP = coerceIn(player.totalMaxHP, 0, player.resourceLimit_kcn2v3$(player.maxHP));
+      player.totalMaxMP = coerceIn(player.totalMaxMP, 0, player.resourceLimit_kcn2v3$(player.maxMP));
     }
     player.maxMP = player.totalMaxMP;
     player.maxHP = player.totalMaxHP;
-    player.defend = player.totalDefend;
-    player.attack = player.totalAttack;
-    player.lingli = player.totalLingli;
-    player.speed = player.totalSpeed;
-    player.luck = player.totalLuck;
+    player.refreshCombatStats_8be2vx$();
+    player.refreshSecondaryStats_8be2vx$();
     if (native) {
       if (player.mp > player.maxMP)
         player.mp = player.maxMP;
@@ -81575,7 +81691,7 @@ window["game.core"] = function(_, Typescript) {
   GoodsMedicineLife.prototype.eat_xa4yhy$ = function (player) {
     if (GameSettings_getInstance().useOriginalDamageFormula) {
       var before = player.hp;
-      player.hp = (Typescript.imul(player.maxHP, this.mPercent_0) & 65535) / 100 | 0;
+      player.hp = CombatRules_getInstance().recoveryAmount_okxj36$(player, player.maxHP, this.mPercent_0);
       player.deltaSinceBackup = player.hp - before | 0;
       return;
     }
@@ -84311,7 +84427,7 @@ window["game.core"] = function(_, Typescript) {
     if (GameSettings_getInstance().useOriginalDamageFormula) {
       if (dst.isAlive)
         return;
-      dst.hp = (Typescript.imul(dst.maxHP, this.mHp_0) & 65535) / 100 | 0;
+      dst.hp = CombatRules_getInstance().recoveryAmount_okxj36$(dst, dst.maxHP, this.mHp_0);
       if (Typescript.isType(dst, Monster))
         dst.resetDebuff();
       return;
@@ -89059,7 +89175,7 @@ window["game.core"] = function(_, Typescript) {
       if (player.levelupChain.maxLevel <= 0 && closure$type === 6) {
         closure$value.v = -150 - numberToInt(player.currentExp * 0.1) | 0;
       }
-      if (GameSettings_getInstance().useOriginalDamageFormula || closure$type === 9) {
+      if (GameSettings_getInstance().useOriginalDamageFormula || closure$type === 9 || (GameSettings_getInstance().extendedStats && (closure$type === 3 || closure$type === 7 || closure$type === 8))) {
         player.writeScriptAttribute_ydzd23$(closure$type, closure$value.v, true);
         return null;
       }

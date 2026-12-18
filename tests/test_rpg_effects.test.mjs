@@ -156,6 +156,7 @@ test("6502 对照装备、饰品恢复、中毒、普通合击与饰品合击", 
         const gam = readFileSync("eebbk/roms/" + name + ".gam");
         const lib = libraries.get(name)?.lib ?? extractLibFromGam(gam);
         const ctx = battle(lib);
+        ctx.settings.extendedStats = false; // 6502 对照使用该版本原生上限。
         const rows = cases(lib);
         if (name === "伏魔记-1.3") {
             for (const enemy of [0, 1]) for (const luck of [0, 10, 80]) {

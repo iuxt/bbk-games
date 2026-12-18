@@ -105,8 +105,7 @@ class ScreenMenuSystem(override val parent: GameNode) : BaseScreen {
                         pushScreen(ScreenSaveLoadGame(this, Operate.SAVE))
                 }
 
-                2 -> {
-                }
+                2 -> pushScreen(ScreenGameSettings(this))
 
                 3 -> game.changeScreen(ScreenViewType.SCREEN_MENU)
             }

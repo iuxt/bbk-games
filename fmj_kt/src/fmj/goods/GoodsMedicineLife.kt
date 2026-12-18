@@ -2,6 +2,7 @@ package fmj.goods
 
 import fmj.characters.Player
 import fmj.config.GameSettings
+import fmj.combat.CombatRules
 
 /**
  * 10灵药类
@@ -24,7 +25,7 @@ class GoodsMedicineLife : BaseGoods(), IEatMedicine {
         if (GameSettings.useOriginalDamageFormula) {
             // GAM $2183f 直接赋值，即使角色仍活着也会覆盖生命。
             val before = player.hp
-            player.hp = ((player.maxHP * mPercent) and 65535) / 100
+            player.hp = CombatRules.recoveryAmount(player, player.maxHP, mPercent)
             player.deltaSinceBackup = player.hp - before
             return
         }

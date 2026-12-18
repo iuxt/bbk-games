@@ -15,6 +15,7 @@ object GameSettings {
     // 默认按原生 GAM 结算，保留用户显式保存的简化模式。
     private var _useOriginalDamageFormula = true
     private var _enableEnhancedLimits = false
+    private var _extendedStats = true
     private var _showCoordinates = true
     private var _allowWallWalking = false
     private var _allowMiss = false
@@ -30,14 +31,21 @@ object GameSettings {
         }
 
     /**
-     * 是否启用属性上限增强
-     * 开启后：HP/MP/攻击/防御上限从999提升到9999，速度/灵力/幸运上限从99提升到127
+     * 生命、真气、攻击、防御上限增强。
      */
     var enableEnhancedLimits: Boolean
         get() = _enableEnhancedLimits
         set(value) {
             _enableEnhancedLimits = value
             saveSetting("enableEnhancedLimits", value.toString())
+        }
+
+    // 身法、灵力、吉运独立使用完整的无符号字节范围。
+    var extendedStats: Boolean
+        get() = _extendedStats
+        set(value) {
+            _extendedStats = value
+            saveSetting("extendedStats", value.toString())
         }
 
     /**
@@ -115,6 +123,7 @@ object GameSettings {
             val settingKeys = listOf(
                 "useOriginalDamageFormula",
                 "enableEnhancedLimits",
+                "extendedStats",
                 "showCoordinates",
                 "allowWallWalking",
                 "allowMiss"
@@ -130,6 +139,7 @@ object GameSettings {
             // 重置内部变量为默认值
             _useOriginalDamageFormula = true
             _enableEnhancedLimits = false
+            _extendedStats = true
             _showCoordinates = true
             _allowWallWalking = false
             _allowMiss = false
@@ -150,6 +160,7 @@ object GameSettings {
 
             // 从localStorage加载所有设置
             _useOriginalDamageFormula = loadSetting("useOriginalDamageFormula", "true") != "false"
+            _extendedStats = loadSetting("extendedStats", "true") != "false"
             _enableEnhancedLimits = loadSetting("enableEnhancedLimits", "false").toBoolean()
             _showCoordinates = loadSetting("showCoordinates", "true").toBoolean()
             _allowWallWalking = loadSetting("allowWallWalking", "false").toBoolean()
@@ -169,6 +180,7 @@ object GameSettings {
         try {
             // 直接保存所有设置
             saveSetting("useOriginalDamageFormula", _useOriginalDamageFormula.toString())
+            saveSetting("extendedStats", _extendedStats.toString())
             saveSetting("enableEnhancedLimits", _enableEnhancedLimits.toString())
             saveSetting("showCoordinates", _showCoordinates.toString())
             saveSetting("allowWallWalking", _allowWallWalking.toString())
@@ -204,6 +216,7 @@ object GameSettings {
         return """
             游戏设置摘要:
             - 原版伤害公式: ${if (useOriginalDamageFormula) "开启" else "关闭"}
+            - 身法、灵力、吉运上限: ${if (extendedStats) "255" else "原版"}
             - 属性上限增强: ${if (enableEnhancedLimits) "开启" else "关闭"}
             - 地图坐标显示: ${if (showCoordinates) "开启" else "关闭"}
             - Miss功能: ${if (allowMiss) "开启" else "关闭"}

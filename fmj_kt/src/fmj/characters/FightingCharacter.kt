@@ -298,16 +298,19 @@ abstract class FightingCharacter : Character() {
     }
 
     // 终曲版在 GAM $22320 和 $223da 修改了攻防与身法、灵力、吉运上限。
-    protected val playerCombatLimit: Int
+    internal val playerCombatLimit: Int
         get() = when {
             GameSettings.enableEnhancedLimits -> 9999
             GameSettings.useOriginalDamageFormula -> DatLib.instance.combatVersion.combatLimit
             else -> 999
         }
 
-    protected val playerStatLimit: Int
-        get() = max(if (GameSettings.enableEnhancedLimits) 127 else 99,
-            if (GameSettings.useOriginalDamageFormula) DatLib.instance.combatVersion.statLimit else 99)
+    internal val playerStatLimit: Int
+        get() = when {
+            GameSettings.extendedStats -> 255
+            GameSettings.useOriginalDamageFormula -> DatLib.instance.combatVersion.statLimit
+            else -> 99
+        }
 
     var attack: Int = 0
         set(at) {

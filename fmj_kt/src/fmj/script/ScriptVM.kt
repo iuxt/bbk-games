@@ -1418,7 +1418,8 @@ class ScriptVM(override val parent: GameNode): Control {
                     value = 0 - 150 - (player.currentExp * 0.1).toInt()
                 }
 
-                if (GameSettings.useOriginalDamageFormula || type == 9) {
+                if (GameSettings.useOriginalDamageFormula || type == 9 ||
+                    (GameSettings.extendedStats && (type == 3 || type == 7 || type == 8))) {
                     player.writeScriptAttribute(type, value, true)
                     return@makeCommand null
                 }

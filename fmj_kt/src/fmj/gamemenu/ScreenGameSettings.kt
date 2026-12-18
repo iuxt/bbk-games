@@ -1,16 +1,14 @@
 package fmj.gamemenu
 
 import fmj.Global
-import fmj.combat.Combat
 import fmj.config.GameSettings
 import fmj.graphics.TextRender
 import fmj.graphics.Util
-import fmj.script.ScriptResources
+import fmj.scene.SaveLoadGame
 import fmj.views.BaseScreen
 import fmj.views.GameNode
 import graphics.Canvas
 import graphics.Rect
-import java.sysGetChoiceLibName
 
 /** 游戏设置菜单屏幕 */
 class ScreenGameSettings(override val parent: GameNode) : BaseScreen {
@@ -30,7 +28,8 @@ class ScreenGameSettings(override val parent: GameNode) : BaseScreen {
                 "Miss 功能", 
                 "地图信息",
                 "原版伤害", 
-                "属性增强", 
+                "属性增强",
+                "身法灵力吉运",
                 "查找键（功能键1）", 
                 "插入键（功能键2）", 
                 "修改键（功能键3）", 
@@ -43,6 +42,7 @@ class ScreenGameSettings(override val parent: GameNode) : BaseScreen {
                     "穿墙模式",
                     "原版伤害",
                     "属性增强",
+                    "身法灵力吉运",
                     "查找键（功能键1）",
                     "插入键（功能键2）",
                     "修改键（功能键3）",
@@ -129,6 +129,10 @@ class ScreenGameSettings(override val parent: GameNode) : BaseScreen {
                 "原版伤害" -> {
                     val statusText = if (GameSettings.useOriginalDamageFormula) "[开启]" else "[关闭]"
                     TextRender.drawText(canvas, statusText, frameRect.right - 60, y)
+                }
+                "身法灵力吉运" -> {
+                    val statusText = if (GameSettings.extendedStats) "[255]" else "原版"
+                    TextRender.drawText(canvas, statusText, frameRect.right - 56, y)
                 }
                 "属性增强" -> {
                     val statusText = if (GameSettings.enableEnhancedLimits) "[开启]" else "[关闭]"
@@ -233,17 +237,24 @@ class ScreenGameSettings(override val parent: GameNode) : BaseScreen {
                     "原版伤害" -> {
                         GameSettings.useOriginalDamageFormula =
                                 !GameSettings.useOriginalDamageFormula
+                        SaveLoadGame.playerDb.forEach {
+                            it.refreshCombatStats()
+                            it.refreshSecondaryStats()
+                        }
                         val statusText = if (GameSettings.useOriginalDamageFormula) "开启" else "关闭"
                         showMessage("原版伤害公式已$statusText", 1000)
                     }
                     "属性增强" -> {
                         GameSettings.enableEnhancedLimits = !GameSettings.enableEnhancedLimits
-                        val statusText = if (GameSettings.enableEnhancedLimits) "开启" else "关闭"
-                        val limitsText =
-                                if (GameSettings.enableEnhancedLimits)
-                                        "HP/MP/攻击/防御提升至9999，速度/灵力/幸运提升至127"
-                                else "恢复原版属性上限"
-                        showMessage("属性增强已$statusText - $limitsText", 3000)
+                        SaveLoadGame.playerDb.forEach { it.refreshCombatStats() }
+                        showMessage(if (GameSettings.enableEnhancedLimits) "生命、真气、攻防上限升至9999"
+                            else "生命、真气、攻防恢复原版上限", 2000)
+                    }
+                    "身法灵力吉运" -> {
+                        GameSettings.extendedStats = !GameSettings.extendedStats
+                        SaveLoadGame.playerDb.forEach { it.refreshSecondaryStats() }
+                        val limit = if (GameSettings.extendedStats) "255" else "原版"
+                        showMessage("身法、灵力、吉运上限设为$limit", 2000)
                     }
                     "查找键（功能键1）" -> {
                         // 直接执行查找指令（触发剧情 0-6）
@@ -283,6 +294,10 @@ class ScreenGameSettings(override val parent: GameNode) : BaseScreen {
                     }
                     "重置设置" -> {
                         GameSettings.resetToDefaults()
+                        SaveLoadGame.playerDb.forEach {
+                            it.refreshCombatStats()
+                            it.refreshSecondaryStats()
+                        }
                         showMessage("所有设置已重置为默认值并清除本地存储", 2000)
                     }
                     "返回" -> {

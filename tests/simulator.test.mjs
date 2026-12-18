@@ -593,14 +593,24 @@ test("ordinary healing skips the dead but revive magic raises them", () => {
         source.indexOf("MagicAuxiliary.$metadata$")
     );
     assert.ok(auxiliary, "MagicAuxiliary.use_qwqr58$ not found");
-    // The simplified path retains its one-point minimum. Native revival
-    // writes a 16-bit percentage only when the target has fallen.
+    // The simplified path retains its one-point minimum.
     assert.match(
         auxiliary,
         /if \(dst\.hp <= 0\) \{\s*println\([^)]*\);\s*dst\.hp = Typescript\.imul\(dst\.maxHP, this\.mHp_0\) \/ 100 \| 0;/
     );
     assert.match(auxiliary, /if \(dst\.hp <= 0\) \{\s*dst\.hp = 1;\s*\}/);
-    assert.match(auxiliary, /if \(dst\.isAlive\)\s*return;\s*dst\.hp = \(Typescript\.imul\(dst\.maxHP, this\.mHp_0\) & 65535\)/);
+    // Native revival only applies to fallen targets and keeps the 16-bit
+    // product when the HP/MP enhancement is off.
+    const { fmj, fighter, Player } = battle();
+    const target = fighter(Player);
+    target.maxHP = 999;
+    const revive = new fmj.magic.MagicAuxiliary();
+    revive.mHp_0 = 100;
+    revive.applyEffect_qpjxya$(target);
+    assert.equal(target.hp, 999);
+    target.hp = 0;
+    revive.applyEffect_qpjxya$(target);
+    assert.equal(target.hp, Math.floor(((999 * 100) & 65535) / 100));
 
     // Targeting matches: only the revive line (Auxiliary) can select a KO'd
     // ally (ignoreDead=false); Restore and every other help type keep the

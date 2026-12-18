@@ -40,9 +40,11 @@ object CombatRules {
 
     // GAM $3d033：同一个随机数分别按双方的幸运、身法取模。平手逃跑失败。
     fun canEscape(player: Player, monster: Monster, roll: Int): Boolean {
-        fun score(luck: Int, speed: Int) =
-            (roll % (luck + 1) + roll % (speed + 1)) and 255
-        return score(player.luck, player.speed) > score(monster.luck, monster.speed)
+        fun score(actor: FightingCharacter): Int {
+            val sum = roll % (actor.luck + 1) + roll % (actor.speed + 1)
+            return if (GameSettings.extendedStats && actor is Player) sum else sum and 255
+        }
+        return score(player) > score(monster)
     }
 
     // GAM $435d3：队首与怪物分别取模，再排除四的倍数。
@@ -54,14 +56,20 @@ object CombatRules {
         return player + 1 > monster
     }
 
+    // 原机百分比乘法只保留低 16 位。增强模式下 9999 × 100 必须先除再截断。
+    fun recoveryAmount(target: FightingCharacter, amount: Int, percent: Int): Int {
+        val product = amount * percent
+        return if (target is Player && GameSettings.enableEnhancedLimits) product / 100
+            else (product and 65535) / 100
+    }
+
     // GAM $2c065：全队共享百分比，倒下的角色只恢复到 1 点生命。
     fun recover(player: Player, percent: Int) {
         if (!player.isAlive) {
             player.hp = 1
             return
         }
-        fun gain(missing: Int) = ((missing * percent) and 65535) / 100
-        player.hp += gain(player.maxHP - player.hp)
-        if (player.mp < player.maxMP) player.mp += gain(player.maxMP - player.mp)
+        player.hp += recoveryAmount(player, player.maxHP - player.hp, percent)
+        if (player.mp < player.maxMP) player.mp += recoveryAmount(player, player.maxMP - player.mp, percent)
     }
 }

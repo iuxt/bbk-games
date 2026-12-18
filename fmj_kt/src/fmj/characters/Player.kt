@@ -1,6 +1,7 @@
 package fmj.characters
 
 import fmj.combat.actions.CalcDamage
+import fmj.config.GameSettings
 import fmj.goods.GoodsEquipment
 import fmj.goods.GoodsDecorations
 import fmj.goods.GoodsManage
@@ -65,6 +66,22 @@ class Player : FightingCharacter(), Coder {
     var totalSpeed: Int = 0
     var totalLingli: Int = 0
     var totalLuck: Int = 0
+
+    internal fun refreshCombatStats() {
+        attack = totalAttack
+        defend = totalDefend
+    }
+
+    internal fun refreshSecondaryStats() {
+        speed = totalSpeed
+        lingli = totalLingli
+        luck = totalLuck
+    }
+
+    // 原机生命、真气的成长上限固定为 999。已有的高数值（ROM 或装备）
+    // 不应因为结算无关的属性而被削减。
+    internal fun resourceLimit(current: Int): Int =
+        maxOf(current, if (GameSettings.enableEnhancedLimits) 9999 else 999)
 
     var privateLearntMagics = arrayListOf<BaseMagic>()
 
@@ -249,18 +266,16 @@ class Player : FightingCharacter(), Coder {
         mp = get2BytesInt(buf, offset + 0x2c)
         attack = get2BytesInt(buf, offset + 0x2e)
         defend = get2BytesInt(buf, offset + 0x30)
-        speed = buf[offset + 0x36].toInt() and 0xff
-        lingli = buf[offset + 0x37].toInt() and 0xff
-        luck = buf[offset + 0x38].toInt() and 0xff
+        totalSpeed = buf[offset + 0x36].toInt() and 0xff
+        totalLingli = buf[offset + 0x37].toInt() and 0xff
+        totalLuck = buf[offset + 0x38].toInt() and 0xff
+        refreshSecondaryStats()
 
         // 初始化总属性值（这里还包含了装备的加成，但我们暂时这样初始化）
         totalMaxHP = maxHP
         totalMaxMP = maxMP
         totalAttack = attack
         totalDefend = defend
-        totalSpeed = speed
-        totalLingli = lingli
-        totalLuck = luck
         currentExp = get2BytesInt(buf, offset + 0x32)
         val levelupRes = DatLib.getRes(DatLib.ResType.MLR, 2, index, true)
         levelupChain = if (levelupRes is ResLevelupChain) levelupRes else ResLevelupChain()
@@ -472,8 +487,14 @@ class Player : FightingCharacter(), Coder {
         canvas.drawLine(37, 10, 37, 87, Util.sBlackPaint)
         if (page == 0) {
             TextRender.drawText(canvas, "等级   $level", 41, 4)
-            TextRender.drawText(canvas, "生命   $hp/$maxHP", 41, 23)
-            TextRender.drawText(canvas, "真气   $mp/$maxMP", 41, 41)
+            // 右栏只有 119 像素，四位数的当前值和上限同时出现时缩短间距。
+            fun resource(label: String, value: Int, limit: Int, y: Int) {
+                val numbers = "$value/$limit"
+                val gap = " ".repeat((10 - numbers.length).coerceIn(0, 3))
+                TextRender.drawText(canvas, "$label$gap$numbers", 41, y)
+            }
+            resource("生命", hp, maxHP, 23)
+            resource("真气", mp, maxMP, 41)
             TextRender.drawText(canvas, "攻击力 $attack", 41, 59)
             TextRender.drawText(canvas, "防御力 $defend", 41, 77)
         } else if (page == 1) {
@@ -483,7 +504,7 @@ class Player : FightingCharacter(), Coder {
             Util.drawSmallNum(canvas, nextExp, 97 + w + 9, 10)
             TextRender.drawText(canvas, "身法   $speed", 41, 23)
             TextRender.drawText(canvas, "灵力   $lingli", 41, 41)
-            TextRender.drawText(canvas, "幸运   $luck", 41, 59)
+            TextRender.drawText(canvas, "吉运   $luck", 41, 59)
             val sb = StringBuilder("免疫   ")
             val tmp = StringBuilder()
             if (hasBuff(FightingCharacter.BUFF_MASK_DU)) tmp.append('毒')
@@ -520,7 +541,7 @@ class Player : FightingCharacter(), Coder {
                 it.learnNum = peak
             }
         }
-        rawStatWrite = coder.version >= 7 && fmj.config.GameSettings.useOriginalDamageFormula
+        rawStatWrite = coder.version >= 7 && GameSettings.useOriginalDamageFormula
         maxHP = coder.readInt()
         hp = coder.readInt()
         maxMP = coder.readInt()
@@ -576,7 +597,13 @@ class Player : FightingCharacter(), Coder {
             totalSpeed = readTotal(speed)
             totalLingli = readTotal(lingli)
             totalLuck = readTotal(luck)
-            
+            // v6 起存档另存了换装前后的真实总值，读档即恢复旧上限隐藏的部分。
+            if (GameSettings.extendedStats) refreshSecondaryStats()
+            if (GameSettings.enableEnhancedLimits && coder.version >= 7) {
+                if (attack == 999) attack = totalAttack
+                if (defend == 999) defend = totalDefend
+            }
+
             // 确保总值不小于当前值
             if (totalMaxHP < maxHP) totalMaxHP = maxHP
             if (totalMaxMP < maxMP) totalMaxMP = maxMP
@@ -694,6 +721,19 @@ class Player : FightingCharacter(), Coder {
             !add && type >= 15 -> type + 8
             else -> type
         }
+        // 扩展模式按有符号增量加到总值，不让 255 + 1 回绕成 0，
+        // 也不让剧情加点覆盖当前装备超出上限的部分。
+        if (add && GameSettings.extendedStats && (field == 3 || field == 7 || field == 8)) {
+            when (field) {
+                3 -> totalSpeed = changeStat(totalSpeed, operand)
+                7 -> totalLingli = changeStat(totalLingli, operand)
+                8 -> totalLuck = changeStat(totalLuck, operand)
+            }
+            refreshSecondaryStats()
+            return
+        }
+        val hpLimit = resourceLimit(maxHP)
+        val mpLimit = resourceLimit(maxMP)
         val mask = if (field in 1..2 || field in 4..6 || field >= 23) 65535 else 255
         val value = (operand + if (add) scriptAttribute(field) else 0) and mask
         rawStatWrite = !clamp
@@ -731,8 +771,8 @@ class Player : FightingCharacter(), Coder {
             rawStatWrite = false
         }
         if (clamp) {
-            if (maxHP > 999) { maxHP = 999; totalMaxHP = maxHP }
-            if (maxMP > 999) { maxMP = 999; totalMaxMP = maxMP }
+            if (maxHP > hpLimit) { maxHP = hpLimit; totalMaxHP = maxHP }
+            if (maxMP > mpLimit) { maxMP = mpLimit; totalMaxMP = maxMP }
             if (hp > maxHP) hp = maxHP
             if (mp > maxMP) mp = maxMP
             if (attack > playerCombatLimit) { attack = playerCombatLimit; totalAttack = attack }
@@ -786,10 +826,11 @@ class Player : FightingCharacter(), Coder {
         val gains = chain.victoryGains(level, target, CalcDamage.roll())
         wrappedNextExp = chain.wrappedNextExp(level, target)
         level = target
-        totalMaxHP = ((totalMaxHP + gains[0]) and 65535).coerceAtMost(999)
-        totalMaxMP = ((totalMaxMP + gains[1]) and 65535).coerceAtMost(999)
+        totalMaxHP = ((totalMaxHP + gains[0]) and 65535).coerceAtMost(resourceLimit(maxHP))
+        totalMaxMP = ((totalMaxMP + gains[1]) and 65535).coerceAtMost(resourceLimit(maxMP))
         // 字段先按原机位宽写回，再受角色上限约束。未溢出时保留装备的隐藏加成。
         fun add(visible: Int, total: Int, gain: Int, mask: Int): Int {
+            if (mask == 255 && GameSettings.extendedStats) return changeStat(total, gain)
             val next = visible + gain
             return if (next in 0..mask) total + gain else next and mask
         }
@@ -800,11 +841,8 @@ class Player : FightingCharacter(), Coder {
         totalLuck = add(luck, totalLuck, gains[6], 255)
         maxHP = totalMaxHP
         maxMP = totalMaxMP
-        attack = totalAttack
-        defend = totalDefend
-        speed = totalSpeed
-        lingli = totalLingli
-        luck = totalLuck
+        refreshCombatStats()
+        refreshSecondaryStats()
         hp = maxHP
         mp = maxMP
         magicChain?.learnNum = chain.getLearnMagicNum(level)
@@ -834,18 +872,15 @@ class Player : FightingCharacter(), Coder {
         p.totalMaxMP += mpIncrease
         p.totalAttack += attackIncrease
         p.totalDefend += defendIncrease
-        p.totalSpeed += speedIncrease
-        p.totalLingli += lingliIncrease
-        p.totalLuck += luckIncrease
+        p.totalSpeed = changeStat(p.totalSpeed, speedIncrease)
+        p.totalLingli = changeStat(p.totalLingli, lingliIncrease)
+        p.totalLuck = changeStat(p.totalLuck, luckIncrease)
 
         // 应用到实际属性（受限制）
         p.maxHP = p.totalMaxHP
         p.maxMP = p.totalMaxMP
-        p.attack = p.totalAttack
-        p.defend = p.totalDefend
-        p.speed = p.totalSpeed
-        p.lingli = p.totalLingli
-        p.luck = p.totalLuck
+        p.refreshCombatStats()
+        p.refreshSecondaryStats()
 
         p.hp = p.maxHP
         p.mp = p.maxMP
@@ -859,6 +894,11 @@ class Player : FightingCharacter(), Coder {
     }
 
     companion object {
+        // 装备可以让总值暂时超过 255 或小于零，永久增减不能吞掉这部分差额。
+        internal fun changeStat(total: Int, delta: Int): Int =
+            if (GameSettings.extendedStats) (total + delta).coerceIn(minOf(total, 0), maxOf(total, 255))
+            else total + delta
+
         /** 装备界面从左至右的装备类型号 */
         val sEquipTypes = intArrayOf(6, 6, 5, 3, 7, 2, 4, 1)
 

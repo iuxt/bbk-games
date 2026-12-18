@@ -39,10 +39,11 @@ class GoodsMedicineChg4Ever : BaseGoods(), IEatMedicine {
         // 老版和完美版按字段位宽回绕，1.3 等版本先将负值归零。
         val wrap = version.legacy || version == CombatVersion.PERFECT
         fun change(total: Int, visible: Int, delta: Int, mask: Int): Int {
+            if (mask == 255 && GameSettings.extendedStats) return Player.changeStat(total, delta)
             if (!native) return total + delta
             val next = visible + delta
             if (next in 0..mask) return total + delta
-            val limit = if (mask == 255) version.statLimit else version.combatLimit
+            val limit = if (mask == 255) player.playerStatLimit else player.playerCombatLimit
             return if (wrap) (next and mask).coerceAtMost(limit) else next.coerceIn(0, limit)
         }
         player.totalMaxMP = change(player.totalMaxMP, player.maxMP, mMpMax, 65535)
@@ -54,17 +55,14 @@ class GoodsMedicineChg4Ever : BaseGoods(), IEatMedicine {
         player.totalLuck = change(player.totalLuck, player.luck, mLuck, 255)
 
         if (native) {
-            player.totalMaxHP = player.totalMaxHP.coerceIn(0, 999)
-            player.totalMaxMP = player.totalMaxMP.coerceIn(0, 999)
+            player.totalMaxHP = player.totalMaxHP.coerceIn(0, player.resourceLimit(player.maxHP))
+            player.totalMaxMP = player.totalMaxMP.coerceIn(0, player.resourceLimit(player.maxMP))
         }
         // 应用到实际属性（受限制）
         player.maxMP = player.totalMaxMP
         player.maxHP = player.totalMaxHP
-        player.defend = player.totalDefend
-        player.attack = player.totalAttack
-        player.lingli = player.totalLingli
-        player.speed = player.totalSpeed
-        player.luck = player.totalLuck
+        player.refreshCombatStats()
+        player.refreshSecondaryStats()
         if (native) {
             if (player.mp > player.maxMP) player.mp = player.maxMP
             health(cures, player.debuff)

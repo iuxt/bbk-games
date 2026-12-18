@@ -13,9 +13,7 @@ import { fileURLToPath } from "node:url";
 //       p.speed = p.speed + this.mSpeed;   // putOn
 //       p.speed = p.speed - this.mSpeed;   // takeOff
 //   But assigning triggers the setter, which CLAMPS the value to an upper
-//   bound (FightingCharacter prototype; nowadays the limit comes from
-//   GameSettings.enableEnhancedLimits — 99/127 for speed-class stats,
-//   999/9999 for attack-class stats):
+//   bound (historical limits below, prior to the 255 option):
 //       speed  -> min(99, s)    lingli -> min(99, l)
 //       luck   -> min(99, l)    attack -> min(999, at)
 //       defend -> min(999, d)   maxMP  -> min(999, maxMP)
@@ -174,9 +172,8 @@ function methodBody(src, name) {
     assert.fail(`unterminated method body for ${name}`);
 }
 
-// The six stats whose VISIBLE setters clamp to an upper bound (speed-class
-// <= 99/127, attack-class <= 999/9999, per GameSettings.enableEnhancedLimits)
-// and are adjusted by equipment wear/remove. Reversibility no longer lives in
+// Equipment bonuses and their historical caps. The live 255 limit is
+// exercised in test_rpg_extended_stats.test.mjs. Reversibility no longer lives in
 // the setters — it lives in putOn/takeOff's total* accumulators: putOn adds
 // the bonus to the plain accumulator, takeOff subtracts it, and both publish
 // the visible value from the accumulator, so the pair stays an exact inverse

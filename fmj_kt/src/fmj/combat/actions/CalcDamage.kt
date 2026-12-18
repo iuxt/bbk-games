@@ -41,7 +41,11 @@ object CalcDamage {
         }
         if (!checkMiss) return false
         val bonus = if (magic) 20 else 50
-        val gap = ((dst.computedSpeed + bonus) and 255) - (src.computedSpeed and 255)
+        fun speed(actor: FightingCharacter, extra: Int): Int {
+            val value = actor.computedSpeed + extra
+            return if (GameSettings.extendedStats && actor is Player) value else value and 255
+        }
+        val gap = speed(dst, bonus) - speed(src, 0)
         if (magic || version == CombatVersion.PERFECT) return roll % 100 < gap
         val threshold = if (gap > 0) gap else 10
         return roll % 200 < threshold
@@ -75,23 +79,31 @@ object CalcDamage {
     // 每一步均写回 16 位，下一步基于新值计算。怪物扣玩家真气时先减怪物灵力再加玩家灵力。
     fun magic(base: Int, src: FightingCharacter, dst: FightingCharacter, roll: Int, mp: Boolean, guard: Boolean): Int {
         val rules = version
-        fun spirit(value: Int, stat: Int) =
-            if (rules.legacy) ((value * stat) and 65535) / 100 else stat * (value shr rules.spiritShift)
-
         if (base == 0) return 0
+        // 超过 99 的玩家灵力可能使减伤大于原伤害，按无符号数回绕会反而秒杀。
+        val wide = GameSettings.extendedStats &&
+            ((src is Player && src.lingli > 99) || (dst is Player && dst.lingli > 99))
+        fun spirit(value: Int, stat: Int) = when {
+            !rules.legacy -> stat * (value shr rules.spiritShift)
+            wide -> value * stat / 100
+            else -> ((value * stat) and 65535) / 100
+        }
+        fun word(value: Int) = if (wide) value.coerceIn(0, 65535) else value and 65535
+
         var n = base
         var previous = 0
         if (mp && dst is Player) {
-            n = (n - spirit(n, src.lingli)) and 65535
-            n = (n + spirit(n, dst.lingli)) and 65535
+            n = word(n - spirit(n, src.lingli))
+            n = word(n + spirit(n, dst.lingli))
         } else {
-            n = (n + spirit(n, src.lingli)) and 65535
+            n = word(n + spirit(n, src.lingli))
             previous = if (rules.legacy) ((n * dst.lingli) and 65535) % 100 else n
-            n = (n - spirit(n, dst.lingli)) and 65535
+            n = word(n - spirit(n, dst.lingli))
         }
+        if (wide && n == 0) return 0
         // 灵力恰好抵消时，固件取模的零除分支沿用上一步的寄存器。
         val remainder = if (n > 0) roll % n else if (roll != 0) previous else 0
-        n = (n + (remainder shr 4)) and 65535
+        n = word(n + (remainder shr 4))
         return if (!mp && guard) n - (n shr 2) else n
     }
 }

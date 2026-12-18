@@ -32,7 +32,9 @@ abstract class Action {
                 is ActionUseItemAll -> goods.type in 9..10
                 else -> false
             }
-            return (if (fast) speed + (speed shr 1) else speed) and 255
+            val priority = if (fast) speed + (speed shr 1) else speed
+            // 高身法叠加加速或回复指令后可超过一个字节。
+            return if (GameSettings.extendedStats && mAttacker is Player) priority else priority and 255
         }
 
     open val isAttackerActionable: Boolean

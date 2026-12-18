@@ -257,6 +257,7 @@ test("6502 对照药品、攻击与辅助法术、临时属性、怪物选招选
         const gam = readFileSync("eebbk/roms/"+name+".gam");
         const lib = libs.get(name)?.lib ?? extractLibFromGam(gam);
         const ctx = battle(lib);
+        ctx.settings.extendedStats = false; // 6502 对照使用该版本原生上限。
         const rows = cases(lib, name);
         const input = Buffer.concat([firmware,gam.subarray(0x8000,0xc000),gam.subarray(0x20000,0x44000),
             Buffer.from(rows.map(row => row.join(" ")).join("\n")+"\n")]);
@@ -407,6 +408,9 @@ test("脚本读写异常回合、免疫、合击和每回合回复，读档后�
     q.mp = 10;
     new ctx.fmj.combat.actions.AwardAndPunishPostAction(team,true);
     assert.deepEqual([q.hp,q.mp],[41,31]);
+    scriptVM(ctx,q)(60,3,0);
+    assert.equal(q.speed,150);
+    ctx.settings.extendedStats = false;
     scriptVM(ctx,q)(60,3,0);
     assert.equal(q.speed,99);
 });
