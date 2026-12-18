@@ -3,13 +3,11 @@ package fmj.combat.actions
 import fmj.characters.FightingCharacter
 import fmj.characters.Player
 import fmj.combat.anim.Animation
-import fmj.combat.anim.RaiseAnimation
 import fmj.graphics.Util
 import fmj.lib.ResSrs
 import fmj.magic.BaseMagic
 import fmj.magic.MagicAttack
 import fmj.magic.MagicSpecial
-import fmj.views.BaseScreen
 
 import graphics.Canvas
 
@@ -20,7 +18,6 @@ class ActionMagicAttackOne(attacker: FightingCharacter, target: FightingCharacte
     private var mState = 1
 
     private var mAni: ResSrs? = null
-    private var nativeAnimation = false
 
     private var mAniX: Int = 0
     private var mAniY: Int = 0
@@ -41,18 +38,14 @@ class ActionMagicAttackOne(attacker: FightingCharacter, target: FightingCharacte
         ox = attacker.combatX
         oy = attacker.combatY
         mAni = magic.magicAni
-        nativeAnimation = (magic as? MagicAttack)?.usesNativeAnimation == true
-        if (nativeAnimation) {
-            mAni?.startNativeSpell(target is Player, opponents.indexOf(target))
-        } else {
-            mAni?.start()
-            mAni?.setIteratorNum(2)
+        mAni?.startSpell(attacker is Player, target is Player, opponents.indexOf(target))
+        if (mAni?.isNativeSpell != true) {
+            mAniX = target.combatX
+            mAniY = target.combatY - target.fightingSprite!!.height / 2
         }
         if (magic is MagicAttack) {
             magic.useSingle(attacker, target, opponents)
         }
-        mAniX = target.combatX
-        mAniY = target.combatY - target.fightingSprite!!.height / 2
 
         mRaiseAnimations.add(target.diffToAnimation())
         mRaiseAnimations.add(attacker.diffToAnimation())
@@ -88,7 +81,7 @@ class ActionMagicAttackOne(attacker: FightingCharacter, target: FightingCharacte
                 mState = STATE_ANI
             }
 
-            STATE_ANI -> if (mAni?.let { if (nativeAnimation) it.updateNativeSpell(delta) else it.update(delta) } != true) {
+            STATE_ANI -> if (mAni?.update(delta) != true) {
                 mState = STATE_AFT
                 if (mAttacker is Player) {
                     (mAttacker as Player).setFrameByState()
@@ -120,7 +113,7 @@ class ActionMagicAttackOne(attacker: FightingCharacter, target: FightingCharacte
 
     override fun draw(canvas: Canvas) {
         when (mState) {
-            STATE_ANI -> if (nativeAnimation) mAni?.drawNativeSpell(canvas)
+            STATE_ANI -> if (mAni?.isNativeSpell == true) mAni?.drawNativeSpell(canvas)
                          else mAni?.drawAbsolutely(canvas, mAniX, mAniY)
             STATE_AFT -> drawRaiseAnimation(canvas)
             STATE_TIP -> tip?.draw(canvas)

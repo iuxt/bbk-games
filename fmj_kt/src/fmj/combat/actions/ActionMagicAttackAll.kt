@@ -17,7 +17,6 @@ class ActionMagicAttackAll(attacker: FightingCharacter,
     private var mState = 1
 
     private var mAni: ResSrs? = null
-    private var nativeAnimation = false
     
     // 动画显示位置
     private var mAnix: Int = 0
@@ -40,12 +39,8 @@ class ActionMagicAttackAll(attacker: FightingCharacter,
         ox = attacker.combatX
         oy = attacker.combatY
         mAni = magic.magicAni
-        nativeAnimation = magic.usesNativeAnimation
-        if (nativeAnimation) {
-            mAni?.startNativeSpell(mTargets.firstOrNull() is Player, null)
-        } else {
-            mAni?.start()
-            mAni?.setIteratorNum(2)
+        mAni?.startSpell(attacker is Player, mTargets.firstOrNull() is Player, null)
+        if (mAni?.isNativeSpell != true) {
             setFormationAnchor()
         }
 
@@ -103,7 +98,7 @@ class ActionMagicAttackAll(attacker: FightingCharacter,
                 mState = STATE_ANI
             }
 
-            STATE_ANI -> if (mAni?.let { if (nativeAnimation) it.updateNativeSpell(delta) else it.update(delta) } != true) {
+            STATE_ANI -> if (mAni?.update(delta) != true) {
                 mState = STATE_AFT
                 if (mAttacker is Player) {
                     (mAttacker as Player).setFrameByState()
@@ -140,7 +135,7 @@ class ActionMagicAttackAll(attacker: FightingCharacter,
     override fun draw(canvas: Canvas) {
         super.draw(canvas)
         if (mState == STATE_ANI) {
-            if (nativeAnimation) mAni?.drawNativeSpell(canvas)
+            if (mAni?.isNativeSpell == true) mAni?.drawNativeSpell(canvas)
             else mAni?.drawAtTarget(canvas, mAnix, mAniy)
         } else if (mState == STATE_AFT) {
             drawRaiseAnimation(canvas)

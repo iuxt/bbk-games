@@ -322,13 +322,9 @@ test("all-target magic anchors its fallback effect on the target formation", () 
     assert.doesNotMatch(draw, /draw_2g4tob\$\(canvas, 0, 0\)/);
 });
 
-test("single-target help, throw and use-item effects render at the target anchor", () => {
-    // The climax-anchor heuristic (drawAtTarget via BBKSrsAnchor.compute) placed
-    // spell/item particle bursts off the target. Single-target help magic,
-    // thrown weapons and used items revert to the device-accurate behaviour:
-    // anchor the authored frame 0 at the target's top-centre
-    // (combatX, combatY - height/2) via drawAbsolutely, matching
-    // ActionMagicAttackOne and ActionCoopMagic.
+test("single-target help fallback, throw and use-item effects render at the target anchor", () => {
+    // Invalid SRS ranges retain the older help effect. Valid spells are
+    // checked against the native player in test_rpg_spell_animation.test.mjs.
     const source = readFileSync(new URL("../rpg/core.js", import.meta.url), "utf8");
 
     // All single-target effects must anchor frame 0 at the target top-centre,
@@ -383,7 +379,7 @@ test("single-target help, throw and use-item effects render at the target anchor
     }
 });
 
-test("multi-target healing still aligns via the shared SRS anchor", () => {
+test("multi-target healing fallback still aligns via the shared SRS anchor", () => {
     const source = readFileSync(new URL("../rpg/core.js", import.meta.url), "utf8");
     const appSource = readFileSync(new URL("../rpg/app.js", import.meta.url), "utf8");
     const preproccess = source.slice(
@@ -443,7 +439,7 @@ test("multi-target healing still aligns via the shared SRS anchor", () => {
     );
 });
 
-test("fewer-target healing crops only authored three-column SRS groups", () => {
+test("healing fallback crops only authored three-column SRS groups", () => {
     const source = readFileSync(new URL("../rpg/core.js", import.meta.url), "utf8");
     const groupAnimation = readSrs("fmj_zsb.lib", 2, 11);
     const temporalAnimation = readSrs("fl.lib", 2, 5);
@@ -759,7 +755,7 @@ test("FML flying-sword anchor uses the shared visual centre", () => {
     );
 });
 
-test("佛光普照 aligns its authored group with the current player formation", () => {
+test("佛光普照 geometry exercises the fallback anchor calculation", () => {
     const source = readFileSync(new URL("../rpg/core.js", import.meta.url), "utf8");
     const animation = readSrs("fmj_zsb.lib", 2, 11);
     const targetCenter = {

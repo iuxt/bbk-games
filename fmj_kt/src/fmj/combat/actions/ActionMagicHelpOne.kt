@@ -8,7 +8,8 @@ import fmj.magic.BaseMagic
 import graphics.Canvas
 
 class ActionMagicHelpOne(attacker: FightingCharacter,
-                         target: FightingCharacter, internal var magic: BaseMagic) : ActionSingleTarget(attacker, target) {
+                         target: FightingCharacter, internal var magic: BaseMagic,
+                         private val allies: List<FightingCharacter> = listOf(target)) : ActionSingleTarget(attacker, target) {
     
     init {
         println("ActionMagicHelpOne: 创建动作，施术者: ${attacker.name}, 目标: ${target.name} (HP: ${target.hp}/${target.maxHP}), 魔法: ${magic.magicName}")
@@ -31,11 +32,11 @@ class ActionMagicHelpOne(attacker: FightingCharacter,
         ox = mAttacker!!.combatX
         oy = mAttacker!!.combatY
         mAni = magic.magicAni!!
-        mAni.start()
-        mAni.setIteratorNum(2)
-        // 治疗魔法的动画应该显示在目标位置（被治疗者）
-        mAnix = mTarget.combatX
-        mAniy = mTarget.combatY - mTarget.fightingSprite!!.height / 2
+        mAni.startSpell(mAttacker is Player, mTarget is Player, allies.indexOf(mTarget))
+        if (!mAni.isNativeSpell) {
+            mAnix = mTarget.combatX
+            mAniy = mTarget.combatY - mTarget.fightingSprite!!.height / 2
+        }
         val ohp = mTarget.hp
         println("ActionMagicHelpOne: 即将调用 magic.use，目标确认: ${mTarget.name} (HP: ${mTarget.hp})")
         magic.use(mAttacker!!, mTarget)
@@ -72,7 +73,8 @@ class ActionMagicHelpOne(attacker: FightingCharacter,
 
     override fun draw(canvas: Canvas) {
         if (mState == STATE_ANI) {
-            mAni.drawAbsolutely(canvas, mAnix, mAniy)
+            if (mAni.isNativeSpell) mAni.drawNativeSpell(canvas)
+            else mAni.drawAbsolutely(canvas, mAnix, mAniy)
         } else if (mState == STATE_AFT) {
             drawRaiseAnimation(canvas)
         }

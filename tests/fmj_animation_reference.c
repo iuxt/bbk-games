@@ -1,10 +1,10 @@
-// 伏魔记 1.3: observe the original SRS player at $0d0c5 and render the
+// 伏魔记 (addresses for 1.3): observe the original SRS player at $0d0c5 and render the
 // currently visible frames with its masked LCD blitter at $18000.
 #include "fmj_cpu.h"
 #include <stdlib.h>
 
 enum { ARGS = 0x3f00, LCD = 0x4000, IMAGE_TABLE = 0x4800, SRS = 0x9000 };
-static uint8_t player_code[0x4000], blitter[0x4000], opaque_blitter[0x4000], formation[0x4000];
+static uint8_t commands[0x4000], player_code[0x4000], blitter[0x4000], opaque_blitter[0x4000], formation[0x4000];
 
 static s6502_t cpu_at(int address, int a) {
     put_word(0x28, ARGS);
@@ -76,31 +76,66 @@ int main(void) {
         fread(player_code, sizeof player_code, 1, stdin) != 1 ||
         fread(blitter, sizeof blitter, 1, stdin) != 1 ||
         fread(opaque_blitter, sizeof opaque_blitter, 1, stdin) != 1 ||
-        fread(formation, sizeof formation, 1, stdin) != 1) return 1;
+        fread(formation, sizeof formation, 1, stdin) != 1 ||
+        fread(commands, sizeof commands, 1, stdin) != 1) return 1;
 
-    const uint8_t tick_start = player_code[0x170f];
-    player_code[0x170f] = 0; // Stop at the SRS loop, before the next rendering pass.
+    // 1.0 and 1.2 use shorter stack frames and a later formation routine.
+    const int legacy = !memcmp(commands + 0x11a9, "\xa9\xc8\x85\x23", 4);
+    const int dispatch = legacy ? 0x61a9 : 0x612a;
+    const int formation_entry = legacy ? 0x7f8c : 0x7e7b;
+    // Resource lookup operand, tick loop and LCD pointer vary by build.
+    const int lookup = 0x8f00 + player_code[0x111f];
+    const int lcd_pointer = blitter[0x22] | blitter[0x23] << 8;
+    const int tick = lookup == 0x8f3d ? 0x6729 : player_code[0x170f] == 0xa0 ? 0x670f : 0x676a;
+    const uint8_t tick_start = player_code[tick - 0x5000];
+    player_code[tick - 0x5000] = 0; // Stop at the SRS loop, before the next rendering pass.
     ram[0xd2f6] = ram[0xe889] = 0;
 
-    uint8_t input[2];
+    uint8_t input[3];
     while (fread(input, sizeof input, 1, stdin) == 1) {
         if (fread(ram + SRS, 0x3000, 1, stdin) != 1) return 2;
         memset(ram, 0, 0x5000);
         ram[0x4ff0] = 0x60;
-        put_word(0x1938, LCD);
-        memcpy(ram + 0x5000, formation, sizeof formation);
-        put_word(ARGS, 0x2500);
-        put_word(ARGS + 2, 0x2501);
-        ram[ARGS + 4] = input[0];
-        s6502_t cpu = cpu_at(0x7e7b, input[1]);
-        s6502_exec(&cpu, 500000);
-        if (cpu.pc != 0x401) return 3;
-
+        put_word(lcd_pointer, LCD);
+        s6502_t cpu;
+        int x = 0, y = 0, use_formation = 1;
+        if (input[2]) {
+            // Run the player's actual offset decision up to its first far
+            // call. This may invoke the SRS player directly, skipping $7e7b.
+            memcpy(ram + 0x5000, commands, sizeof commands);
+            const int locals = ARGS + (legacy ? 0x16 : 0x18);
+            ram[locals] = input[1]; // target slot
+            ram[locals + 2] = input[0]; // target side
+            ram[locals + 5] = ram[SRS + 1];
+            cpu = cpu_at(dispatch, 0);
+            s6502_exec(&cpu, 500000);
+            if (cpu.pc != 0xd2f7) return 7;
+            int dest = word(word(0x26)), sp = word(0x28);
+            if (dest == 0x60c5) {
+                use_formation = 0;
+                x = ram[sp + 2];
+                y = ram[sp + 3];
+            } else if (dest != formation_entry || cpu.ac != input[1] || ram[sp + 4] != input[0]) {
+                fprintf(stderr, "unexpected formation call %04x for SRS %d\n", dest, ram[SRS + 1]);
+                return 8;
+            }
+        }
+        if (use_formation) {
+            memcpy(ram + 0x5000, formation, sizeof formation);
+            put_word(ARGS, 0x2500);
+            put_word(ARGS + 2, 0x2501);
+            ram[ARGS + 4] = input[0];
+            cpu = cpu_at(formation_entry, input[1]);
+            s6502_exec(&cpu, 500000);
+            if (cpu.pc != 0x401) return 3;
+            x = ram[0x2500];
+            y = ram[0x2501];
+        }
         ram[ARGS] = ram[SRS + 1];
         ram[ARGS + 1] = 2;
-        ram[ARGS + 2] = ram[0x2500];
-        ram[ARGS + 3] = ram[0x2501];
-        printf("%d %d", (int8_t)ram[0x2500], (int8_t)ram[0x2501]);
+        ram[ARGS + 2] = x;
+        ram[ARGS + 3] = y;
+        printf("%d %d", (int8_t)x, (int8_t)y);
         memcpy(ram + 0x5000, player_code, sizeof player_code);
         cpu = cpu_at(0x60c5, 2);
         int heap = 0x3000;
@@ -109,17 +144,17 @@ int main(void) {
             s6502_exec(&cpu, 500000);
             int sp = word(0x28);
             if (cpu.pc == 0x401) break;
-            if (cpu.pc == 0x6710) {
+            if (cpu.pc == tick + 1) {
                 printf(" %u", visible_pixels(sp));
-                ram[0x670f] = tick_start;
-                cpu.pc = 0x670f;
+                ram[tick] = tick_start;
+                cpu.pc = tick;
                 s6502_exec(&cpu, 1);
-                ram[0x670f] = 0;
+                ram[tick] = 0;
                 continue;
             }
             if (cpu.pc == 0xd2f7) {
                 int call = word(0x26);
-                if (call == 0x8f0a) put_word(0x20, SRS);
+                if (call == lookup) put_word(0x20, SRS);
                 else if (call == 0xe947) {
                     put_word(0x20, heap);
                     heap += word(sp);

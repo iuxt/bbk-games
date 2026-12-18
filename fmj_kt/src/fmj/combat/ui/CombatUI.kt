@@ -314,7 +314,7 @@ class CombatUI(override val parent: GameNode,
                                                     override fun onCharacterSelected(fc: FightingCharacter) {
                                                         val player = selectedPlayer ?: return
                                                         onActionSelected(ActionMagicHelpOne(player,
-                                                                fc, magic))
+                                                                fc, magic, mPlayerList))
                                                     }
                                                 }, ignoreDead))
                                             }

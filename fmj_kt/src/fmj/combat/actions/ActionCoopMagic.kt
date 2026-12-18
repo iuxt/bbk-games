@@ -82,14 +82,6 @@ class ActionCoopMagic private constructor(
             dxy!![i][1] /= MOV_FRAME.toFloat()
         }
 
-        if (isSingleTarget) {
-            mAniX = mMonster.combatX
-            mAniY = mMonster.combatY - mMonster.fightingSprite!!.height / 2
-        } else {
-            mAniY = 0
-            mAniX = mAniY
-        }
-
         mAni = if (magic == null) {
             val aniRes = DatLib.getRes(DatLib.ResType.SRS, 2, 240, false)
             if (aniRes is ResSrs) aniRes else {
@@ -133,9 +125,16 @@ class ActionCoopMagic private constructor(
         }
         mMonsters.forEach { mRaiseAnimations.add(it.diffToAnimation()) }
         mActors.forEach { mRaiseAnimations.add(it.diffToAnimation()) }
-        if (magic?.usesNativeAnimation == true) {
-            mAni.startNativeSpell(false, if (isSingleTarget) opponents.indexOf(mMonster) else null)
-        } else mAni.start()
+        if (magic != null) {
+            mAni.startSpell(castByPlayer = true, targetsPlayers = false,
+                slot = if (isSingleTarget) opponents.indexOf(mMonster) else null)
+        } else {
+            mAni.start()
+        }
+        if (!mAni.isNativeSpell && isSingleTarget) {
+            mAniX = mMonster.combatX
+            mAniY = mMonster.combatY - mMonster.fightingSprite!!.height / 2
+        }
     }
 
     override fun update(delta: Long): Boolean {
@@ -163,7 +162,7 @@ class ActionCoopMagic private constructor(
                 mState = STATE_ANI
             }
 
-            STATE_ANI -> if (!(if (magic?.usesNativeAnimation == true) mAni.updateNativeSpell(delta) else mAni.update(delta))) {
+            STATE_ANI -> if (!mAni.update(delta)) {
                 mState = STATE_AFT
                 for (i in mActors.indices) {
                     mActors[i].setFrameByState()
@@ -180,7 +179,7 @@ class ActionCoopMagic private constructor(
 
     override fun draw(canvas: Canvas) {
         when (mState) {
-            STATE_ANI -> if (magic?.usesNativeAnimation == true) mAni.drawNativeSpell(canvas)
+            STATE_ANI -> if (mAni.isNativeSpell) mAni.drawNativeSpell(canvas)
                          else mAni.drawAbsolutely(canvas, mAniX, mAniY)
             STATE_AFT -> drawRaiseAnimation(canvas)
         }

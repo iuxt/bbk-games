@@ -68370,9 +68370,9 @@ window["game.core"] = function(_, Typescript) {
   var toShort = Typescript.toShort;
   var firstOrNull_0 = Typescript.typescript.collections.firstOrNull_us0mfu$;
   var getOrNull_0 = Typescript.typescript.collections.getOrNull_mrm5p$;
+  var get_indices_2 = Typescript.typescript.collections.get_indices_m7z4lg$;
   var getOrNull_1 = Typescript.typescript.collections.getOrNull_8ujjk8$;
   var coerceAtLeast = Typescript.typescript.ranges.coerceAtLeast_dqglrj$;
-  var get_indices_2 = Typescript.typescript.collections.get_indices_m7z4lg$;
   var step = Typescript.typescript.ranges.step_xsgg7u$;
   var copyOfRange = Typescript.typescript.collections.copyOfRange_ietg8x$;
   var singleOrNull = Typescript.typescript.collections.singleOrNull_2p1efm$;
@@ -73520,7 +73520,7 @@ window["game.core"] = function(_, Typescript) {
         CombatRules_getInstance().guarded_qwqr58$(monster, player);
       else
         CalcDamage_getInstance().roll();
-      return new ActionMagicHelpOne(monster, target_0, magic);
+      return new ActionMagicHelpOne(monster, target_0, magic, this.mMonsterList_0);
     }
     if (Typescript.isType(magic, MagicAttack) && magic.isForAll)
       return new ActionMagicAttackAll(monster, this.mPlayerList_0, magic);
@@ -73615,7 +73615,7 @@ window["game.core"] = function(_, Typescript) {
         if (restoreMagic.isForAll) {
           this.mActionQueue_0.add_11rb$(new ActionMagicHelpAll(monster, this.mMonsterList_0, restoreMagic));
         } else {
-          this.mActionQueue_0.add_11rb$(new ActionMagicHelpOne(monster, monster, restoreMagic));
+          this.mActionQueue_0.add_11rb$(new ActionMagicHelpOne(monster, monster, restoreMagic, this.mMonsterList_0));
         }
         return;
       }
@@ -73623,7 +73623,7 @@ window["game.core"] = function(_, Typescript) {
         if (attackMagic.isForAll) {
           this.mActionQueue_0.add_11rb$(new ActionMagicAttackAll(monster, this.mPlayerList_0, attackMagic));
         } else {
-          this.mActionQueue_0.add_11rb$(new ActionMagicAttackOne(monster, targetPlayer, attackMagic));
+          this.mActionQueue_0.add_11rb$(new ActionMagicAttackOne(monster, targetPlayer, attackMagic, this.mPlayerList_0));
         }
         return;
       }
@@ -73901,7 +73901,7 @@ window["game.core"] = function(_, Typescript) {
           minByOrNull$result = minElem;
         }
          while (false);
-        tmp$_5 = (tmp$_1 = minByOrNull$result) != null ? new ActionMagicHelpOne(player, tmp$_1, magic_1) : null;
+        tmp$_5 = (tmp$_1 = minByOrNull$result) != null ? new ActionMagicHelpOne(player, tmp$_1, magic_1, this.mPlayerList_0) : null;
       } else
         tmp$_5 = null;
     } else if (Typescript.isType(lastAction, ActionMagicHelpAll)) {
@@ -74913,34 +74913,34 @@ window["game.core"] = function(_, Typescript) {
     return !it.isAlive;
   }
   ActionCoopMagic.prototype.preproccess = function () {
-    var tmp$, tmp$_0, tmp$_1, tmp$_2, tmp$_3, tmp$_4;
+    var tmp$, tmp$_0, tmp$_1, tmp$_2, tmp$_3;
     removeAll(this.mMonsters_0, ActionCoopMagic$preproccess$lambda);
     if (this.mMonsters_0.isEmpty())
       return;
-    var tmp$_5;
-    tmp$_5 = this.mMonsters_0.iterator();
-    while (tmp$_5.hasNext()) {
-      var element = tmp$_5.next();
+    var tmp$_4;
+    tmp$_4 = this.mMonsters_0.iterator();
+    while (tmp$_4.hasNext()) {
+      var element = tmp$_4.next();
       element.backupStatus();
     }
-    var tmp$_6;
-    tmp$_6 = this.mActors_8be2vx$.iterator();
-    while (tmp$_6.hasNext()) {
-      var element_0 = tmp$_6.next();
+    var tmp$_5;
+    tmp$_5 = this.mActors_8be2vx$.iterator();
+    while (tmp$_5.hasNext()) {
+      var element_0 = tmp$_5.next();
       element_0.backupStatus();
     }
     var midpos = [new Int32Array([92, 52]), new Int32Array([109, 63]), new Int32Array([126, 74])];
     var array = Array_0(this.mActors_8be2vx$.size);
-    var tmp$_7;
-    tmp$_7 = array.length - 1 | 0;
-    for (var i = 0; i <= tmp$_7; i++) {
+    var tmp$_6;
+    tmp$_6 = array.length - 1 | 0;
+    for (var i = 0; i <= tmp$_6; i++) {
       array[i] = new Float32Array(2);
     }
     this.dxy_0 = array;
     var array_0 = Array_0(this.mActors_8be2vx$.size);
-    var tmp$_8;
-    tmp$_8 = array_0.length - 1 | 0;
-    for (var i_0 = 0; i_0 <= tmp$_8; i_0++) {
+    var tmp$_7;
+    tmp$_7 = array_0.length - 1 | 0;
+    for (var i_0 = 0; i_0 <= tmp$_7; i_0++) {
       array_0[i_0] = new Int32Array(2);
     }
     this.oxy_0 = array_0;
@@ -74955,13 +74955,6 @@ window["game.core"] = function(_, Typescript) {
       ensureNotNull(this.dxy_0)[i_2][0] = ensureNotNull(this.dxy_0)[i_2][0] / ActionCoopMagic$Companion_getInstance().MOV_FRAME_0;
       ensureNotNull(this.dxy_0)[i_2][1] = midpos[i_2][1] - ensureNotNull(this.oxy_0)[i_2][1] | 0;
       ensureNotNull(this.dxy_0)[i_2][1] = ensureNotNull(this.dxy_0)[i_2][1] / ActionCoopMagic$Companion_getInstance().MOV_FRAME_0;
-    }
-    if (this.isSingleTarget) {
-      this.mAniX_0 = this.mMonster_8be2vx$.combatX;
-      this.mAniY_0 = this.mMonster_8be2vx$.combatY - (ensureNotNull(this.mMonster_8be2vx$.fightingSprite).height / 2 | 0) | 0;
-    } else {
-      this.mAniY_0 = 0;
-      this.mAniX_0 = this.mAniY_0;
     }
     if (this.magic_8be2vx$ == null) {
       var aniRes = DatLib$Companion_getInstance().getRes_2et8c9$(DatLib$ResType$SRS_getInstance(), 2, 240, false);
@@ -74992,10 +74985,10 @@ window["game.core"] = function(_, Typescript) {
         this.initiator.attackGroup_3pet29$(this.mMonsters_0, power & 65535);
       }
     } else {
-      var tmp$_9;
-      tmp$_9 = this.mActors_8be2vx$.iterator();
-      while (tmp$_9.hasNext()) {
-        var element_1 = tmp$_9.next();
+      var tmp$_8;
+      tmp$_8 = this.mActors_8be2vx$.iterator();
+      while (tmp$_8.hasNext()) {
+        var element_1 = tmp$_8.next();
         var player = element_1;
         if (mgc != null) {
           if (this.isSingleTarget) {
@@ -75004,34 +74997,39 @@ window["game.core"] = function(_, Typescript) {
             mgc.use_h32lzv$(element_1, this.mMonsters_0);
           }
         } else {
-          var tmp$_10;
-          tmp$_10 = this.mMonsters_0.iterator();
-          while (tmp$_10.hasNext()) {
-            var element_2 = tmp$_10.next();
+          var tmp$_9;
+          tmp$_9 = this.mMonsters_0.iterator();
+          while (tmp$_9.hasNext()) {
+            var element_2 = tmp$_9.next();
             player.attack_6u7vdj$(element_2, 1.6);
           }
         }
       }
     }
-    var tmp$_11;
-    tmp$_11 = this.mMonsters_0.iterator();
-    while (tmp$_11.hasNext()) {
-      var element_3 = tmp$_11.next();
+    var tmp$_10;
+    tmp$_10 = this.mMonsters_0.iterator();
+    while (tmp$_10.hasNext()) {
+      var element_3 = tmp$_10.next();
       this.mRaiseAnimations.add_11rb$(element_3.diffToAnimation_6taknv$());
     }
-    var tmp$_12;
-    tmp$_12 = this.mActors_8be2vx$.iterator();
-    while (tmp$_12.hasNext()) {
-      var element_4 = tmp$_12.next();
+    var tmp$_11;
+    tmp$_11 = this.mActors_8be2vx$.iterator();
+    while (tmp$_11.hasNext()) {
+      var element_4 = tmp$_11.next();
       this.mRaiseAnimations.add_11rb$(element_4.diffToAnimation_6taknv$());
     }
-    if (((tmp$_4 = this.magic_8be2vx$) != null ? tmp$_4.usesNativeAnimation_8be2vx$ : null) === true) {
-      this.mAni_0.startNativeSpell_o3p2xj$(false, this.isSingleTarget ? this.opponents_0.indexOf_11rb$(this.mMonster_8be2vx$) : null);
-    } else
+    if (this.magic_8be2vx$ != null) {
+      this.mAni_0.startSpell_zpk5c$(true, false, this.isSingleTarget ? this.opponents_0.indexOf_11rb$(this.mMonster_8be2vx$) : null);
+    } else {
       this.mAni_0.start();
+    }
+    if (!this.mAni_0.isNativeSpell_8be2vx$ && this.isSingleTarget) {
+      this.mAniX_0 = this.mMonster_8be2vx$.combatX;
+      this.mAniY_0 = this.mMonster_8be2vx$.combatY - (ensureNotNull(this.mMonster_8be2vx$.fightingSprite).height / 2 | 0) | 0;
+    }
   };
   ActionCoopMagic.prototype.update_s8cxhz$ = function (delta) {
-    var tmp$, tmp$_0, tmp$_1, tmp$_2;
+    var tmp$, tmp$_0, tmp$_1;
     if (this.mMonsters_0.isEmpty())
       return false;
     Action.prototype.update_s8cxhz$.call(this, delta);
@@ -75065,10 +75063,10 @@ window["game.core"] = function(_, Typescript) {
 
         break;
       case 2:
-        if (!(((tmp$_1 = this.magic_8be2vx$) != null ? tmp$_1.usesNativeAnimation_8be2vx$ : null) === true ? this.mAni_0.updateNativeSpell_8e33dg$(delta) : this.mAni_0.update_s8cxhz$(delta))) {
+        if (!this.mAni_0.update_s8cxhz$(delta)) {
           this.mState_0 = ActionCoopMagic$Companion_getInstance().STATE_AFT_0;
-          tmp$_2 = this.mActors_8be2vx$;
-          for (var i_1 = 0; i_1 !== tmp$_2.size; ++i_1) {
+          tmp$_1 = this.mActors_8be2vx$;
+          for (var i_1 = 0; i_1 !== tmp$_1.size; ++i_1) {
             this.mActors_8be2vx$.get_za3lpa$(i_1).setFrameByState();
             this.mActors_8be2vx$.get_za3lpa$(i_1).setCombatPos_vux9f0$(ensureNotNull(this.oxy_0)[i_1][0], ensureNotNull(this.oxy_0)[i_1][1]);
           }
@@ -75085,10 +75083,9 @@ window["game.core"] = function(_, Typescript) {
     return true;
   };
   ActionCoopMagic.prototype.draw_9in0vv$ = function (canvas) {
-    var tmp$;
     switch (this.mState_0) {
       case 2:
-        if (((tmp$ = this.magic_8be2vx$) != null ? tmp$.usesNativeAnimation_8be2vx$ : null) === true)
+        if (this.mAni_0.isNativeSpell_8be2vx$)
           this.mAni_0.drawNativeSpell_v7cv3y$(canvas);
         else
           this.mAni_0.drawAbsolutely_2g4tob$(canvas, this.mAniX_0, this.mAniY_0);
@@ -75296,7 +75293,6 @@ window["game.core"] = function(_, Typescript) {
     this.magic_8be2vx$ = magic;
     this.mState_0 = 1;
     this.mAni_0 = null;
-    this.nativeAnimation_0 = false;
     this.mAnix_0 = 0;
     this.mAniy_0 = 0;
     this.ox_0 = 0;
@@ -75310,7 +75306,7 @@ window["game.core"] = function(_, Typescript) {
     }
   });
   ActionMagicAttackAll.prototype.preproccess = function () {
-    var tmp$, tmp$_0, tmp$_1, tmp$_2;
+    var tmp$, tmp$_0, tmp$_1;
     tmp$ = this.mAttacker;
     if (tmp$ == null) {
       return;
@@ -75318,30 +75314,26 @@ window["game.core"] = function(_, Typescript) {
     var attacker = tmp$;
     println('ActionMagicAttackAll: \u51C6\u5907\u6267\u884C\u7FA4\u4F53\u653B\u51FB\uFF0C\u65BD\u672F\u8005: ' + attacker.name + ', \u76EE\u6807\u6570\u91CF: ' + this.mTargets.size);
     attacker.backupStatus();
-    var tmp$_3;
-    tmp$_3 = this.mTargets.iterator();
-    while (tmp$_3.hasNext()) {
-      var element = tmp$_3.next();
+    var tmp$_2;
+    tmp$_2 = this.mTargets.iterator();
+    while (tmp$_2.hasNext()) {
+      var element = tmp$_2.next();
       println('  \u76EE\u6807: ' + element.name + ' at (' + element.combatX + ', ' + element.combatY + '), isPlayer=' + Typescript.isType(element, Player));
       element.backupStatus();
     }
     this.ox_0 = attacker.combatX;
     this.oy_0 = attacker.combatY;
     this.mAni_0 = this.magic_8be2vx$.magicAni;
-    this.nativeAnimation_0 = this.magic_8be2vx$.usesNativeAnimation_8be2vx$;
-    if (this.nativeAnimation_0) {
-      (tmp$_0 = this.mAni_0) != null ? (tmp$_0.startNativeSpell_o3p2xj$(Typescript.isType(firstOrNull(this.mTargets), Player), null), Unit) : null;
-    } else {
-      (tmp$_1 = this.mAni_0) != null ? (tmp$_1.start(), Unit) : null;
-      (tmp$_2 = this.mAni_0) != null ? (tmp$_2.setIteratorNum_za3lpa$(2), Unit) : null;
+    (tmp$_0 = this.mAni_0) != null ? (tmp$_0.startSpell_zpk5c$(Typescript.isType(attacker, Player), Typescript.isType(firstOrNull(this.mTargets), Player), null), Unit) : null;
+    if (((tmp$_1 = this.mAni_0) != null ? tmp$_1.isNativeSpell_8be2vx$ : null) !== true) {
       this.setFormationAnchor_0();
     }
     var $receiver = this.mTargets;
     var destination = ArrayList_init();
-    var tmp$_4;
-    tmp$_4 = $receiver.iterator();
-    while (tmp$_4.hasNext()) {
-      var element_0 = tmp$_4.next();
+    var tmp$_3;
+    tmp$_3 = $receiver.iterator();
+    while (tmp$_3.hasNext()) {
+      var element_0 = tmp$_3.next();
       if (element_0.isAlive)
         destination.add_11rb$(element_0);
     }
@@ -75351,15 +75343,15 @@ window["game.core"] = function(_, Typescript) {
     else
       this.magic_8be2vx$.use_h32lzv$(attacker, aliveTargets);
     this.mRaiseAnimations.add_11rb$(attacker.diffToAnimation_6taknv$());
-    var tmp$_5 = this.mRaiseAnimations;
+    var tmp$_4 = this.mRaiseAnimations;
     var destination_0 = ArrayList_init_0(collectionSizeOrDefault(aliveTargets, 10));
-    var tmp$_6;
-    tmp$_6 = aliveTargets.iterator();
-    while (tmp$_6.hasNext()) {
-      var item = tmp$_6.next();
+    var tmp$_5;
+    tmp$_5 = aliveTargets.iterator();
+    while (tmp$_5.hasNext()) {
+      var item = tmp$_5.next();
       destination_0.add_11rb$(item.diffToAnimation_6taknv$());
     }
-    tmp$_5.addAll_brywnq$(destination_0);
+    tmp$_4.addAll_brywnq$(destination_0);
   };
   ActionMagicAttackAll.prototype.setFormationAnchor_0 = function () {
     var tmp$, tmp$_0;
@@ -75414,7 +75406,7 @@ window["game.core"] = function(_, Typescript) {
 
         break;
       case 2:
-        if (((tmp$ = this.mAni_0) != null ? this.nativeAnimation_0 ? tmp$.updateNativeSpell_8e33dg$(delta) : tmp$.update_s8cxhz$(delta) : null) !== true) {
+        if (((tmp$ = this.mAni_0) != null ? tmp$.update_s8cxhz$(delta) : null) !== true) {
           this.mState_0 = ActionMagicAttackAll$Companion_getInstance().STATE_AFT_0;
           if (Typescript.isType(this.mAttacker, Player)) {
             (Typescript.isType(tmp$_0 = this.mAttacker, Player) ? tmp$_0 : throwCCE()).setFrameByState();
@@ -75460,13 +75452,13 @@ window["game.core"] = function(_, Typescript) {
     return true;
   };
   ActionMagicAttackAll.prototype.draw_9in0vv$ = function (canvas) {
-    var tmp$, tmp$_0;
+    var tmp$, tmp$_0, tmp$_1;
     ActionMultiTarget.prototype.draw_9in0vv$.call(this, canvas);
     if (this.mState_0 === ActionMagicAttackAll$Companion_getInstance().STATE_ANI_0) {
-      if (this.nativeAnimation_0)
-        (tmp$ = this.mAni_0) != null ? (tmp$.drawNativeSpell_v7cv3y$(canvas), Unit) : null;
+      if (((tmp$ = this.mAni_0) != null ? tmp$.isNativeSpell_8be2vx$ : null) === true)
+        (tmp$_0 = this.mAni_0) != null ? (tmp$_0.drawNativeSpell_v7cv3y$(canvas), Unit) : null;
       else
-        (tmp$_0 = this.mAni_0) != null ? (tmp$_0.drawAtTarget_2g4tob$(canvas, this.mAnix_0, this.mAniy_0), Unit) : null;
+        (tmp$_1 = this.mAni_0) != null ? (tmp$_1.drawAtTarget_2g4tob$(canvas, this.mAnix_0, this.mAniy_0), Unit) : null;
     } else if (this.mState_0 === ActionMagicAttackAll$Companion_getInstance().STATE_AFT_0) {
       this.drawRaiseAnimation_9in0vv$(canvas);
     }
@@ -75507,7 +75499,6 @@ window["game.core"] = function(_, Typescript) {
     this.opponents_0 = opponents;
     this.mState_0 = 1;
     this.mAni_0 = null;
-    this.nativeAnimation_0 = false;
     this.mAniX_0 = 0;
     this.mAniY_0 = 0;
     this.ox_0 = 0;
@@ -75537,7 +75528,7 @@ window["game.core"] = function(_, Typescript) {
     interfaces: [Animation]
   };
   ActionMagicAttackOne.prototype.preproccess = function () {
-    var tmp$, tmp$_0, tmp$_1, tmp$_2, tmp$_3, tmp$_4, tmp$_5;
+    var tmp$, tmp$_0, tmp$_1, tmp$_2;
     tmp$ = this.mAttacker;
     if (tmp$ == null) {
       return;
@@ -75549,24 +75540,20 @@ window["game.core"] = function(_, Typescript) {
     this.ox_0 = attacker.combatX;
     this.oy_0 = attacker.combatY;
     this.mAni_0 = this.magic_8be2vx$.magicAni;
-    this.nativeAnimation_0 = ((tmp$_1 = Typescript.isType(tmp$_0 = this.magic_8be2vx$, MagicAttack) ? tmp$_0 : null) != null ? tmp$_1.usesNativeAnimation_8be2vx$ : null) === true;
-    if (this.nativeAnimation_0) {
-      (tmp$_2 = this.mAni_0) != null ? (tmp$_2.startNativeSpell_o3p2xj$(Typescript.isType(target, Player), this.opponents_0.indexOf_11rb$(target)), Unit) : null;
-    } else {
-      (tmp$_3 = this.mAni_0) != null ? (tmp$_3.start(), Unit) : null;
-      (tmp$_4 = this.mAni_0) != null ? (tmp$_4.setIteratorNum_za3lpa$(2), Unit) : null;
+    (tmp$_0 = this.mAni_0) != null ? (tmp$_0.startSpell_zpk5c$(Typescript.isType(attacker, Player), Typescript.isType(target, Player), this.opponents_0.indexOf_11rb$(target)), Unit) : null;
+    if (((tmp$_1 = this.mAni_0) != null ? tmp$_1.isNativeSpell_8be2vx$ : null) !== true) {
+      this.mAniX_0 = target.combatX;
+      this.mAniY_0 = target.combatY - (ensureNotNull(target.fightingSprite).height / 2 | 0) | 0;
     }
     if (Typescript.isType(this.magic_8be2vx$, MagicAttack)) {
       this.magic_8be2vx$.useSingle_g4hnjn$(attacker, target, this.opponents_0);
     }
-    this.mAniX_0 = target.combatX;
-    this.mAniY_0 = target.combatY - (ensureNotNull(target.fightingSprite).height / 2 | 0) | 0;
     this.mRaiseAnimations.add_11rb$(target.diffToAnimation_6taknv$());
     this.mRaiseAnimations.add_11rb$(attacker.diffToAnimation_6taknv$());
     if (Typescript.isType(this.magic_8be2vx$, MagicSpecial)) {
-      if ((tmp$_5 = this.steal_qpjxya$(attacker)) != null) {
-        Player$Companion_getInstance().sGoodsList.addGoods_vux9f0$(tmp$_5.type, tmp$_5.index);
-        this.tip_0 = new ActionMagicAttackOne$preproccess$lambda$ObjectLiteral(tmp$_5);
+      if ((tmp$_2 = this.steal_qpjxya$(attacker)) != null) {
+        Player$Companion_getInstance().sGoodsList.addGoods_vux9f0$(tmp$_2.type, tmp$_2.index);
+        this.tip_0 = new ActionMagicAttackOne$preproccess$lambda$ObjectLiteral(tmp$_2);
       }
     }
   };
@@ -75587,7 +75574,7 @@ window["game.core"] = function(_, Typescript) {
 
         break;
       case 2:
-        if (((tmp$ = this.mAni_0) != null ? this.nativeAnimation_0 ? tmp$.updateNativeSpell_8e33dg$(delta) : tmp$.update_s8cxhz$(delta) : null) !== true) {
+        if (((tmp$ = this.mAni_0) != null ? tmp$.update_s8cxhz$(delta) : null) !== true) {
           this.mState_0 = ActionMagicAttackOne$Companion_getInstance().STATE_AFT_0;
           if (Typescript.isType(this.mAttacker, Player)) {
             (Typescript.isType(tmp$_0 = this.mAttacker, Player) ? tmp$_0 : throwCCE()).setFrameByState();
@@ -75623,19 +75610,19 @@ window["game.core"] = function(_, Typescript) {
     return true;
   };
   ActionMagicAttackOne.prototype.draw_9in0vv$ = function (canvas) {
-    var tmp$, tmp$_0, tmp$_1;
+    var tmp$, tmp$_0, tmp$_1, tmp$_2;
     switch (this.mState_0) {
       case 2:
-        if (this.nativeAnimation_0)
-          (tmp$ = this.mAni_0) != null ? (tmp$.drawNativeSpell_v7cv3y$(canvas), Unit) : null;
+        if (((tmp$ = this.mAni_0) != null ? tmp$.isNativeSpell_8be2vx$ : null) === true)
+          (tmp$_0 = this.mAni_0) != null ? (tmp$_0.drawNativeSpell_v7cv3y$(canvas), Unit) : null;
         else
-          (tmp$_0 = this.mAni_0) != null ? (tmp$_0.drawAbsolutely_2g4tob$(canvas, this.mAniX_0, this.mAniY_0), Unit) : null;
+          (tmp$_1 = this.mAni_0) != null ? (tmp$_1.drawAbsolutely_2g4tob$(canvas, this.mAniX_0, this.mAniY_0), Unit) : null;
         break;
       case 3:
         this.drawRaiseAnimation_9in0vv$(canvas);
         break;
       case 4:
-        (tmp$_1 = this.tip_0) != null ? (tmp$_1.draw_9in0vv$(canvas), Unit) : null;
+        (tmp$_2 = this.tip_0) != null ? (tmp$_2.draw_9in0vv$(canvas), Unit) : null;
         break;
     }
   };
@@ -75706,49 +75693,105 @@ window["game.core"] = function(_, Typescript) {
     }
     var attacker = tmp$;
     println('ActionMagicHelpAll: \u51C6\u5907\u6267\u884C\u7FA4\u4F53\u9B54\u6CD5\uFF0C\u65BD\u672F\u8005: ' + attacker.name + ', \u76EE\u6807\u6570\u91CF: ' + this.mTargets.size);
-    var targetX = {v: 0};
-    var targetY = {v: 0};
-    var targetCount = {v: 0};
     var tmp$_0;
     tmp$_0 = this.mTargets.iterator();
     while (tmp$_0.hasNext()) {
       var element = tmp$_0.next();
-      println('  \u76EE\u6807: ' + element.name + ' at (' + element.combatX + ', ' + element.combatY + '), isPlayer=' + Typescript.isType(element, Player));
       element.backupStatus();
-      targetX.v = targetX.v + element.combatX | 0;
-      targetY.v = targetY.v + element.combatY | 0;
-      targetCount.v = targetCount.v + 1 | 0;
     }
     this.ox_8be2vx$ = attacker.combatX;
     this.oy_8be2vx$ = attacker.combatY;
     this.animation_0 = ensureNotNull(this.magic_8be2vx$.magicAni);
-    this.animation_0.start();
-    this.animation_0.setIteratorNum_za3lpa$(2);
+    this.animation_0.startSpell_zpk5c$(Typescript.isType(attacker, Player), Typescript.isType(firstOrNull(this.mTargets), Player), null);
+    if (!this.animation_0.isNativeSpell_8be2vx$)
+      this.setFallbackAnchor_0();
+    var currentMagic = this.magic_8be2vx$;
+    if (Typescript.isType(currentMagic, MagicRestore)) {
+      if (attacker.mp >= currentMagic.costMp) {
+        attacker.mp = attacker.mp - currentMagic.costMp | 0;
+        var tmp$_1;
+        tmp$_1 = this.mTargets.iterator();
+        while (tmp$_1.hasNext()) {
+          var element_0 = tmp$_1.next();
+          currentMagic.applyEffect_qwqr58$(attacker, element_0);
+        }
+      }
+    } else if (Typescript.isType(currentMagic, MagicEnhance)) {
+      if (attacker.mp >= currentMagic.costMp) {
+        attacker.mp = attacker.mp - currentMagic.costMp | 0;
+        var tmp$_2;
+        tmp$_2 = this.mTargets.iterator();
+        while (tmp$_2.hasNext()) {
+          var element_1 = tmp$_2.next();
+          currentMagic.applyEffect_qwqr58$(attacker, element_1);
+        }
+      }
+    } else if (Typescript.isType(currentMagic, MagicAuxiliary)) {
+      if (attacker.mp >= currentMagic.costMp) {
+        attacker.mp = attacker.mp - currentMagic.costMp | 0;
+        var tmp$_3;
+        tmp$_3 = this.mTargets.iterator();
+        while (tmp$_3.hasNext()) {
+          var element_2 = tmp$_3.next();
+          currentMagic.applyEffect_qpjxya$(element_2);
+        }
+      }
+    } else {
+      var tmp$_4;
+      tmp$_4 = this.mTargets.iterator();
+      while (tmp$_4.hasNext()) {
+        var element_3 = tmp$_4.next();
+        this.magic_8be2vx$.use_qwqr58$(attacker, element_3);
+      }
+    }
+    var tmp$_5 = this.mRaiseAnimations;
+    var $receiver = this.mTargets;
+    var destination = ArrayList_init_0(collectionSizeOrDefault($receiver, 10));
+    var tmp$_6;
+    tmp$_6 = $receiver.iterator();
+    while (tmp$_6.hasNext()) {
+      var item = tmp$_6.next();
+      destination.add_11rb$(item.diffToAnimation_6taknv$(false));
+    }
+    tmp$_5.addAll_brywnq$(destination);
+  };
+  ActionMagicHelpAll.prototype.setFallbackAnchor_0 = function () {
+    var targetX = {v: 0};
+    var targetY = {v: 0};
+    var targetCount = {v: 0};
+    var tmp$;
+    tmp$ = this.mTargets.iterator();
+    while (tmp$.hasNext()) {
+      var element = tmp$.next();
+      targetX.v = targetX.v + element.combatX | 0;
+      targetY.v = targetY.v + element.combatY | 0;
+      targetCount.v = targetCount.v + 1 | 0;
+    }
     if (targetCount.v > 0) {
       this.mAnix_8be2vx$ = targetX.v / targetCount.v | 0;
       this.mAniy_8be2vx$ = targetY.v / targetCount.v | 0;
     }
     this.animationScaleX_8be2vx$ = 1.0;
     this.animationScaleY_8be2vx$ = 1.0;
-    var tmp$_1 = targetCount.v > 1;
-    if (tmp$_1) {
-      tmp$_1 = !this.mTargets.isEmpty();
+    var tmp$_0 = targetCount.v > 1;
+    if (tmp$_0) {
+      tmp$_0 = !this.mTargets.isEmpty();
     }
-    if (tmp$_1) {
+    if (tmp$_0) {
       var slotXs;
       if (Typescript.isType(this.mTargets.get_za3lpa$(0), Player)) {
         var array = new Int32Array(Combat$Companion_getInstance().sPlayerPos.length);
-        var tmp$_2;
-        tmp$_2 = array.length - 1 | 0;
-        for (var i = 0; i <= tmp$_2; i++) {
+        var tmp$_1;
+        tmp$_1 = array.length - 1 | 0;
+        for (var i = 0; i <= tmp$_1; i++) {
           array[i] = Combat$Companion_getInstance().sPlayerPos[i].x;
         }
         slotXs = array;
       } else {
         var array_0 = new Int32Array(Monster$Companion_getInstance().arr.length);
-        var tmp$_3;
-        tmp$_3 = array_0.length - 1 | 0;
-        for (var i_0 = 0; i_0 <= tmp$_3; i_0++) {
+        var tmp$_2;
+        tmp$_2 = array_0.length - 1 | 0;
+        for (var i_0 = 0; i_0 <= tmp$_2; i_0++) {
           array_0[i_0] = Monster$Companion_getInstance().arr[i_0][0];
         }
         slotXs = array_0;
@@ -75760,62 +75803,13 @@ window["game.core"] = function(_, Typescript) {
         var fxE = slotXs[slotTotal - 1 | 0];
         if (fxE !== fx0) {
           var x = fxN - fx0;
-          var tmp$_4 = JsMath.abs(x);
+          var tmp$_3 = JsMath.abs(x);
           var x_0 = fxE - fx0;
-          this.animationScaleX_8be2vx$ = tmp$_4 / JsMath.abs(x_0);
+          this.animationScaleX_8be2vx$ = tmp$_3 / JsMath.abs(x_0);
         }
       }
     }
     println('ActionMagicHelpAll: \u52A8\u753B\u4F4D\u7F6E\u8BA1\u7B97\u5B8C\u6210\uFF08\u76EE\u6807\u7F16\u961F\u8D28\u5FC3\uFF09 -> (' + this.mAnix_8be2vx$ + ', ' + this.mAniy_8be2vx$ + '), scale=(' + this.animationScaleX_8be2vx$ + ', ' + this.animationScaleY_8be2vx$ + ')');
-    var currentMagic = this.magic_8be2vx$;
-    if (Typescript.isType(currentMagic, MagicRestore)) {
-      if (attacker.mp >= currentMagic.costMp) {
-        attacker.mp = attacker.mp - currentMagic.costMp | 0;
-        var tmp$_5;
-        tmp$_5 = this.mTargets.iterator();
-        while (tmp$_5.hasNext()) {
-          var element_0 = tmp$_5.next();
-          currentMagic.applyEffect_qwqr58$(attacker, element_0);
-        }
-      }
-    } else if (Typescript.isType(currentMagic, MagicEnhance)) {
-      if (attacker.mp >= currentMagic.costMp) {
-        attacker.mp = attacker.mp - currentMagic.costMp | 0;
-        var tmp$_6;
-        tmp$_6 = this.mTargets.iterator();
-        while (tmp$_6.hasNext()) {
-          var element_1 = tmp$_6.next();
-          currentMagic.applyEffect_qwqr58$(attacker, element_1);
-        }
-      }
-    } else if (Typescript.isType(currentMagic, MagicAuxiliary)) {
-      if (attacker.mp >= currentMagic.costMp) {
-        attacker.mp = attacker.mp - currentMagic.costMp | 0;
-        var tmp$_7;
-        tmp$_7 = this.mTargets.iterator();
-        while (tmp$_7.hasNext()) {
-          var element_2 = tmp$_7.next();
-          currentMagic.applyEffect_qpjxya$(element_2);
-        }
-      }
-    } else {
-      var tmp$_8;
-      tmp$_8 = this.mTargets.iterator();
-      while (tmp$_8.hasNext()) {
-        var element_3 = tmp$_8.next();
-        this.magic_8be2vx$.use_qwqr58$(attacker, element_3);
-      }
-    }
-    var tmp$_9 = this.mRaiseAnimations;
-    var $receiver = this.mTargets;
-    var destination = ArrayList_init_0(collectionSizeOrDefault($receiver, 10));
-    var tmp$_10;
-    tmp$_10 = $receiver.iterator();
-    while (tmp$_10.hasNext()) {
-      var item = tmp$_10.next();
-      destination.add_11rb$(item.diffToAnimation_6taknv$(false));
-    }
-    tmp$_9.addAll_brywnq$(destination);
   };
   ActionMagicHelpAll.prototype.update_s8cxhz$ = function (delta) {
     var tmp$;
@@ -75851,7 +75845,8 @@ window["game.core"] = function(_, Typescript) {
   };
   ActionMagicHelpAll.prototype.draw_9in0vv$ = function (canvas) {
     if (this.state_0 === ActionMagicHelpAll$Companion_getInstance().STATE_ANI_0) {
-      println('ActionMagicHelpAll: \u7ED8\u5236\u52A8\u753B at (' + this.mAnix_8be2vx$ + ', ' + this.mAniy_8be2vx$ + ')');
+      if (this.animation_0.isNativeSpell_8be2vx$)
+        return this.animation_0.drawNativeSpell_v7cv3y$(canvas);
       this.animation_0.drawAtTargetScaled_9j4ucx$(canvas, this.mAnix_8be2vx$, this.mAniy_8be2vx$, this.animationScaleX_8be2vx$, this.animationScaleY_8be2vx$, this.mTargets.size);
     } else if (this.state_0 === ActionMagicHelpAll$Companion_getInstance().STATE_AFT_0) {
       this.drawRaiseAnimation_9in0vv$(canvas);
@@ -75884,10 +75879,13 @@ window["game.core"] = function(_, Typescript) {
     simpleName: 'ActionMagicHelpAll',
     interfaces: [ActionMultiTarget]
   };
-  function ActionMagicHelpOne(attacker, target, magic) {
+  function ActionMagicHelpOne(attacker, target, magic, allies) {
     ActionMagicHelpOne$Companion_getInstance();
+    if (allies === void 0)
+      allies = listOf(target);
     ActionSingleTarget.call(this, attacker, target);
     this.magic_8be2vx$ = magic;
+    this.allies_0 = allies;
     println('ActionMagicHelpOne: \u521B\u5EFA\u52A8\u4F5C\uFF0C\u65BD\u672F\u8005: ' + attacker.name + ', \u76EE\u6807: ' + target.name + ' (HP: ' + target.hp + '/' + target.maxHP + '), \u9B54\u6CD5: ' + this.magic_8be2vx$.magicName);
     this.mState_0 = 1;
     this.mAni_8be2vx$ = new ResSrs();
@@ -75908,10 +75906,11 @@ window["game.core"] = function(_, Typescript) {
     this.ox_8be2vx$ = ensureNotNull(this.mAttacker).combatX;
     this.oy_8be2vx$ = ensureNotNull(this.mAttacker).combatY;
     this.mAni_8be2vx$ = ensureNotNull(this.magic_8be2vx$.magicAni);
-    this.mAni_8be2vx$.start();
-    this.mAni_8be2vx$.setIteratorNum_za3lpa$(2);
-    this.mAnix_8be2vx$ = this.mTarget.combatX;
-    this.mAniy_8be2vx$ = this.mTarget.combatY - (ensureNotNull(this.mTarget.fightingSprite).height / 2 | 0) | 0;
+    this.mAni_8be2vx$.startSpell_zpk5c$(Typescript.isType(this.mAttacker, Player), Typescript.isType(this.mTarget, Player), this.allies_0.indexOf_11rb$(this.mTarget));
+    if (!this.mAni_8be2vx$.isNativeSpell_8be2vx$) {
+      this.mAnix_8be2vx$ = this.mTarget.combatX;
+      this.mAniy_8be2vx$ = this.mTarget.combatY - (ensureNotNull(this.mTarget.fightingSprite).height / 2 | 0) | 0;
+    }
     var ohp = this.mTarget.hp;
     println('ActionMagicHelpOne: \u5373\u5C06\u8C03\u7528 magic.use\uFF0C\u76EE\u6807\u786E\u8BA4: ' + this.mTarget.name + ' (HP: ' + this.mTarget.hp + ')');
     this.magic_8be2vx$.use_qwqr58$(ensureNotNull(this.mAttacker), this.mTarget);
@@ -75952,7 +75951,10 @@ window["game.core"] = function(_, Typescript) {
   };
   ActionMagicHelpOne.prototype.draw_9in0vv$ = function (canvas) {
     if (this.mState_0 === ActionMagicHelpOne$Companion_getInstance().STATE_ANI_0) {
-      this.mAni_8be2vx$.drawAbsolutely_2g4tob$(canvas, this.mAnix_8be2vx$, this.mAniy_8be2vx$);
+      if (this.mAni_8be2vx$.isNativeSpell_8be2vx$)
+        this.mAni_8be2vx$.drawNativeSpell_v7cv3y$(canvas);
+      else
+        this.mAni_8be2vx$.drawAbsolutely_2g4tob$(canvas, this.mAnix_8be2vx$, this.mAniy_8be2vx$);
     } else if (this.mState_0 === ActionMagicHelpOne$Companion_getInstance().STATE_AFT_0) {
       this.drawRaiseAnimation_9in0vv$(canvas);
     }
@@ -77776,7 +77778,7 @@ window["game.core"] = function(_, Typescript) {
       return;
     }
     var player = tmp$;
-    this.this$CombatUI.onActionSelected_0(new ActionMagicHelpOne(player, fc, this.closure$magic));
+    this.this$CombatUI.onActionSelected_0(new ActionMagicHelpOne(player, fc, this.closure$magic, this.this$CombatUI.mPlayerList_0));
   };
   CombatUI$MainMenu$onKeyUp$lambda$ObjectLiteral$onItemSelected$ObjectLiteral_0.$metadata$ = {
     kind: Kind_CLASS,
@@ -83640,6 +83642,12 @@ window["game.core"] = function(_, Typescript) {
     simpleName: 'SpellFrame',
     interfaces: []
   };
+  Object.defineProperty(ResSrs.prototype, 'isNativeSpell_8be2vx$', {
+    configurable: true,
+    get: function () {
+      return !this.spellFrames_0.isEmpty();
+    }
+  });
   ResSrs.prototype.setData_ir89t6$ = function (buf, offset) {
     var tmp$, tmp$_0, tmp$_1, tmp$_2, tmp$_3, tmp$_4, tmp$_5, tmp$_6, tmp$_7, tmp$_8, tmp$_9;
     this.type = buf[offset];
@@ -83733,52 +83741,62 @@ window["game.core"] = function(_, Typescript) {
     interfaces: []
   };
   ResSrs.prototype.start = function () {
+    this.spellFrames_0 = emptyList();
     if (this.mFrameNum_0 === 0 || this.mFrameHeader_0 == null || this.mImage_0 == null)
       return;
     this.mShowList_0.clear();
     this.mShowList_0.add_11rb$(new ResSrs$Key(this, 0));
   };
-  ResSrs.prototype.startNativeSpell_o3p2xj$ = function (targetsPlayers, slot) {
-    var tmp$;
-    var positions = targetsPlayers ? ResSrs$Companion_getInstance().playerSpellPositions : ResSrs$Companion_getInstance().monsterSpellPositions;
-    var position = positions[(tmp$ = slot != null ? coerceIn(slot, 0, 2) : null) != null ? tmp$ : 3];
-    this.spellX_0 = position[0] - 60 | 0;
-    this.spellY_0 = position[1] - 50 | 0;
+  ResSrs.prototype.startSpell_zpk5c$ = function (castByPlayer, targetsPlayers, slot) {
+    var tmp$, tmp$_0, tmp$_1;
+    var frames = this.mFrameHeader_0;
+    if (!(frames == null || !get_indices_2(frames).contains_mef7kx$(this.mStartFrame_0))) {
+      tmp$ = this.mEndFrame_0;
+      tmp$_0 = !(this.mStartFrame_0 <= tmp$ && tmp$ <= frames.length);
+    } else
+      tmp$_0 = true;
+    if (tmp$_0) {
+      this.start();
+      this.setIteratorNum_za3lpa$(2);
+      return;
+    }
+    if (castByPlayer && this.index > 200) {
+      this.spellX_0 = 0;
+      this.spellY_0 = 0;
+    } else {
+      var positions = targetsPlayers ? ResSrs$Companion_getInstance().playerSpellPositions : ResSrs$Companion_getInstance().monsterSpellPositions;
+      var position = positions[(tmp$_1 = slot != null ? coerceIn(slot, 0, 2) : null) != null ? tmp$_1 : 3];
+      this.spellX_0 = position[0] - 60 | 0;
+      this.spellY_0 = position[1] - 50 | 0;
+    }
     this.spellTick_0 = 0;
     this.spellElapsed_0 = L0;
     this.spellEnd_0 = 0;
     var start = {v: 0};
-    var frames = this.mFrameHeader_0;
-    var tmp$_0;
-    if (frames == null || this.mFrameNum_0 === 0)
-      tmp$_0 = emptyList();
-    else {
-      var $receiver = ArrayList_init();
-      var tmp$_1, tmp$_2;
-      var a = this.mEndFrame_0;
-      var b = this.trailingFrame_0 != null ? frames.length : get_lastIndex(frames);
-      var end = JsMath.min(a, b);
-      for (var i = this.mStartFrame_0; i <= end; i++) {
-        tmp$_2 = (tmp$_1 = getOrNull_1(frames, i)) != null ? tmp$_1 : this.trailingFrame_0;
-        if (tmp$_2 == null) {
-          break;
-        }
-        var header = tmp$_2;
-        var duration = coerceAtLeast(header[2] - 1 | 0, 0);
-        $receiver.add_11rb$(new ResSrs$SpellFrame(header, start.v, start.v + duration | 0));
-        var tmp$_3 = this.spellEnd_0;
-        var b_0 = start.v + JsMath.max(1, duration) | 0;
-        this.spellEnd_0 = JsMath.max(tmp$_3, b_0);
-        var tmp$_4 = start.v;
-        var a_0 = i === this.mStartFrame_0 ? 1 : 0;
-        var b_1 = header[3] - 1 | 0;
-        start.v = tmp$_4 + JsMath.max(a_0, b_1) | 0;
+    var $receiver = ArrayList_init();
+    var tmp$_2, tmp$_3;
+    var a = this.mEndFrame_0;
+    var b = this.trailingFrame_0 != null ? frames.length : get_lastIndex(frames);
+    var end = JsMath.min(a, b);
+    for (var i = this.mStartFrame_0; i <= end; i++) {
+      tmp$_3 = (tmp$_2 = getOrNull_1(frames, i)) != null ? tmp$_2 : this.trailingFrame_0;
+      if (tmp$_3 == null) {
+        break;
       }
-      tmp$_0 = $receiver.build();
+      var header = tmp$_3;
+      var duration = coerceAtLeast(header[2] - 1 | 0, 0);
+      $receiver.add_11rb$(new ResSrs$SpellFrame(header, start.v, start.v + duration | 0));
+      var tmp$_4 = this.spellEnd_0;
+      var b_0 = start.v + JsMath.max(1, duration) | 0;
+      this.spellEnd_0 = JsMath.max(tmp$_4, b_0);
+      var tmp$_5 = start.v;
+      var a_0 = i === this.mStartFrame_0 ? 1 : 0;
+      var b_1 = header[3] - 1 | 0;
+      start.v = tmp$_5 + JsMath.max(a_0, b_1) | 0;
     }
-    this.spellFrames_0 = tmp$_0;
+    this.spellFrames_0 = $receiver.build();
   };
-  ResSrs.prototype.updateNativeSpell_8e33dg$ = function (delta) {
+  ResSrs.prototype.updateNativeSpell_0 = function (delta) {
     this.spellElapsed_0 = this.spellElapsed_0.add(delta);
     this.spellTick_0 = this.spellTick_0 + this.spellElapsed_0.div(Typescript.Long.fromInt(20)).toInt() | 0;
     this.spellElapsed_0 = this.spellElapsed_0.modulo(Typescript.Long.fromInt(20));
@@ -83809,6 +83827,8 @@ window["game.core"] = function(_, Typescript) {
   };
   ResSrs.prototype.update_s8cxhz$ = function (delta) {
     var tmp$;
+    if (this.isNativeSpell_8be2vx$)
+      return this.updateNativeSpell_0(delta);
     if (this.mFrameNum_0 === 0 || this.mFrameHeader_0 == null || this.mImage_0 == null)
       return false;
     tmp$ = this.ITERATOR_0;
@@ -84111,12 +84131,6 @@ window["game.core"] = function(_, Typescript) {
     this.mBuff_0 = 0;
     this.mSu_0 = 0;
   }
-  Object.defineProperty(MagicAttack.prototype, 'usesNativeAnimation_8be2vx$', {
-    configurable: true,
-    get: function () {
-      return GameSettings_getInstance().useOriginalDamageFormula && DatLib$Companion_getInstance().instance.combatVersion === CombatVersion$V13_getInstance();
-    }
-  });
   Object.defineProperty(MagicAttack.prototype, 'buff_0', {
     configurable: true,
     get: function () {

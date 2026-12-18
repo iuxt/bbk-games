@@ -29,6 +29,7 @@ class ResSrs(private val vertical: Boolean = false) : ResBase() {
 
     private class SpellFrame(val header: IntArray, val start: Int, val end: Int)
     private var spellFrames = emptyList<SpellFrame>()
+    internal val isNativeSpell get() = spellFrames.isNotEmpty()
     private var spellTick = 0
     private var spellEnd = 0
     private var spellElapsed = 0L
@@ -109,23 +110,37 @@ class ResSrs(private val vertical: Boolean = false) : ResBase() {
      * 开始特效动画
      */
     fun start() {
+        spellFrames = emptyList()
         if (mFrameNum == 0 || mFrameHeader == null || mImage == null) return
         mShowList.clear()
         mShowList.add(Key(0))
     }
 
-    internal fun startNativeSpell(targetsPlayers: Boolean, slot: Int?) {
-        // GAM $2ae7b. The authored frame coordinates are relative to (60, 50).
-        val positions = if (targetsPlayers) playerSpellPositions else monsterSpellPositions
-        val position = positions[slot?.coerceIn(0, 2) ?: 3]
-        spellX = position[0] - 60
-        spellY = position[1] - 50
+    // 各版的阵位表相同。只有帧范围损坏的资源才退回旧的首帧播放逻辑。
+    internal fun startSpell(castByPlayer: Boolean, targetsPlayers: Boolean, slot: Int?) {
+        val frames = mFrameHeader
+        if (frames == null || mStartFrame !in frames.indices || mEndFrame !in mStartFrame..frames.size) {
+            start()
+            setIteratorNum(2)
+            return
+        }
+
+        // 玩家施法指令 $2512a 对编号大于 200 的特效直接使用屏幕坐标。
+        // 怪物指令 $25c00 总是按 $2ae7b 的阵位相对 (60, 50) 平移。
+        if (castByPlayer && index > 200) {
+            spellX = 0
+            spellY = 0
+        } else {
+            val positions = if (targetsPlayers) playerSpellPositions else monsterSpellPositions
+            val position = positions[slot?.coerceIn(0, 2) ?: 3]
+            spellX = position[0] - 60
+            spellY = position[1] - 50
+        }
         spellTick = 0
         spellElapsed = 0L
         spellEnd = 0
         var start = 0
-        val frames = mFrameHeader
-        spellFrames = if (frames == null || mFrameNum == 0) emptyList() else buildList {
+        spellFrames = buildList {
             val end = minOf(mEndFrame, if (trailingFrame != null) frames.size else frames.lastIndex)
             for (i in mStartFrame..end) {
                 val header = frames.getOrNull(i) ?: trailingFrame ?: break
@@ -139,7 +154,7 @@ class ResSrs(private val vertical: Boolean = false) : ResBase() {
         }
     }
 
-    internal fun updateNativeSpell(delta: Long): Boolean {
+    private fun updateNativeSpell(delta: Long): Boolean {
         // Keep the web player's existing nominal SRS clock of two ticks
         // per 40 ms update. Frame order is independent of render cadence.
         spellElapsed += delta
@@ -165,6 +180,7 @@ class ResSrs(private val vertical: Boolean = false) : ResBase() {
      * @return 返回false动画播放完毕
      */
     fun update(delta: Long): Boolean {
+        if (isNativeSpell) return updateNativeSpell(delta)
         if (mFrameNum == 0 || mFrameHeader == null || mImage == null) return false
         for (j in 0 until ITERATOR) {
             var iter: MutableListIterator<Key> = mShowList.listIterator()

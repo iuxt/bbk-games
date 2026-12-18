@@ -4,7 +4,6 @@ import fmj.characters.FightingCharacter
 import fmj.characters.Monster
 import fmj.characters.Player
 import fmj.combat.Combat
-import fmj.combat.anim.RaiseAnimation
 import fmj.lib.ResSrs
 import fmj.magic.BaseMagic
 import fmj.magic.MagicEnhance
@@ -36,22 +35,53 @@ class ActionMagicHelpAll(attacker: FightingCharacter,
     override fun preproccess() {
         val attacker = mAttacker?:return
         println("ActionMagicHelpAll: 准备执行群体魔法，施术者: ${attacker.name}, 目标数量: ${mTargets.size}")
+        mTargets.forEach { it.backupStatus() }
+        ox = attacker.combatX
+        oy = attacker.combatY
+        animation = magic.magicAni!!
+        animation.startSpell(attacker is Player, mTargets.firstOrNull() is Player, null)
+        if (!animation.isNativeSpell) setFallbackAnchor()
+
+        // 修复：群体恢复魔法只消耗一次MP
+        val currentMagic = magic
+        if (currentMagic is MagicRestore) {
+            // 恢复魔法：只消耗一次MP，对所有目标应用效果
+            if (attacker.mp >= currentMagic.costMp) {
+                attacker.mp = attacker.mp - currentMagic.costMp
+                mTargets.forEach {
+                    currentMagic.applyEffect(attacker, it)
+                }
+            }
+        } else if (currentMagic is MagicEnhance) {
+            if (attacker.mp >= currentMagic.costMp) {
+                attacker.mp = attacker.mp - currentMagic.costMp
+                mTargets.forEach {
+                    currentMagic.applyEffect(attacker, it)
+                }
+            }
+        } else if (currentMagic is MagicAuxiliary) {
+            if (attacker.mp >= currentMagic.costMp) {
+                attacker.mp -= currentMagic.costMp
+                mTargets.forEach { currentMagic.applyEffect(it) }
+            }
+        } else {
+            // 其他类型的群体辅助魔法，暂时保持原逻辑
+            mTargets.forEach {
+                magic.use(attacker, it)
+            }
+        }
+        mRaiseAnimations.addAll(mTargets.map { it.diffToAnimation(false) })
+    }
+
+    private fun setFallbackAnchor() {
         var targetX = 0
         var targetY = 0
         var targetCount = 0
         mTargets.forEach {
-            println("  目标: ${it.name} at (${it.combatX}, ${it.combatY}), isPlayer=${it is Player}")
-            it.backupStatus()
             targetX += it.combatX
             targetY += it.combatY
             targetCount++
         }
-
-        ox = attacker.combatX
-        oy = attacker.combatY
-        animation = magic.magicAni!!
-        animation.start()
-        animation.setIteratorNum(2)
 
         // 特效对准目标编队的质心
         if (targetCount > 0) {
@@ -85,36 +115,6 @@ class ActionMagicHelpAll(attacker: FightingCharacter,
             }
         }
         println("ActionMagicHelpAll: 动画位置计算完成（目标编队质心） -> ($mAnix, $mAniy), scale=($animationScaleX, $animationScaleY)")
-
-        // 修复：群体恢复魔法只消耗一次MP
-        val currentMagic = magic
-        if (currentMagic is MagicRestore) {
-            // 恢复魔法：只消耗一次MP，对所有目标应用效果
-            if (attacker.mp >= currentMagic.costMp) {
-                attacker.mp = attacker.mp - currentMagic.costMp
-                mTargets.forEach {
-                    currentMagic.applyEffect(attacker, it)
-                }
-            }
-        } else if (currentMagic is MagicEnhance) {
-            if (attacker.mp >= currentMagic.costMp) {
-                attacker.mp = attacker.mp - currentMagic.costMp
-                mTargets.forEach {
-                    currentMagic.applyEffect(attacker, it)
-                }
-            }
-        } else if (currentMagic is MagicAuxiliary) {
-            if (attacker.mp >= currentMagic.costMp) {
-                attacker.mp -= currentMagic.costMp
-                mTargets.forEach { currentMagic.applyEffect(it) }
-            }
-        } else {
-            // 其他类型的群体辅助魔法，暂时保持原逻辑
-            mTargets.forEach {
-                magic.use(attacker, it)
-            }
-        }
-        mRaiseAnimations.addAll(mTargets.map { it.diffToAnimation(false) })
     }
 
     override fun update(delta: Long): Boolean {
@@ -146,7 +146,7 @@ class ActionMagicHelpAll(attacker: FightingCharacter,
 
     override fun draw(canvas: Canvas) {
         if (state == STATE_ANI) {
-            println("ActionMagicHelpAll: 绘制动画 at ($mAnix, $mAniy)")
+            if (animation.isNativeSpell) return animation.drawNativeSpell(canvas)
             // 多目标 SRS 按 3 槽满员编队绘制：以特效视觉锚点对准编队质心，
             // 并按实际人数压缩各列偏移，使每列落在角色身上。
             animation.drawAtTargetScaled(

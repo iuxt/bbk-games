@@ -686,7 +686,7 @@ class Combat private constructor(override val parent: GameNode) : BaseScreen, Co
             val target = target(mMonsterList) ?: monster
             val player = mPlayerList.getOrNull(mMonsterList.indexOf(target))
             if (player != null) CombatRules.guarded(monster, player) else CalcDamage.roll()
-            return ActionMagicHelpOne(monster, target, magic)
+            return ActionMagicHelpOne(monster, target, magic, mMonsterList)
         }
         if (magic is MagicAttack && magic.isForAll) return ActionMagicAttackAll(monster, mPlayerList, magic)
         val target = target(mPlayerList) ?: return ActionNop(monster)
@@ -727,7 +727,7 @@ class Combat private constructor(override val parent: GameNode) : BaseScreen, Co
                 if (restoreMagic.isForAll) {
                     mActionQueue.add(ActionMagicHelpAll(monster, mMonsterList, restoreMagic))
                 } else {
-                    mActionQueue.add(ActionMagicHelpOne(monster, monster, restoreMagic))
+                    mActionQueue.add(ActionMagicHelpOne(monster, monster, restoreMagic, mMonsterList))
                 }
                 return
             }
@@ -736,7 +736,7 @@ class Combat private constructor(override val parent: GameNode) : BaseScreen, Co
                 if (attackMagic.isForAll) {
                     mActionQueue.add(ActionMagicAttackAll(monster, mPlayerList, attackMagic))
                 } else {
-                    mActionQueue.add(ActionMagicAttackOne(monster, targetPlayer, attackMagic))
+                    mActionQueue.add(ActionMagicAttackOne(monster, targetPlayer, attackMagic, mPlayerList))
                 }
                 return
             }
@@ -935,7 +935,7 @@ class Combat private constructor(override val parent: GameNode) : BaseScreen, Co
                 if (player.mp >= magic.costMp && !player.isSealed) {
                     // 选择血量最少的存活玩家
                     mPlayerList.filter { it.isAlive }.minByOrNull { it.hp }?.let {
-                        ActionMagicHelpOne(player, it, magic)
+                        ActionMagicHelpOne(player, it, magic, mPlayerList)
                     }
                 } else null
             }
