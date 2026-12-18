@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { compileReference, editions, extractLibFromGam, loadEngine, matchedGames } from "./fmj-fixtures.mjs";
+import { compileReference, editions, extractLibFromGam, loadEngine, matchedGames, readRpgLib } from "./fmj-fixtures.mjs";
 
 function loadGame(lib) {
     const sandbox = loadEngine(lib);
@@ -33,7 +33,7 @@ function loadGame(lib) {
     return toss;
 }
 
-const toss = loadGame(readFileSync("rpg/roms/fmj_zsb.lib"));
+const toss = loadGame(readRpgLib("fmj_zsb"));
 
 test("伏魔记投掷使用武器属性位，保留群攻和附加状态", () => {
     assert.equal(toss(7, 1).targets[0].hp, 29998, "木剑");
@@ -67,8 +67,8 @@ test("compare RPG actions with the original 6502 throw routine", t => {
     for (const [id, name] of matchedGames()) {
         const gam = readFileSync("eebbk/roms/" + name + ".gam");
         const lib = extractLibFromGam(gam);
-        const web = readFileSync("rpg/roms/" + id + ".lib");
-        // fmj_rpg.lib has one trailing zero after the embedded library.
+        const web = readRpgLib(id);
+        // 伏魔记-1.2.lib has one trailing zero after the embedded library.
         if (id === "fmj_rpg") assert.equal(web.at(-1), 0);
         assert.ok(lib.equals(id === "fmj_rpg" ? web.subarray(0, -1) : web), name);
         const items = [];

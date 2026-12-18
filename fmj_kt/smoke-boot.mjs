@@ -7,7 +7,7 @@
  *   2. window["game.core"] 模块已定义（游戏模块缝合成功）；
  *   3. main([]) 启动链路走到 sysSetInterval（游戏主循环已注册）。
  *
- * 用法：node fmj_kt/smoke-boot.mjs [rom文件名，默认 fmj_rpg.lib]
+ * 用法：node fmj_kt/smoke-boot.mjs [rom文件名，默认 伏魔记-1.2.lib]
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -15,7 +15,7 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const romName = process.argv[2] || "fmj_rpg.lib";
+const romName = process.argv[2] || "伏魔记-1.2.lib";
 const corePath = path.join(root, "rpg/core.js");
 const romPath = path.join(root, "rpg/roms", romName);
 

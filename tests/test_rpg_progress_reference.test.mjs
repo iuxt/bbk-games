@@ -191,7 +191,7 @@ function castCases(lib, off) {
 }
 
 test("赤壁之战的诱惑计入非目标队员的主动防御，不额外判定自动防御", () => {
-    const lib = readFileSync("rpg/roms/cbzz_lsxx.lib");
+    const lib = readFileSync("rpg/roms/赤壁之战 乱世枭雄.lib");
     const ctx = battle(lib);
     let off;
     for (let i=16,j=8192; lib[i]!==255; i+=3,j+=3) {

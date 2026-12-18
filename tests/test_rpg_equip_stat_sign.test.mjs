@@ -28,7 +28,7 @@ import { fileURLToPath } from "node:url";
 // (two's-complement would give -88/-98/-98/-78). See docs/fmj-goods-data.md.
 
 const CORE_JS = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "rpg", "core.js");
-const ROM = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "rpg", "roms", "fmj_zsb.lib");
+const ROM = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "rpg", "roms", "伏魔记-1.3.lib");
 
 // --- OLD buggy read: bare Int8Array index -> two's-complement signed value.
 function read1ByteSIntOld(buf, start) {
@@ -109,7 +109,7 @@ test("ROM: 金缕衣 mSpeed byte is 0x8a and decodes to -10 (sign-magnitude)", (
     const str = o => { let x = o; while (u[x]) x++; return dec.decode(u.subarray(o, x)); };
     // 金缕衣 = GoodsEquipment type 2 (衣服), name "金缕衣"
     const jinlu = entries.find(r => r.rt === 6 && r.t === 2 && str(r.o + 6) === "金缕衣");
-    assert.ok(jinlu, "金缕衣 record should exist in fmj_zsb.lib");
+    assert.ok(jinlu, "金缕衣 record should exist in 伏魔记-1.3.lib");
     const mSpeedByte = u[jinlu.o + 27];
     assert.equal(mSpeedByte, 0x8a, "金缕衣 mSpeed byte must be 0x8a");
     const buf = new Int8Array([mSpeedByte]);

@@ -65,7 +65,7 @@ const HELP = `gam2lib — 从 .gam 提取内嵌 .lib
   node scripts/gam2lib.mjs <input.gam> -o <out.lib>     指定输出路径
   node scripts/gam2lib.mjs <目录>                       批量处理目录下所有 .gam
   node scripts/gam2lib.mjs <input.gam> --install <id> <名称>
-        转换并写入 rpg/roms/<id>.lib，同时登记到 rpg/roms/catalog.json`;
+        按名称生成中文 .lib 文件，登记到 rpg/roms/catalog.json；更新已有 ID 时保留文件名`;
 
 async function expandInput(p) {
     const s = await stat(p);
@@ -91,13 +91,16 @@ async function installToRoms(libBytes, id, name) {
     const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
     const romsDir = path.join(root, "rpg", "roms");
     await mkdir(romsDir, { recursive: true });
-    const libPath = path.join(romsDir, id + ".lib");
-    await writeFile(libPath, libBytes);
-
     const catPath = path.join(romsDir, "catalog.json");
     const catalog = JSON.parse(await readFile(catPath, "utf8"));
-    const entry = { id, name };
     const idx = catalog.findIndex((g) => g.id === id);
+    const file = catalog[idx]?.file ?? name.trim().replace(/（/g, "(").replace(/）/g, ")")
+        .replace(/——|－/g, "-") + ".lib";
+    if (/[\\/]/.test(file) || file === ".lib") throw new Error("无效的游戏文件名");
+    const libPath = path.join(romsDir, file);
+    if (idx < 0 && existsSync(libPath)) throw new Error("游戏文件已存在：" + file);
+    await writeFile(libPath, libBytes);
+    const entry = { id, name, file };
     if (idx >= 0) catalog[idx] = entry;
     else catalog.push(entry);
     const body = catalog.map((g) => "  " + JSON.stringify(g)).join(",\n");
@@ -166,7 +169,7 @@ async function main() {
     for (const inputGam of files) {
         try {
             if (install) {
-                const { lib } = await convertOne(inputGam, install.id + ".lib");
+                const lib = extractLibFromGam(new Uint8Array(await readFile(inputGam)));
                 const libPath = await installToRoms(lib, install.id, install.name);
                 console.log(
                     `${inputGam} -> ${libPath} (${lib.length} 字节, ${countResources(lib)} 资源) [已收录]`

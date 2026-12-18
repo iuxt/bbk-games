@@ -255,8 +255,8 @@ class SimulatorMarkupTests(unittest.TestCase):
                 "/js/pwa.js",
                 "../js/game-page.js?v=2",
                 "srs-anchor.js?v=2",
-                "rom-store.js?v=1",
-                "app.js?v=23",
+                "rom-store.js?v=2",
+                "app.js?v=24",
             ],
         )
         self.assertIn("../index.html", self.parser.links)
@@ -308,13 +308,16 @@ class SimulatorMarkupTests(unittest.TestCase):
             )
         )
         catalog_ids = [item["id"] for item in catalog]
-        rom_ids = sorted(
-            path.stem
+        catalog_files = [item["file"] for item in catalog]
+        rom_files = sorted(
+            path.name
             for path in (ROOT / "rpg" / "roms").glob("*.lib")
         )
 
         self.assertEqual(len(catalog_ids), len(set(catalog_ids)))
-        self.assertEqual(sorted(catalog_ids), rom_ids)
+        self.assertEqual(sorted(catalog_files), rom_files)
+        for filename in catalog_files:
+            self.assertRegex(filename, r"[一-鿿]")
 
 
 class EebbkSimulatorMarkupTests(unittest.TestCase):

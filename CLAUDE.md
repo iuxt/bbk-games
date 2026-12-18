@@ -72,7 +72,7 @@ Vercel 在仓库根目录执行 `npm run build`，使用已提交的 `rpg/core.j
 - `core.js` 是已入库的生成文件。引擎改动请编辑 `fmj_kt/src/` 或 `fmj_kt/glue/`，构建后再测试。引擎用自带脚本 VM 解释执行 `.lib` 内的剧情和逻辑。
 - `app.js`：页面 UI（游戏列表、`.lib`/`.gam` 导入、3 存档槽管理），暴露 `BBKSimulator`。
 - `srs-anchor.js`：动画精灵锚点计算，暴露 `BBKSrsAnchor`。
-- `roms/catalog.json` + 140+ 个 `.lib`：内置游戏清单。
+- `roms/catalog.json` + 140+ 个 `.lib`：内置游戏清单。`id` 用于存档隔离，`file` 是含扩展名的中文文件名，`name` 是展示名。改名时保留原 ID。
 - 浏览器端导入 `.gam` 时会调用 `app.js` 中的 `extractLibFromGam` **动态提取内嵌 `.lib`**——其提取算法必须与 `scripts/gam2lib.mjs` 的 `extractLibFromGam` 保持一致（见下方陷阱）。
 
 ### 三国霸业（`sanguobaye/`）
@@ -95,7 +95,7 @@ Python 脚本，用于排查 fmj（伏魔记）RPG 的存档与 ROM 数据，**�
 
 - `change_level.py <save.json> [角色:等级 ...] [--in-place]` —— 定位存档 hex 中以 GB2312 编码的角色名（校验名字长度前缀）及其后的等级字段并改写。不带参数时只列出所有角色与等级。
 - `change_stat.py <save.json> [角色:属性:值 ...]` —— 同上，可改 `level/exp/maxHP/hp/maxMP/mp/attack/defend/speed/lingli/luck` 等属性。
-- `dump_lqf.py [lib文件]` —— 从 `.lib`（默认 `rpg/roms/fmj_rpg.lib`）解析并打印角色的 `magicChain`/`levelupChain`，用于排查「升级后已学法术被清空」这类法术/升级链 bug。
+- `dump_lqf.py [lib文件]` —— 从 `.lib`（默认 `rpg/roms/伏魔记-1.2.lib`）解析并打印角色的 `magicChain`/`levelupChain`，用于排查「升级后已学法术被清空」这类法术/升级链 bug。
 
 参考文档：`docs/fmj-goods-data.md` 记录了从 `.lib` 逆向提取的伏魔记装备武器/投掷暗器数据（对照 `core.js` 核实偏移）；`docs/superpowers/` 下是历史设计草稿（plans/specs），非运行时产物。
 

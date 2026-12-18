@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
-import { battle } from "./fmj-fixtures.mjs";
+import { battle, readRpgLib } from "./fmj-fixtures.mjs";
 
 function setup() {
     const ctx = battle();
@@ -104,7 +103,7 @@ test("高身法的行动优先级、闪避和吉运逃跑分值不截断为低�
 
 test("高灵力不会把已抵消的法术伤害变成数万点，施法加成仍然生效", () => {
     for (const id of ["fmj_zsb", "fmj_rpg"]) {
-        const { fighter, Player, fmj } = battle(readFileSync("rpg/roms/" + id + ".lib"));
+        const { fighter, Player, fmj } = battle(readRpgLib(id));
         const p = fighter(Player), m = fighter();
         const calc = fmj.combat.actions.CalcDamage;
         p.lingli = 200;

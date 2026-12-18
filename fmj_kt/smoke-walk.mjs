@@ -9,7 +9,7 @@ import path from "node:path";
 import vm from "node:vm";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const romHex = fs.readFileSync(path.join(root, "rpg/roms/fmj_rpg.lib")).toString("hex").toUpperCase();
+const romHex = fs.readFileSync(path.join(root, "rpg/roms/伏魔记-1.2.lib")).toString("hex").toUpperCase();
 
 const logs = [];
 const consoleMock = {

@@ -20,7 +20,7 @@ enum class CombatVersion(val legacy: Boolean = false, val rollCount: Int = 2001,
 
         fun identify(hash: Int): CombatVersion {
             return when (hash) {
-                // 内置 fmj_rpg.lib 比 1.2 的内嵌资源多一个结尾零。
+                // 内置 伏魔记-1.2.lib 比 1.2 的内嵌资源多一个结尾零。
                 -741531683 -> V12
                 // 内置异版 LIB 与 GAM 内嵌库内容不同，按各自的完整指纹登记。
                 // hazx, hlsg, jmfy, mrcs, qj, rxcq, wd, yskyj, yskyj2

@@ -441,8 +441,8 @@ test("multi-target healing fallback still aligns via the shared SRS anchor", () 
 
 test("healing fallback crops only authored three-column SRS groups", () => {
     const source = readFileSync(new URL("../rpg/core.js", import.meta.url), "utf8");
-    const groupAnimation = readSrs("fmj_zsb.lib", 2, 11);
-    const temporalAnimation = readSrs("fl.lib", 2, 5);
+    const groupAnimation = readSrs("伏魔记-1.3.lib", 2, 11);
+    const temporalAnimation = readSrs("妃泪.lib", 2, 5);
 
     // 佛光普照 stores simultaneous target sprites in [left, right, middle]
     // triples. With two occupied formation slots, scaling maps the left/right
@@ -757,7 +757,7 @@ test("SRS anchor centers the peak group and ignores invalid image records", () =
 });
 
 test("FML flying-sword anchor uses the shared visual centre", () => {
-    const animation = readSrs("fml.lib", 2, 2);
+    const animation = readSrs("封魔录.lib", 2, 2);
 
     assert.deepEqual(
         SrsAnchor.compute(animation.frameHeaders, animation.images),
@@ -767,7 +767,7 @@ test("FML flying-sword anchor uses the shared visual centre", () => {
 
 test("佛光普照 geometry exercises the fallback anchor calculation", () => {
     const source = readFileSync(new URL("../rpg/core.js", import.meta.url), "utf8");
-    const animation = readSrs("fmj_zsb.lib", 2, 11);
+    const animation = readSrs("伏魔记-1.3.lib", 2, 11);
     const targetCenter = {
         x: (76 + 108 + 140) / 3 | 0,
         y: (70 + 66 + 58) / 3 | 0,

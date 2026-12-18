@@ -138,7 +138,7 @@ class StaticAssetTests(unittest.TestCase):
         self.assertIn("catalog|libs", worker)
 
     def test_rpg_fumo_rom_conversion_is_preserved(self):
-        rom = ROOT / "rpg" / "roms" / "fmj_rpg.lib"
+        rom = ROOT / "rpg" / "roms" / "伏魔记-1.2.lib"
 
         self.assertEqual(rom.stat().st_size, 557057)
         self.assertEqual(

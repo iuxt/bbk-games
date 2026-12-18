@@ -15,6 +15,13 @@ export const editions = new Map([
     ["fmj_rpg", "伏魔记-1.2"],
 ]);
 
+const catalog = JSON.parse(readFileSync("rpg/roms/catalog.json"));
+export function readRpgLib(id) {
+    const game = catalog.find(entry => entry.id === id);
+    assert.ok(game, "Unknown RPG ID: " + id);
+    return readFileSync("rpg/roms/" + game.file);
+}
+
 // The extended run pairs games by library content, including renamed titles.
 export function matchedGames(libraries) {
     const games = new Map(editions);
@@ -24,8 +31,8 @@ export function matchedGames(libraries) {
     for (const [id, { lib }] of libraries ?? nativeLibraries()) {
         native.set(hash(lib), id);
     }
-    for (const { id } of JSON.parse(readFileSync("rpg/roms/catalog.json"))) {
-        const name = native.get(hash(readFileSync("rpg/roms/" + id + ".lib")));
+    for (const { id } of catalog) {
+        const name = native.get(hash(readRpgLib(id)));
         if (name && !games.has(id)) games.set(id, name);
     }
     return games;
@@ -62,7 +69,7 @@ export function compileReference(t, routine) {
     return exe;
 }
 
-export function battle(lib = readFileSync("rpg/roms/fmj_zsb.lib")) {
+export function battle(lib = readRpgLib("fmj_zsb")) {
     const sandbox = loadEngine(lib);
     const { fmj } = sandbox["game.core"];
     const { Player, Monster } = fmj.characters;

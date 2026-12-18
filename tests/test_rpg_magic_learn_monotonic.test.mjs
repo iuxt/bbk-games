@@ -29,7 +29,7 @@ import { fileURLToPath } from "node:url";
 // from the .lib on every load and getLearnMagicNum then returns the peak.
 
 const CORE_JS = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "rpg", "core.js");
-const ROM = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "rpg", "roms", "fmj_rpg.lib");
+const ROM = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "rpg", "roms", "伏魔记-1.2.lib");
 const LEVEL_BYTES = 20;
 
 // Extract a prototype-method body by brace matching so the pins survive

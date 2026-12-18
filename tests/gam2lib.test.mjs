@@ -15,7 +15,7 @@ function synthGam(libBytes, headerLen, headerFill = 0) {
     return Buffer.concat([header, libBytes]);
 }
 
-const lib = readFileSync(new URL("../rpg/roms/fmj_zsb.lib", import.meta.url));
+const lib = readFileSync(new URL("../rpg/roms/伏魔记-1.3.lib", import.meta.url));
 
 test("extracts the embedded lib from a synthetic .gam verbatim", () => {
     const gam = synthGam(lib, 0x48000);

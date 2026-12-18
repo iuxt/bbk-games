@@ -71,13 +71,17 @@
             return bytes.buffer;
         }
 
-        async function load() {
+        async function load(catalog) {
             var catalogId = read("gameRomId");
             var id = read("gameRomStorageId") || catalogId;
             var legacy = read("gameRom");
             if (catalogId) {
                 try {
-                    var response = await options.fetch("roms/" + encodeURIComponent(catalogId) + ".lib");
+                    // 只有内置游戏需要等目录。旧版离线目录仍按存档 ID 查找缓存。
+                    var games = await catalog || [];
+                    var game = games.find(function (item) { return item.id === catalogId; });
+                    var file = game && game.file || catalogId + ".lib";
+                    var response = await options.fetch("roms/" + encodeURIComponent(file));
                     if (!response.ok) throw new Error("ROM 下载失败，请检查网络后重试。");
                     var bytes = await response.arrayBuffer();
                     try { storage.removeItem("gameRom"); } catch (_) {}

@@ -5,7 +5,7 @@ import { runInNewContext } from "node:vm";
 
 // Regression test for the 伏魔记 opening scroll (cmd_showgut) line-wrap bug.
 //
-// The prologue text in fmj_zsb.lib is pre-formatted with ASCII spaces so that
+// The prologue text in 伏魔记-1.3.lib is pre-formatted with ASCII spaces so that
 // every poem line pads out to exactly 160px (10 Chinese glyphs). For that
 // padding to line up, the renderer must wrap by *actual character width*
 // (Chinese lead byte >= 0xA1 = 16px, ASCII = 8px). rpg/core.js TextRender
@@ -16,7 +16,7 @@ import { runInNewContext } from "node:vm";
 // These tests assert the corrected per-character wrap keeps each poem phrase on
 // a single line, and document that the old `right - 16` rule splits it.
 
-const lib = readFileSync(new URL("../rpg/roms/fmj_zsb.lib", import.meta.url));
+const lib = readFileSync(new URL("../rpg/roms/伏魔记-1.3.lib", import.meta.url));
 
 // GBK lead byte check (matches core.js: byte >= 0xA1 is a 2-byte Chinese glyph).
 function isLead(b) {
@@ -73,7 +73,7 @@ function wrapOld(buf, right, left) {
 // NUL-terminated string that contains it.
 const DAO_FEI_DAO = Buffer.from([0xb5, 0xc0, 0xb7, 0xc7, 0xb5, 0xc0]);
 const at = lib.indexOf(DAO_FEI_DAO);
-assert.notEqual(at, -1, "道非道 marker not found in fmj_zsb.lib");
+assert.notEqual(at, -1, "道非道 marker not found in 伏魔记-1.3.lib");
 let start = at;
 while (start > 0 && lib[start - 1] !== 0) start -= 1;
 let end = at;

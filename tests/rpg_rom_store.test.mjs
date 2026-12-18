@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 await import('../rpg/rom-store.js');
 const { create } = globalThis.BBKRomStore;
 
@@ -61,6 +62,24 @@ test('built-in ROMs persist only identity and reload through the resource cache'
   assert.equal(h.roms.size, 0);
   assert.deepEqual([...new Uint8Array(await store.load())], [1, 2, 3]);
   assert.deepEqual(h.requests, ['roms/new-game.lib']);
+});
+
+test('existing save IDs resolve Chinese filenames even when display names change', async () => {
+  const catalog = JSON.parse(readFileSync('rpg/roms/catalog.json'));
+  for (const [id, file, name] of [
+    ['fmj_zsb', '伏魔记-1.3.lib', '伏魔记 1.3'],
+    ['fmj_rpg', '伏魔记-1.2.lib', '伏魔记 1.2'],
+    ['jdscq', '基督山传奇.lib', '基督山传奇'],
+    ['cbzz_lsxx', '赤壁之战 乱世枭雄.lib', '赤壁之战 乱世枭雄'],
+  ]) {
+    const key = 'sav/gamesave0-' + id;
+    const h = harness({ gameRomId: id, gameRomStorageId: id, gameRomName: '旧名', [key]: 'save' });
+    await h.store.load(Promise.resolve(catalog));
+    assert.equal(catalog.find(g => g.id === id).name, name);
+    assert.deepEqual(h.requests, ['roms/' + encodeURIComponent(file)]);
+    assert.equal(h.values.get('gameRomStorageId'), id);
+    assert.equal(h.values.get(key), 'save');
+  }
 });
 
 test('local imports persist binary data, survive reload and keep save namespaces', async () => {

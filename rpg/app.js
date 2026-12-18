@@ -153,7 +153,9 @@
     }
 
     function activeGameName() {
-        return readStorage("gameRomName") || "RPG游戏";
+        var id = readStorage("gameRomId");
+        var game = state.games.find(function (item) { return item.id === id; });
+        return game ? game.name : readStorage("gameRomName") || "RPG游戏";
     }
 
     function updateActiveGameUI() {
@@ -261,10 +263,12 @@
                 state.selectedId = readStorage("gameRomId");
                 byId("game-count").textContent = games.length + " GAMES / 点击卡片后选择使用";
                 renderGames(games);
+                return games;
             })
             .catch(function () {
                 byId("game-list").innerHTML = '<p class="loading-card">游戏目录读取失败，请刷新后重试</p>';
                 byId("game-count").textContent = "目录载入失败";
+                return [];
             });
     }
 
@@ -731,8 +735,7 @@
         bindControlKeyboard();
         bindGameKeyboard();
         updateActiveGameUI();
-        loadCatalog();
-        getRomStore().load().then(function (buffer) {
+        getRomStore().load(loadCatalog()).then(function (buffer) {
             // 引擎仍通过同步宿主接口读取 hex，但 ROM 不再写入 localStorage。
             global.BBKRomHex = buffer ? arrayBufferToHex(buffer) : "";
             state.romReady = !!buffer;

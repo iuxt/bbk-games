@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { nativeLibraries, versionOf } from "../scripts/fmj-combat-versions.mjs";
-import { battle, compileReference, extractLibFromGam, matchedGames } from "./fmj-fixtures.mjs";
+import { battle, compileReference, extractLibFromGam, matchedGames, readRpgLib } from "./fmj-fixtures.mjs";
 
 function cases(lib) {
     const rows = [];
@@ -75,7 +75,7 @@ test("compare attacks and spells in both directions with the 6502 combat routine
     for (const [name, id] of games) {
         const gam = readFileSync("eebbk/roms/" + name + ".gam");
         const lib = libraries.get(name)?.lib ?? extractLibFromGam(gam);
-        const ctx = battle(id ? readFileSync("rpg/roms/" + id + ".lib") : lib);
+        const ctx = battle(id ? readRpgLib(id) : lib);
         const version = versionOf(gam);
         assert.equal(ctx.fmj.lib.DatLib.Companion.instance.combatVersion.name, version, name);
         const rows = cases(lib).filter(r => version !== "V10" || r.at(-1) <= 400);
@@ -238,7 +238,7 @@ test("九个内置异版 LIB 和对应 GAM 一样固定判定闪避", () => {
     };
     for (const [id, name] of Object.entries(variants)) {
         const gam = readFileSync("eebbk/roms/" + name + ".gam");
-        const ctx = battle(readFileSync("rpg/roms/" + id + ".lib"));
+        const ctx = battle(readRpgLib(id));
         assert.equal(versionOf(gam), "FIXED_MISS", name);
         assert.equal(ctx.fmj.lib.DatLib.Companion.instance.combatVersion.name, versionOf(gam), name);
         const attack = [0, 0, 180, 50, 0, 0, 15, 35, 30, 20, 0, 0];

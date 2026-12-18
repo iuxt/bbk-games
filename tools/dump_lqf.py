@@ -2,7 +2,7 @@
 """Dump 柳清风的 magicChain / levelupChain 数据，用于排查"36级只剩妙手空空"bug。
 
 用法: python3 tools/dump_lqf.py [lib文件]
-默认: rpg/roms/fmj_rpg.lib
+默认: rpg/roms/伏魔记-1.2.lib
 """
 import sys, os
 
@@ -37,7 +37,7 @@ def u16(buf, off):
     return buf[off] | (buf[off+1] << 8)
 
 def main():
-    path = sys.argv[1] if len(sys.argv) > 1 else "rpg/roms/fmj_rpg.lib"
+    path = sys.argv[1] if len(sys.argv) > 1 else "rpg/roms/伏魔记-1.2.lib"
     buf, off = parse_lib(path)
     print(f"=== {path}  资源数={len(off)} ===\n")
 
