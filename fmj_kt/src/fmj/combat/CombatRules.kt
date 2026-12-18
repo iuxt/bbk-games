@@ -13,11 +13,15 @@ object CombatRules {
         GameSettings.useOriginalDamageFormula && src is Monster && dst is Player &&
             (dst.isDefending || (!dst.isConfusing && !dst.isSleeping && CalcDamage.roll() % 100 > 90))
 
-    // $2774b 单体只检查选中者。群体先走完三个防御判定，空槽也会取数。
+    // $2774b 单体只为选中者判定自动防御。群体先走完三个判定，空槽也会取数。
     fun spellGuards(src: Monster, slots: List<FightingCharacter>, single: FightingCharacter?): BooleanArray {
         val guards = BooleanArray(slots.size)
         for ((i, target) in slots.withIndex()) {
-            if (single != null && target !== single) continue
+            if (single != null && target !== single) {
+                // $42dac 单体吸血也累计其他阵位的数值，保留主动防御，不额外取数。
+                guards[i] = target.isDefending
+                continue
+            }
             // $433b3 倒下后清除混乱、睡眠，后续群攻仍检查这个阵位。
             if (!target.isAlive && !target.isDefending) CalcDamage.roll()
             else guards[i] = guarded(src, target)

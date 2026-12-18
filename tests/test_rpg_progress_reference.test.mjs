@@ -180,8 +180,30 @@ function castCases(lib, off) {
     const target = spell[3] & 128 ? 170 : 2;
     rows.push([7,0,target,0,0,1,17,...spell,...slots]);
     rows.push([7,0,target,0,0,1,17,...spell,0,0,...slots.slice(2)]);
+    if (target !== 170 && spell.readInt16LE(18) < 0) {
+        // 单体吸血还会累计未选中的阵位，单独检查各位置主动防御的影响。
+        for (const index of [0,1,2]) for (const guard of [0,1,2,4,7]) {
+            rows.push([7,1,index,guard,0,50,0,...spell,900,300,20,20,900,300,20,20,900,300,20,20]);
+        }
+    }
     return rows;
 }
+
+test("赤壁之战的诱惑计入非目标队员的主动防御，不额外判定自动防御", () => {
+    const lib = readFileSync("rpg/roms/cbzz_lsxx.lib");
+    const ctx = battle(lib);
+    let off;
+    for (let i=16,j=8192; lib[i]!==255; i+=3,j+=3) {
+        if (lib[i]===4 && lib[i+1]===1 && lib[i+2]===18) off = lib[j]*16384 + lib.readUInt16LE(j+1);
+    }
+    assert.ok(off);
+    const row = [7,1,0,2,0,50,0,...lib.subarray(off,off+26),900,300,20,20,900,300,20,20,900,300,20,20];
+    const damage = ctx.fmj.combat.actions.CalcDamage;
+    let calls = 0;
+    damage.roll = () => { calls++; return 50; };
+    assert.deepEqual(cast(ctx,row), [183,370,870,270,900,300,900,300]);
+    assert.equal(calls, 1);
+});
 
 function cases(lib, name) {
     const rows = [];

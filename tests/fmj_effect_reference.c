@@ -101,6 +101,7 @@ int main(void) {
             for (int j = 0; j < 8; j++) ram[0x2600+j] = number();
             put_word(PLAYER+6, 500);
             put_word(PLAYER+10, 300);
+            put_word(PLAYER+12, 300);
             put_word(PLAYER+14, 180);
             put_word(PLAYER+16, 160);
             ram[PLAYER+22] = ram[PLAYER+23] = ram[PLAYER+24] = 60;
@@ -108,10 +109,10 @@ int main(void) {
             ram[0xd2f6] = 0x4c;
             put_word(0xd2f7, ram[0x6fe3] == 8 ? 0x6fe3 : ram[0x6fea] == 8 ? 0x6fea : 0x6f58);
             run(ram[0x611f] == 0x20 ? 0x611f : 0x6126, type);
-            printf("%d %d %d %d %d %d %d %d %d %d %d\n",
+            printf("%d %d %d %d %d %d %d %d %d %d %d %d\n",
                 word(PLAYER+6), word(PLAYER+10), word(PLAYER+14), word(PLAYER+16),
                 ram[PLAYER+22], ram[PLAYER+23], ram[PLAYER+24],
-                ram[PLAYER+2], ram[PLAYER+3], ram[PLAYER+4], ram[PLAYER+5]);
+                ram[PLAYER+2], ram[PLAYER+3], ram[PLAYER+4], ram[PLAYER+5], word(PLAYER+12));
         } else if (kind == 2) {
             memcpy(ram + 0x5000, banks[2], 0x4000);
             int enemy = number(), actor = enemy ? MONSTER : PLAYER;

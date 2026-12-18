@@ -22,6 +22,12 @@ class ScreenChgEquipment
 
     private var mPage = 0
 
+    // 预览会先脱旧装备再穿新装备，只按最终上限结算，避免浏览或取消时损失真气。
+    private val originalMaxMP = mActor.maxMP
+    private val originalMP = mActor.mp
+
+    private fun updateMp() = mActor.adjustEquipmentMp(originalMaxMP, originalMP)
+
     init {
         val currentEquip = if (itemIndex == null) {
             mActor.getCurrentEquipment(goods.type)
@@ -38,6 +44,7 @@ class ScreenChgEquipment
             mActor.takeOff(goods.type, itemIndex)
         }
         mActor.putOn(goods, itemIndex)
+        updateMp()
     }
 
     override fun update(delta: Long) {}
@@ -57,6 +64,7 @@ class ScreenChgEquipment
             mActor.takeOff(mGoods[mSelIndex].type, itemIndex)
             mSelIndex += x
             mActor.putOn(mGoods[mSelIndex], itemIndex)
+            updateMp()
         }
         if (key == Global.KEY_UP && mSelIndex > 0) {
             step(-1)
@@ -74,6 +82,7 @@ class ScreenChgEquipment
             if (mGoods.size > 1) {
                 mActor.putOn(mGoods[0], itemIndex)
             }
+            updateMp()
             popScreen()
         } else if (key == Global.KEY_ENTER) {
             if (mSelIndex == mGoods.size - 1) { // 换了新装备
@@ -93,6 +102,7 @@ class ScreenChgEquipment
                     if (mGoods.size > 1) {
                         mActor.putOn(mGoods[0], itemIndex)
                     }
+                    updateMp()
                 }
             }
             popScreen()

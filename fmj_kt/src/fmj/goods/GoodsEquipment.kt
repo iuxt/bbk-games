@@ -64,7 +64,9 @@ open class GoodsEquipment : BaseGoods() {
             p.totalLuck += mLuck
 
             // 应用到实际属性（受限制）
+            val previousMaxMP = p.maxMP
             p.maxMP = p.totalMaxMP
+            p.adjustEquipmentMp(previousMaxMP)
             p.maxHP = p.totalMaxHP
             p.defend = p.totalDefend
             p.attack = p.totalAttack
@@ -93,7 +95,9 @@ open class GoodsEquipment : BaseGoods() {
         p.totalLuck -= mLuck
 
         // 应用到实际属性（受限制）
+        val previousMaxMP = p.maxMP
         p.maxMP = p.totalMaxMP
+        p.adjustEquipmentMp(previousMaxMP)
         p.maxHP = p.totalMaxHP
         p.defend = p.totalDefend
         p.attack = p.totalAttack

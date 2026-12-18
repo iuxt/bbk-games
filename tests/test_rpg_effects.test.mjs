@@ -27,10 +27,11 @@ function equip(ctx, [, type, ...data]) {
     buf.set(data, 22);
     item.setData_ir89t6$(buf, 0);
     const p = actor(ctx);
+    p.mp = p.maxMP;
     p.putOn_sp4jd8$(item);
     const flags = [1, 2, 4, 8, 16].reduce((v, bit) => p.hasAtbuff_za3lpa$(bit) ? v | bit : v, 0);
     return [p.maxHP, p.maxMP, p.attack, p.defend, p.speed, p.lingli, p.luck, flags,
-        p.coopMagicIndex, item.mHp & 255, item.mMp & 255];
+        p.coopMagicIndex, item.mHp & 255, item.mMp & 255, p.mp];
 }
 
 function turn(ctx, [, enemy, hp, mp, addHp, addMp, rounds]) {
@@ -190,6 +191,58 @@ function goods(ctx, type, id) {
     const D = ctx.fmj.lib.DatLib;
     return D.Companion.getRes_2et8c9$(D.ResType.GRS, type, id);
 }
+
+test("降低真气上限只扣除溢出部分，卸下加真气装备同样生效", () => {
+    const ctx = battle();
+    const p = actor(ctx);
+    p.index = 2;
+    const bracelet = goods(ctx, 5, 8);
+    assert.equal(bracelet.name, "吸灵镯");
+    p.mp = 300;
+    p.putOn_sp4jd8$(bracelet, 2);
+    assert.deepEqual([p.mp,p.maxMP], [290,290]);
+    p.takeOff_6sxnot$(5, 2);
+    assert.deepEqual([p.mp,p.maxMP], [290,300]);
+    p.mp = 250;
+    p.putOn_sp4jd8$(bracelet, 2);
+    assert.deepEqual([p.mp,p.maxMP], [250,290]);
+    p.takeOff_6sxnot$(5, 2);
+    p.putOn_sp4jd8$(goods(ctx, 2, 18), 5);
+    p.mp = 350;
+    assert.equal(p.mp, 350);
+    p.takeOff_6sxnot$(2, 5);
+    assert.deepEqual([p.mp,p.maxMP], [300,300]);
+});
+
+test("换装预览按进入时的真气计算，取消或背包扣除失败时恢复，确认后才保留扣减", () => {
+    const ctx = battle();
+    const p = actor(ctx);
+    p.index = 2;
+    p.mp = 300;
+    const old = goods(ctx, 5, 5), next = goods(ctx, 5, 8);
+    p.putOn_sp4jd8$(old, 2);
+    const { KEY_UP, KEY_DOWN, KEY_CANCEL, KEY_ENTER } = ctx.fmj.Global;
+    const open = () => {
+        const screen = new ctx.fmj.gamemenu.ScreenChgEquipment({}, p, next, 2);
+        screen.popScreen = () => {};
+        assert.deepEqual([p.mp,p.maxMP], [290,290]);
+        return screen;
+    };
+    const screen = open();
+    screen.onKeyDown_za3lpa$(KEY_UP);
+    assert.deepEqual([p.mp,p.maxMP], [300,300]);
+    screen.onKeyDown_za3lpa$(KEY_DOWN);
+    assert.deepEqual([p.mp,p.maxMP], [290,290]);
+    screen.onKeyUp_za3lpa$(KEY_CANCEL);
+    assert.deepEqual([p.mp,p.maxMP], [300,300]);
+    open().onKeyUp_za3lpa$(KEY_ENTER);
+    assert.equal(p.equipmentsArray[2], old);
+    assert.deepEqual([p.mp,p.maxMP], [300,300]);
+    ctx.Player.Companion.sGoodsList.addGoods_vux9f0$(5, 8);
+    open().onKeyUp_za3lpa$(KEY_ENTER);
+    assert.equal(p.equipmentsArray[2], next);
+    assert.deepEqual([p.mp,p.maxMP], [290,290]);
+});
 
 test("嗜血剑的副属性、毒免疫和中毒回合覆盖", () => {
     const ctx = battle();

@@ -70357,6 +70357,14 @@ window["game.core"] = function(_, Typescript) {
       this.currentMp_jzq376$_0 = JsMath.max(0, b);
     }
   });
+  FightingCharacter.prototype.adjustEquipmentMp_6xvm5r$ = function (previousMax, previousMp) {
+    if (previousMp === void 0)
+      previousMp = this.mp;
+    if (this.maxMP < previousMax)
+      this.mp = previousMp;
+    else
+      this.currentMp_jzq376$_0 = previousMp;
+  };
   FightingCharacter.prototype.payCoopCost_kcn2v3$ = function (cost) {
     this.currentMp_jzq376$_0 = this.currentMp_jzq376$_0 - cost & 65535;
   };
@@ -74619,8 +74627,10 @@ window["game.core"] = function(_, Typescript) {
     var i = 0;
     for (var tmp$ = slots.iterator(); tmp$.hasNext(); ++i) {
       var target = tmp$.next();
-      if (single != null && target !== single)
+      if (single != null && target !== single) {
+        guards[i] = target.isDefending;
         continue;
+      }
       if (!target.isAlive && !target.isDefending)
         CalcDamage_getInstance().roll();
       else
@@ -79047,6 +79057,8 @@ window["game.core"] = function(_, Typescript) {
     this.mGoods_0 = null;
     this.mSelIndex_0 = 0;
     this.mPage_0 = 0;
+    this.originalMaxMP_0 = this.mActor_0.maxMP;
+    this.originalMP_0 = this.mActor_0.mp;
     var tmp$;
     if (this.itemIndex == null) {
       tmp$ = this.mActor_0.getCurrentEquipment_za3lpa$(goods.type);
@@ -79063,12 +79075,16 @@ window["game.core"] = function(_, Typescript) {
       this.mActor_0.takeOff_6sxnot$(goods.type, this.itemIndex);
     }
     this.mActor_0.putOn_sp4jd8$(goods, this.itemIndex);
+    this.updateMp_0();
   }
   Object.defineProperty(ScreenChgEquipment.prototype, 'parent', {
     get: function () {
       return this.parent_nxw0wk$_0;
     }
   });
+  ScreenChgEquipment.prototype.updateMp_0 = function () {
+    this.mActor_0.adjustEquipmentMp_6xvm5r$(this.originalMaxMP_0, this.originalMP_0);
+  };
   ScreenChgEquipment.prototype.update_s8cxhz$ = function (delta) {
   };
   ScreenChgEquipment.prototype.draw_9in0vv$ = function (canvas) {
@@ -79089,6 +79105,7 @@ window["game.core"] = function(_, Typescript) {
       this$ScreenChgEquipment.mActor_0.takeOff_6sxnot$(this$ScreenChgEquipment.mGoods_0[this$ScreenChgEquipment.mSelIndex_0].type, this$ScreenChgEquipment.itemIndex);
       this$ScreenChgEquipment.mSelIndex_0 = this$ScreenChgEquipment.mSelIndex_0 + x | 0;
       this$ScreenChgEquipment.mActor_0.putOn_sp4jd8$(this$ScreenChgEquipment.mGoods_0[this$ScreenChgEquipment.mSelIndex_0], this$ScreenChgEquipment.itemIndex);
+      this$ScreenChgEquipment.updateMp_0();
     };
   }
   ScreenChgEquipment.prototype.onKeyDown_za3lpa$ = function (key) {
@@ -79107,6 +79124,7 @@ window["game.core"] = function(_, Typescript) {
       if (this.mGoods_0.length > 1) {
         this.mActor_0.putOn_sp4jd8$(this.mGoods_0[0], this.itemIndex);
       }
+      this.updateMp_0();
       this.popScreen();
     } else if (key === Global_getInstance().KEY_ENTER) {
       if (this.mSelIndex_0 === (this.mGoods_0.length - 1 | 0)) {
@@ -79119,6 +79137,7 @@ window["game.core"] = function(_, Typescript) {
           if (this.mGoods_0.length > 1) {
             this.mActor_0.putOn_sp4jd8$(this.mGoods_0[0], this.itemIndex);
           }
+          this.updateMp_0();
         }
       }
       this.popScreen();
@@ -81243,7 +81262,9 @@ window["game.core"] = function(_, Typescript) {
       p.totalLingli = p.totalLingli + this.mlingli | 0;
       p.totalSpeed = p.totalSpeed + this.mSpeed | 0;
       p.totalLuck = p.totalLuck + this.mLuck | 0;
+      var previousMaxMP = p.maxMP;
       p.maxMP = p.totalMaxMP;
+      p.adjustEquipmentMp_6xvm5r$(previousMaxMP);
       p.maxHP = p.totalMaxHP;
       p.defend = p.totalDefend;
       p.attack = p.totalAttack;
@@ -81266,7 +81287,9 @@ window["game.core"] = function(_, Typescript) {
     p.totalLingli = p.totalLingli - this.mlingli | 0;
     p.totalSpeed = p.totalSpeed - this.mSpeed | 0;
     p.totalLuck = p.totalLuck - this.mLuck | 0;
+    var previousMaxMP = p.maxMP;
     p.maxMP = p.totalMaxMP;
+    p.adjustEquipmentMp_6xvm5r$(previousMaxMP);
     p.maxHP = p.totalMaxHP;
     p.defend = p.totalDefend;
     p.attack = p.totalAttack;

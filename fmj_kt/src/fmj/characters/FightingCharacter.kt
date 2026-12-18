@@ -257,8 +257,7 @@ abstract class FightingCharacter : Character() {
 
     var maxMP: Int = 0
         set(maxMP) {
-            // 同 maxHP：不设人为上限（af0a660）。不回拉 mp——真气存量浮在
-            // 上限之上会在下一次 mp 写入时自然被钳制，而回拉会凭空扣真气。
+            // 剧情赋值可以单独修改上限，换装时另行限制当前真气。
             field = maxMP
         }
 
@@ -291,6 +290,11 @@ abstract class FightingCharacter : Character() {
             // 渲染成乱码。
             currentMp = max(0, min(maxMP, mp))
         }
+
+    // 只在装备降低上限时扣掉溢出量。其余情况保留原值，包括合击回绕的真气。
+    internal fun adjustEquipmentMp(previousMax: Int, previousMp: Int = mp) {
+        if (maxMP < previousMax) mp = previousMp else currentMp = previousMp
+    }
 
     // GAM 指令 4 在 $24f75 直接做双字节减法，不走普通施法的真气检查。
     internal fun payCoopCost(cost: Int) {
