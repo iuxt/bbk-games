@@ -51,11 +51,12 @@ class LocalAssetParser(HTMLParser):
 
 
 class StaticAssetTests(unittest.TestCase):
-    def test_vercel_rebuilds_rpg_before_packaging(self):
+    def test_deployment_packages_prebuilt_rpg(self):
         package = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
         lock = json.loads((ROOT / "package-lock.json").read_text(encoding="utf-8"))
         scripts = package["scripts"]
-        self.assertEqual(scripts["build"], "npm run build:rpg && npm run build:site")
+        self.assertEqual(scripts["build"], "npm run build:site")
+        self.assertEqual(scripts["build:local"], "npm run build:rpg && npm run build:site")
         self.assertEqual(scripts["build:rpg"], "scripts/build-fmj-kotlin.sh")
         self.assertEqual(scripts["build:site"], "node scripts/build-site.mjs")
         # The packager expects the legacy Kotlin/JS 1.6.21 module format.

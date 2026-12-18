@@ -13,7 +13,7 @@ npm test
 
 `scripts/build-fmj-kotlin.sh` 直接调用 K2JSCompiler 的 legacy 后端，将标准库和游戏模块写入 `fmj_kt/build/`。随后 `scripts/build-fmj-core.mjs` 做兼容旧宿主的标识符替换，合并浏览器接口，注入 `main([])`。中间文件不入库。仓库保留生成的 `rpg/core.js` 供直接静态预览和测试。
 
-Vercel 和本地完整构建都运行 `npm run build`，依次执行 `build:rpg` 和 `build:site`。任一步失败都会停止构建。仅打包已有引擎可运行 `npm run build:site`。预览目录为 `dist/client/`。
+本地完整构建运行 `npm run build:local`，依次执行 `build:rpg` 和 `build:site`。任一步失败都会停止构建。修改引擎后请提交生成的 `rpg/core.js`。Vercel 运行 `npm run build`，使用已有引擎打包站点，无需 Java。预览目录为 `dist/client/`。
 
 ## 引擎说明
 

@@ -53,13 +53,13 @@ npx serve -l 8000
 
 ```bash
 npm ci
-npm run build
+npm run build:local
 ```
 
 **日常修改代码后**，依赖没有变化时只需执行以下命令。
 
 ```bash
-npm run build
+npm run build:local
 ```
 
 完整构建会从 `fmj_kt/src/` 和 `fmj_kt/glue/` 重新生成 `rpg/core.js`，再将站点打包到 `dist/client/`，自动更新 RPG 脚本的缓存版本。
@@ -75,7 +75,7 @@ python3 -m http.server 8000 --directory dist/client
 | 其他常用命令 | 用途 |
 | --- | --- |
 | `npm run build:rpg` | 只重新生成 `rpg/core.js`，详见[引擎构建说明](fmj_kt/REBUILD.md) |
-| `npm run build:site` | 使用已有的 `rpg/core.js` 打包站点，适合只改页面或 ROM 时使用，无需 Java |
+| `npm run build` / `npm run build:site` | 使用已有的 `rpg/core.js` 打包站点，适合只改页面或 ROM 时使用，无需 Java |
 | `npm test` | 运行 Node 和 Python 测试。修改 Kotlin 后请先编译，测试会加载生成的引擎 |
 
 ## 导入自己的游戏（ROM）
@@ -147,7 +147,7 @@ node scripts/gam2lib.mjs 伏魔记.gam --install fmj_custom "伏魔记（自定�
 
 在 Vercel 的项目设置中检查 Git 是否已连接到本仓库。首次部署可从 [Vercel 导入 Git 仓库](https://vercel.com/new)，项目根目录选仓库根目录，框架选 Other。保留默认依赖安装方式，确保安装开发依赖。[vercel.json](vercel.json) 已指定构建命令 `npm run build` 和输出目录 `dist/client`。
 
-生产分支设为 `main` 后，推送到该分支会触发生产部署，其他分支默认生成预览。无需提交 `node_modules/`、`fmj_kt/build/` 或 `dist/`。电子词典模拟器使用已提交的 WASM 和固件，只有修改其 C 源码或固件时才需要在本地运行 `npm run build:4988` 并提交对应产物。
+生产分支设为 `main` 后，推送到该分支会触发生产部署，其他分支默认生成预览。线上只打包已提交的引擎产物，无需 Java。修改 RPG 引擎后，请在本地运行 `npm run build:local` 或 `npm run build:rpg`，并提交生成的 `rpg/core.js`。无需提交 `node_modules/`、`fmj_kt/build/` 或 `dist/`。电子词典模拟器使用已提交的 WASM 和固件，只有修改其 C 源码或固件时才需要在本地运行 `npm run build:4988` 并提交对应产物。
 
 ## 致谢
 

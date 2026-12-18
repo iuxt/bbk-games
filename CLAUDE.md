@@ -24,9 +24,10 @@ npm run test:python                # 仅 Python：unittest discover
 node --test tests/lcd.test.mjs     # 跑单个 Node 测试文件
 python3 -m unittest discover -s tests -p 'test_portal_markup.py'   # 跑单个 Python 测试
 
-# 本地和 Vercel 使用同一条完整构建命令
+# 本地完整构建；Vercel 仅打包已提交的引擎
 npm ci
-npm run build                      # 编译 RPG 并生成 dist/client/
+npm run build:local                # 编译 RPG 并生成 dist/client/
+npm run build                      # 打包已有静态资源（部署默认命令）
 npm run build:rpg                  # 仅编译 RPG 引擎
 npm run build:site                 # 仅打包已有静态资源
 
@@ -58,7 +59,7 @@ node scripts/gam2lib.mjs foo.gam --install fmj_x "显示名"   # 收录进 rpg/r
 
 ## 构建系统（关键且不直观）
 
-Vercel 在仓库根目录执行 `npm run build`，发布 `dist/client/`。完整构建按以下顺序执行。
+Vercel 在仓库根目录执行 `npm run build`，使用已提交的 `rpg/core.js` 打包并发布 `dist/client/`，无需 Java。本地完整构建使用 `npm run build:local`，按以下顺序执行。
 
 1. `npm run build:rpg` 使用 Java 11 或 17、Bash、unzip 和 npm 安装的 Kotlin/JS 1.6.21，从 `fmj_kt/src/` 编译游戏逻辑，再合并 `fmj_kt/glue/` 生成 `rpg/core.js`。详见 [fmj_kt/REBUILD.md](fmj_kt/REBUILD.md)。
 2. `npm run build:site` 调用 `scripts/build-site.mjs` 复制静态文件、压缩并校验 `minifiable` 列出的脚本，按内容更新发布目录中 RPG 入口和引擎的缓存版本。三国霸业、魔塔直接使用仓库内的引擎。
@@ -104,7 +105,7 @@ Python 脚本，用于排查 fmj（伏魔记）RPG 的存档与 ROM 数据，**�
 - **`.lib` 布局**（fmj 引擎）：头 0x10 字节；`@0x10` 索引表每条 3 字节 `(resType, type, index)`，遇 `0xff` 结束；`@0x2000` 偏移表每条 3 字节 `(block, low, high)`，定位 `offset = block*0x4000 + (high<<8 | low)`。`resType ∈ 1..12`。提取算法在 `gam2lib.mjs` 与 `rpg/app.js` 两处**各有一份副本，必须同步修改**。
 - **存档系统**：每个游戏 3 个存档槽（部分含 autosave），基于 `localStorage`，以 JSON 备份文件导入/导出。RPG（`app.js`）和 eebbk（`glue.js`）各有一套 `romStorageId`/`slotKey` 等纯函数实现，结构类似但互相独立。
 - **`romStorageId` 是 FNV-1a 哈希**：导入的 ROM 用 `local-<size>-<hash>` 作存档隔离键，内置游戏用 `catalogId`。
-- **改引擎逻辑后，发布前务必跑一次 `npm run build` 并本地预览**——minify 阶段会拦截语法错误，但语义回归只能靠手测。
+- **改引擎逻辑后，发布前务必跑一次 `npm run build:local`，本地预览并提交生成的 `rpg/core.js`**——minify 阶段会拦截语法错误，但语义回归只能靠手测。
 
 ## 测试方式
 

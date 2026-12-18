@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 KOTLIN_HOME="${KOTLIN_HOME:-$ROOT/node_modules/kotlin-compiler}"
 
-# Vercel 的 Linux 构建镜像在 PATH 中提供 java。Homebrew 的 JDK 默认不在 PATH 中。
+# 本地编译 RPG 引擎时查找 Java。Homebrew 的 JDK 默认不在 PATH 中。
 if [[ -n "${JAVA_HOME:-}" ]]; then
     JAVA_BIN="$JAVA_HOME/bin/java"
 elif [[ -x /opt/homebrew/opt/openjdk@17/bin/java ]]; then

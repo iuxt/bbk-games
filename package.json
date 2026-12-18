@@ -2,7 +2,8 @@
   "name": "bbk-games-static",
   "private": true,
   "scripts": {
-    "build": "npm run build:rpg && npm run build:site",
+    "build": "npm run build:site",
+    "build:local": "npm run build:rpg && npm run build:site",
     "build:site": "node scripts/build-site.mjs",
     "build:4988": "node scripts/build-4988.mjs",
     "build:rpg": "scripts/build-fmj-kotlin.sh",
