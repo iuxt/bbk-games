@@ -356,48 +356,15 @@ class Player : FightingCharacter(), Coder {
         initAttributeTracking()
     }
 
-    fun getEquipmentByIndex(index: Int): GoodsEquipment? {
-        return equipmentsArray[index]
-    }
-
-    fun getCurrentEquipment(type: Int): GoodsEquipment? {
-        for (i in 0..7) {
-            if (sEquipTypes[i] == type) {
-                return equipmentsArray[i]
-            }
+    // 穿戴页只检查指定位置。物品和战斗菜单优先填空位，满时替换第一件不同的装备。
+    fun equipmentSlot(type: Int, id: Int, at: Int? = null): Int? {
+        var replacement: Int? = null
+        for (i in sEquipTypes.indices) {
+            if (sEquipTypes[i] != type || (at != null && i != at)) continue
+            val current = equipmentsArray[i] ?: return i
+            if (current.index != id && replacement == null) replacement = i
         }
-        return null
-    }
-
-    /**
-     * 是否已经装备该装备，对装饰检测空位
-     * @param type
-     * @param id
-     * @return
-     */
-    fun hasEquipt(type: Int, id: Int): Boolean {
-        if (type == 6) {
-            // 装饰有两个槽位（equipmentsArray[0..1]），任一槽位匹配即视为已
-            // 装备：原实现的 lambda 里写了非局部 return，首轮即返回，1 号
-            // 槽永远查不到"已装备"，同一装饰可以双戴、属性加成翻倍。
-            for (slot in 0..1) {
-                equipmentsArray[slot]?.let {
-                    if (it.type == type && it.index == id) {
-                        return true
-                    }
-                }
-            }
-            return false
-        }
-
-        for (i in 2..7) {
-            equipmentsArray[i]?.let {
-                if (it.type == type && it.index == id) {
-                    return true
-                }
-            }
-        }
-        return false
+        return replacement
     }
 
     private fun putOnAt(goods: GoodsEquipment, index: Int) {
@@ -460,24 +427,6 @@ class Player : FightingCharacter(), Coder {
             equipmentsArray[index] = null
             logAttributeChange("脱下装备: ${equipment.name} (位置$index)")
         }
-    }
-
-    /**
-     * type型装备位置是否已经有装备
-     * @param type 装备类型号
-     * @return 是否有空
-     */
-    fun hasSpace(type: Int): Boolean {
-        if (type == 6) { // 饰品
-            return equipmentsArray[0] == null || equipmentsArray[1] == null
-        } else {
-            for (i in 0..7) {
-                if (sEquipTypes[i] == type && equipmentsArray[i] == null) {
-                    return true
-                }
-            }
-        }
-        return false
     }
 
     fun drawState(canvas: Canvas, page: Int) {

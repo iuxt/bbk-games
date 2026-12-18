@@ -5,7 +5,6 @@ import fmj.characters.Player
 import fmj.gamemenu.ScreenGoodsList.Mode
 import fmj.gamemenu.ScreenGoodsList.OnItemSelectedListener
 import fmj.goods.BaseGoods
-import fmj.goods.GoodsEquipment
 import fmj.graphics.TextRender
 import fmj.graphics.Util
 import fmj.lib.DatLib
@@ -114,11 +113,7 @@ class ScreenMenuGoods(override val parent: GameNode): BaseScreen, OnItemSelected
         if (list.isEmpty()) { // 没人能装备
             showMessage("不能装备!", 1000)
         } else if (list.size == 1) { // 一个人能装备
-            if (list[0].hasEquipt(goods.type, goods.index)) {
-                showMessage("已装备!", 1000)
-            } else {
-                pushScreen(ScreenChgEquipment(this, list[0], goods as GoodsEquipment))
-            }
+            ScreenChgEquipment.open(this, list[0], goods)
         } else { // 多人可装备
             pushScreen(object : BaseScreen {
                 override val parent = this@ScreenMenuGoods
@@ -143,12 +138,7 @@ class ScreenMenuGoods(override val parent: GameNode): BaseScreen, OnItemSelected
 
                 override fun onKeyUp(key: Int) {
                     if (key == Global.KEY_ENTER) {
-                        if (list[curSel].hasEquipt(goods.type, goods.index)) {
-                            showMessage("已装备!", 1000)
-                        } else {
-                            popScreen()
-                            pushScreen(ScreenChgEquipment(this, list[curSel], goods as GoodsEquipment))
-                        }
+                        ScreenChgEquipment.open(this, list[curSel], goods, closeSelection = true)
                     } else if (key == Global.KEY_CANCEL) {
                         popScreen()
                     }

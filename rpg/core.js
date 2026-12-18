@@ -68367,6 +68367,7 @@ window["game.core"] = function(_, Typescript) {
   var equals = Typescript.equals;
   var toBoolean = Typescript.typescript.text.toBoolean_5cw0du$;
   var trimIndent = Typescript.typescript.text.trimIndent_pdl1vz$;
+  var last = Typescript.typescript.collections.last_us0mfu$;
   var maxOrNull = Typescript.typescript.collections.maxOrNull_exjks8$;
   var toMutableList_1 = Typescript.typescript.collections.toMutableList_964n91$;
   var toByteArray = Typescript.typescript.collections.toByteArray_kdx1v$;
@@ -68417,7 +68418,7 @@ window["game.core"] = function(_, Typescript) {
   var getCallableRef = Typescript.getCallableRef;
   var trim = Typescript.typescript.text.trim_gw00vp$;
   var IllegalArgumentException_init = Typescript.typescript.IllegalArgumentException_init_pdl1vj$;
-  var last = Typescript.typescript.collections.last_2p1efm$;
+  var last_0 = Typescript.typescript.collections.last_2p1efm$;
   var sliceArray_0 = Typescript.typescript.collections.sliceArray_dww5cs$;
   var toTypedArray = Typescript.typescript.collections.toTypedArray_964n91$;
   var indexOf_0 = Typescript.typescript.collections.indexOf_jlnu8a$;
@@ -71646,37 +71647,25 @@ window["game.core"] = function(_, Typescript) {
     }
     this.initAttributeTracking();
   };
-  Player.prototype.getEquipmentByIndex_za3lpa$ = function (index) {
-    return this.equipmentsArray[index];
-  };
-  Player.prototype.getCurrentEquipment_za3lpa$ = function (type) {
-    for (var i = 0; i <= 7; i++) {
-      if (Player$Companion_getInstance().sEquipTypes[i] === type) {
-        return this.equipmentsArray[i];
+  Player.prototype.equipmentSlot_ld5tgd$ = function (type, id, at) {
+    if (at === void 0)
+      at = null;
+    var tmp$;
+    var replacement = null;
+    tmp$ = Player$Companion_getInstance().sEquipTypes;
+    for (var i = 0; i !== tmp$.length; ++i) {
+      var tmp$_0;
+      if (Player$Companion_getInstance().sEquipTypes[i] !== type || (at != null && i !== at))
+        continue;
+      tmp$_0 = this.equipmentsArray[i];
+      if (tmp$_0 == null) {
+        return i;
       }
+      var current = tmp$_0;
+      if (current.index !== id && replacement == null)
+        replacement = i;
     }
-    return null;
-  };
-  Player.prototype.hasEquipt_vux9f0$ = function (type, id) {
-    var tmp$, tmp$_0;
-    if (type === 6) {
-      for (var slot = 0; slot <= 1; slot++) {
-        if ((tmp$ = this.equipmentsArray[slot]) != null) {
-          if (tmp$.type === type && tmp$.index === id) {
-            return true;
-          }
-        }
-      }
-      return false;
-    }
-    for (var i = 2; i <= 7; i++) {
-      if ((tmp$_0 = this.equipmentsArray[i]) != null) {
-        if (tmp$_0.type === type && tmp$_0.index === id) {
-          return true;
-        }
-      }
-    }
-    return false;
+    return replacement;
   };
   Player.prototype.putOnAt_0 = function (goods, index) {
     if (this.equipmentsArray[index] == null) {
@@ -71731,18 +71720,6 @@ window["game.core"] = function(_, Typescript) {
       this.equipmentsArray[index] = null;
       this.logAttributeChange_61zpoe$('\u8131\u4E0B\u88C5\u5907: ' + equipment.name + ' (\u4F4D\u7F6E' + index + ')');
     }
-  };
-  Player.prototype.hasSpace_za3lpa$ = function (type) {
-    if (type === 6) {
-      return this.equipmentsArray[0] == null || this.equipmentsArray[1] == null;
-    } else {
-      for (var i = 0; i <= 7; i++) {
-        if (Player$Companion_getInstance().sEquipTypes[i] === type && this.equipmentsArray[i] == null) {
-          return true;
-        }
-      }
-    }
-    return false;
   };
   function Player$drawState$resource(closure$canvas) {
     return function (label, value, limit, y) {
@@ -78470,14 +78447,8 @@ window["game.core"] = function(_, Typescript) {
   CombatUI$MenuGoods$equipSelected$ObjectLiteral.prototype.update_s8cxhz$ = function (delta) {
   };
   CombatUI$MenuGoods$equipSelected$ObjectLiteral.prototype.onKeyUp_za3lpa$ = function (key) {
-    var tmp$;
     if (key === Global_getInstance().KEY_ENTER) {
-      if (this.closure$list.get_za3lpa$(this.curSel_8be2vx$).hasEquipt_vux9f0$(this.closure$goods.type, this.closure$goods.index)) {
-        this.showMessage_4wgjuj$('\u5DF2\u88C5\u5907!', L1000);
-      } else {
-        this.popScreen();
-        this.pushScreen_2o7n0o$(new ScreenChgEquipment(this, this.closure$list.get_za3lpa$(this.curSel_8be2vx$), Typescript.isType(tmp$ = this.closure$goods, GoodsEquipment) ? tmp$ : throwCCE()));
-      }
+      ScreenChgEquipment$Companion_getInstance().open_be1dmb$(this, this.closure$list.get_za3lpa$(this.curSel_8be2vx$), this.closure$goods, void 0, true);
     } else if (key === Global_getInstance().KEY_CANCEL) {
       this.popScreen();
     }
@@ -78508,23 +78479,18 @@ window["game.core"] = function(_, Typescript) {
     interfaces: [BaseScreen]
   };
   CombatUI$MenuGoods.prototype.equipSelected_0 = function (goods) {
-    var tmp$;
     var list = ArrayList_init();
-    var tmp$_0;
-    tmp$_0 = this.$outer.mPlayerList_0.iterator();
-    while (tmp$_0.hasNext()) {
-      var element = tmp$_0.next();
+    var tmp$;
+    tmp$ = this.$outer.mPlayerList_0.iterator();
+    while (tmp$.hasNext()) {
+      var element = tmp$.next();
       if (goods.canPlayerUse_za3lpa$(element.index))
         list.add_11rb$(element);
     }
     if (list.size === 0) {
       this.showMessage_4wgjuj$('\u4E0D\u80FD\u88C5\u5907!', L1000);
     } else if (list.size === 1) {
-      if (list.get_za3lpa$(0).hasEquipt_vux9f0$(goods.type, goods.index)) {
-        this.showMessage_4wgjuj$('\u5DF2\u88C5\u5907!', L1000);
-      } else {
-        this.pushScreen_2o7n0o$(new ScreenChgEquipment(this, list.get_za3lpa$(0), Typescript.isType(tmp$ = goods, GoodsEquipment) ? tmp$ : throwCCE()));
-      }
+      ScreenChgEquipment$Companion_getInstance().open_be1dmb$(this, list.get_za3lpa$(0), goods);
     } else {
       this.pushScreen_2o7n0o$(new CombatUI$MenuGoods$equipSelected$ObjectLiteral(list, goods, this));
     }
@@ -78981,19 +78947,8 @@ window["game.core"] = function(_, Typescript) {
     this.this$ScreenActorWearing = this$ScreenActorWearing;
   }
   ScreenActorWearing$onKeyUp$ObjectLiteral.prototype.onItemSelected_ckyljo$$default = function (goods, index) {
-    var tmp$, tmp$_0;
     var actor = this.this$ScreenActorWearing.game.playerList.get_za3lpa$(this.this$ScreenActorWearing.mActorIndex_0);
-    if (Player$Companion_getInstance().sGoodsList.getGoodsNum_vux9f0$(goods.type, goods.index) < 1) {
-      this.this$ScreenActorWearing.showMessage_4wgjuj$('\u6CA1\u6709\u8BE5\u88C5\u5907!', L1000);
-      return;
-    }
-    if (actor.hasEquipt_vux9f0$(goods.type, goods.index)) {
-      this.this$ScreenActorWearing.showMessage_4wgjuj$('\u5DF2\u88C5\u5907!', L1000);
-      return;
-    }
-    this.this$ScreenActorWearing.popScreen();
-    tmp$_0 = new ScreenChgEquipment(this.this$ScreenActorWearing, actor, Typescript.isType(tmp$ = goods, GoodsEquipment) ? tmp$ : throwCCE(), this.this$ScreenActorWearing.mCurItem_0);
-    this.this$ScreenActorWearing.pushScreen_2o7n0o$(tmp$_0);
+    ScreenChgEquipment$Companion_getInstance().open_be1dmb$(this.this$ScreenActorWearing, actor, goods, this.this$ScreenActorWearing.mCurItem_0, true);
   };
   ScreenActorWearing$onKeyUp$ObjectLiteral.$metadata$ = {
     kind: Kind_CLASS,
@@ -79049,32 +79004,26 @@ window["game.core"] = function(_, Typescript) {
     interfaces: [BaseScreen]
   };
   function ScreenChgEquipment(parent, mActor, goods, itemIndex) {
-    if (itemIndex === void 0)
-      itemIndex = null;
+    ScreenChgEquipment$Companion_getInstance();
     this.parent_nxw0wk$_0 = parent;
     this.mActor_0 = mActor;
-    this.itemIndex = itemIndex;
+    this.itemIndex_0 = itemIndex;
     this.mGoods_0 = null;
     this.mSelIndex_0 = 0;
     this.mPage_0 = 0;
     this.originalMaxMP_0 = this.mActor_0.maxMP;
     this.originalMP_0 = this.mActor_0.mp;
-    var tmp$;
-    if (this.itemIndex == null) {
-      tmp$ = this.mActor_0.getCurrentEquipment_za3lpa$(goods.type);
-    } else {
-      tmp$ = this.mActor_0.getEquipmentByIndex_za3lpa$(this.itemIndex);
-    }
-    var currentEquip = tmp$;
-    if (currentEquip == null || (this.itemIndex == null && this.mActor_0.hasSpace_za3lpa$(goods.type))) {
+    this.originalCoopMagic_0 = this.mActor_0.coopMagicIndex;
+    var currentEquip = this.mActor_0.equipmentsArray[this.itemIndex_0];
+    if (currentEquip == null) {
       this.mGoods_0 = [goods];
       this.mSelIndex_0 = 0;
     } else {
       this.mGoods_0 = [currentEquip, goods];
       this.mSelIndex_0 = 1;
-      this.mActor_0.takeOff_6sxnot$(goods.type, this.itemIndex);
+      this.mActor_0.takeOff_6sxnot$(goods.type, this.itemIndex_0);
     }
-    this.mActor_0.putOn_sp4jd8$(goods, this.itemIndex);
+    this.mActor_0.putOn_sp4jd8$(goods, this.itemIndex_0);
     this.updateMp_0();
   }
   Object.defineProperty(ScreenChgEquipment.prototype, 'parent', {
@@ -79082,6 +79031,40 @@ window["game.core"] = function(_, Typescript) {
       return this.parent_nxw0wk$_0;
     }
   });
+  function ScreenChgEquipment$Companion() {
+    ScreenChgEquipment$Companion_instance = this;
+  }
+  ScreenChgEquipment$Companion.prototype.open_be1dmb$ = function (parent, actor, goods, slot, closeSelection) {
+    if (slot === void 0)
+      slot = null;
+    if (closeSelection === void 0)
+      closeSelection = false;
+    var tmp$;
+    if (Player$Companion_getInstance().sGoodsList.getGoodsNum_vux9f0$(goods.type, goods.index) < 1) {
+      parent.showMessage_4wgjuj$('\u6CA1\u6709\u8BE5\u88C5\u5907!', L1000);
+      return;
+    }
+    var target = actor.equipmentSlot_ld5tgd$(goods.type, goods.index, slot);
+    if (target == null) {
+      parent.showMessage_4wgjuj$('\u5DF2\u88C5\u5907!', L1000);
+      return;
+    }
+    if (closeSelection)
+      parent.popScreen();
+    parent.pushScreen_2o7n0o$(new ScreenChgEquipment(parent, actor, Typescript.isType(tmp$ = goods, GoodsEquipment) ? tmp$ : throwCCE(), target));
+  };
+  ScreenChgEquipment$Companion.$metadata$ = {
+    kind: Kind_OBJECT,
+    simpleName: 'Companion',
+    interfaces: []
+  };
+  var ScreenChgEquipment$Companion_instance = null;
+  function ScreenChgEquipment$Companion_getInstance() {
+    if (ScreenChgEquipment$Companion_instance === null) {
+      new ScreenChgEquipment$Companion();
+    }
+    return ScreenChgEquipment$Companion_instance;
+  }
   ScreenChgEquipment.prototype.updateMp_0 = function () {
     this.mActor_0.adjustEquipmentMp_6xvm5r$(this.originalMaxMP_0, this.originalMP_0);
   };
@@ -79102,9 +79085,9 @@ window["game.core"] = function(_, Typescript) {
   };
   function ScreenChgEquipment$onKeyDown$step(this$ScreenChgEquipment) {
     return function (x) {
-      this$ScreenChgEquipment.mActor_0.takeOff_6sxnot$(this$ScreenChgEquipment.mGoods_0[this$ScreenChgEquipment.mSelIndex_0].type, this$ScreenChgEquipment.itemIndex);
+      this$ScreenChgEquipment.mActor_0.takeOff_6sxnot$(this$ScreenChgEquipment.mGoods_0[this$ScreenChgEquipment.mSelIndex_0].type, this$ScreenChgEquipment.itemIndex_0);
       this$ScreenChgEquipment.mSelIndex_0 = this$ScreenChgEquipment.mSelIndex_0 + x | 0;
-      this$ScreenChgEquipment.mActor_0.putOn_sp4jd8$(this$ScreenChgEquipment.mGoods_0[this$ScreenChgEquipment.mSelIndex_0], this$ScreenChgEquipment.itemIndex);
+      this$ScreenChgEquipment.mActor_0.putOn_sp4jd8$(this$ScreenChgEquipment.mGoods_0[this$ScreenChgEquipment.mSelIndex_0], this$ScreenChgEquipment.itemIndex_0);
       this$ScreenChgEquipment.updateMp_0();
     };
   }
@@ -79118,30 +79101,30 @@ window["game.core"] = function(_, Typescript) {
       this.mPage_0 = 1 - this.mPage_0 | 0;
     }
   };
+  ScreenChgEquipment.prototype.undoPreview_0 = function () {
+    this.mActor_0.takeOff_6sxnot$(this.mGoods_0[0].type, this.itemIndex_0);
+    if (this.mGoods_0.length > 1)
+      this.mActor_0.putOn_sp4jd8$(this.mGoods_0[0], this.itemIndex_0);
+    this.mActor_0.coopMagicIndex = this.originalCoopMagic_0;
+    this.updateMp_0();
+  };
   ScreenChgEquipment.prototype.onKeyUp_za3lpa$ = function (key) {
     if (key === Global_getInstance().KEY_CANCEL) {
-      this.mActor_0.takeOff_6sxnot$(this.mGoods_0[0].type, this.itemIndex);
-      if (this.mGoods_0.length > 1) {
-        this.mActor_0.putOn_sp4jd8$(this.mGoods_0[0], this.itemIndex);
-      }
-      this.updateMp_0();
-      this.popScreen();
+      this.undoPreview_0();
     } else if (key === Global_getInstance().KEY_ENTER) {
-      if (this.mSelIndex_0 === (this.mGoods_0.length - 1 | 0)) {
-        if (Player$Companion_getInstance().sGoodsList.deleteGoods_vux9f0$(this.mGoods_0[this.mGoods_0.length - 1 | 0].type, this.mGoods_0[this.mGoods_0.length - 1 | 0].index)) {
-          if (this.mGoods_0.length > 1) {
-            Player$Companion_getInstance().sGoodsList.addGoods_vux9f0$(this.mGoods_0[0].type, this.mGoods_0[0].index);
-          }
-        } else {
-          this.mActor_0.takeOff_6sxnot$(this.mGoods_0[0].type, this.itemIndex);
-          if (this.mGoods_0.length > 1) {
-            this.mActor_0.putOn_sp4jd8$(this.mGoods_0[0], this.itemIndex);
-          }
-          this.updateMp_0();
+      if (this.mSelIndex_0 === get_lastIndex(this.mGoods_0)) {
+        var goods = last(this.mGoods_0);
+        if (!Player$Companion_getInstance().sGoodsList.deleteGoods_vux9f0$(goods.type, goods.index)) {
+          this.undoPreview_0();
+        } else if (this.mGoods_0.length > 1) {
+          Player$Companion_getInstance().sGoodsList.addGoods_vux9f0$(this.mGoods_0[0].type, this.mGoods_0[0].index);
         }
+      } else {
+        this.mActor_0.coopMagicIndex = this.originalCoopMagic_0;
       }
-      this.popScreen();
-    }
+    } else
+      return;
+    this.popScreen();
   };
   ScreenChgEquipment.$metadata$ = {
     kind: Kind_CLASS,
@@ -80356,14 +80339,8 @@ window["game.core"] = function(_, Typescript) {
   ScreenMenuGoods$equipSelected$ObjectLiteral.prototype.update_s8cxhz$ = function (delta) {
   };
   ScreenMenuGoods$equipSelected$ObjectLiteral.prototype.onKeyUp_za3lpa$ = function (key) {
-    var tmp$;
     if (key === Global_getInstance().KEY_ENTER) {
-      if (this.closure$list.get_za3lpa$(this.curSel_8be2vx$).hasEquipt_vux9f0$(this.closure$goods.type, this.closure$goods.index)) {
-        this.showMessage_4wgjuj$('\u5DF2\u88C5\u5907!', L1000);
-      } else {
-        this.popScreen();
-        this.pushScreen_2o7n0o$(new ScreenChgEquipment(this, this.closure$list.get_za3lpa$(this.curSel_8be2vx$), Typescript.isType(tmp$ = this.closure$goods, GoodsEquipment) ? tmp$ : throwCCE()));
-      }
+      ScreenChgEquipment$Companion_getInstance().open_be1dmb$(this, this.closure$list.get_za3lpa$(this.curSel_8be2vx$), this.closure$goods, void 0, true);
     } else if (key === Global_getInstance().KEY_CANCEL) {
       this.popScreen();
     }
@@ -80392,13 +80369,12 @@ window["game.core"] = function(_, Typescript) {
     interfaces: [BaseScreen]
   };
   ScreenMenuGoods.prototype.equipSelected_0 = function (goods) {
-    var tmp$;
     var $receiver = this.game.playerList;
     var destination = ArrayList_init();
-    var tmp$_0;
-    tmp$_0 = $receiver.iterator();
-    while (tmp$_0.hasNext()) {
-      var element = tmp$_0.next();
+    var tmp$;
+    tmp$ = $receiver.iterator();
+    while (tmp$.hasNext()) {
+      var element = tmp$.next();
       if (goods.canPlayerUse_za3lpa$(element.index))
         destination.add_11rb$(element);
     }
@@ -80406,11 +80382,7 @@ window["game.core"] = function(_, Typescript) {
     if (list.isEmpty()) {
       this.showMessage_4wgjuj$('\u4E0D\u80FD\u88C5\u5907!', L1000);
     } else if (list.size === 1) {
-      if (list.get_za3lpa$(0).hasEquipt_vux9f0$(goods.type, goods.index)) {
-        this.showMessage_4wgjuj$('\u5DF2\u88C5\u5907!', L1000);
-      } else {
-        this.pushScreen_2o7n0o$(new ScreenChgEquipment(this, list.get_za3lpa$(0), Typescript.isType(tmp$ = goods, GoodsEquipment) ? tmp$ : throwCCE()));
-      }
+      ScreenChgEquipment$Companion_getInstance().open_be1dmb$(this, list.get_za3lpa$(0), goods);
     } else {
       this.pushScreen_2o7n0o$(new ScreenMenuGoods$equipSelected$ObjectLiteral(list, goods, this));
     }
@@ -90857,7 +90829,7 @@ window["game.core"] = function(_, Typescript) {
     if (this.items_0.isEmpty()) {
       tmp$ = null;
     } else {
-      tmp$ = last(this.items_0);
+      tmp$ = last_0(this.items_0);
     }
     return tmp$;
   };
@@ -91591,6 +91563,9 @@ window["game.core"] = function(_, Typescript) {
     get: ScreenActorWearing$Companion_getInstance
   });
   package$gamemenu.ScreenActorWearing = ScreenActorWearing;
+  Object.defineProperty(ScreenChgEquipment, 'Companion', {
+    get: ScreenChgEquipment$Companion_getInstance
+  });
   package$gamemenu.ScreenChgEquipment = ScreenChgEquipment;
   package$gamemenu.ScreenCommonMenu = ScreenCommonMenu;
   Object.defineProperty(ScreenDialogueHistory, 'Companion', {

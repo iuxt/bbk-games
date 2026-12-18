@@ -84,3 +84,29 @@ export function battle(lib = readFileSync("rpg/roms/fmj_zsb.lib")) {
 
     return { sandbox, fmj, fighter, spell, settings: fmj.config.GameSettings, Player, Monster };
 }
+
+// 在真实引擎的穿戴或物品菜单中模拟按键，只替换外层屏幕栈。
+export function equipmentMenu(menu = "ScreenActorWearing") {
+    const { fmj, sandbox, Player } = battle();
+    const save = fmj.scene.SaveLoadGame;
+    save.loadPlayers();
+    const player = save.getPlayerByIndex_za3lpa$(1);
+    const bag = Player.Companion.sGoodsList;
+    const stack = [];
+    const messages = [];
+    const root = {
+        game: { playerList: sandbox.typescript.typescript.collections.mutableListOf_i5x0yv$([player]) },
+        pushScreen_2o7n0o$(screen) { stack.push(screen); screen.willAppear(); },
+        popScreen() { stack.pop(); stack.at(-1)?.willAppear(); },
+        showMessage_4wgjuj$(message) { messages.push(message); },
+    };
+    root.pushScreen_2o7n0o$(new fmj.gamemenu[menu](root));
+    function press(...keys) {
+        for (const key of keys) {
+            stack.at(-1).onKeyDown_za3lpa$(fmj.Global["KEY_" + key]);
+            stack.at(-1).onKeyUp_za3lpa$(fmj.Global["KEY_" + key]);
+        }
+    }
+    const slots = () => [0, 1].map(i => player.equipmentsArray[i]?.index);
+    return { player, bag, press, slots, messages };
+}

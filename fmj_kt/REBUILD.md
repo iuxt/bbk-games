@@ -29,7 +29,7 @@ npm test
   deltaSinceBackup 真实伤害飘字、装备回血/回真气飘实际量、行动队列
   cancel 退款（合击/围攻/全灭停战）、合击目标重定向、幽灵 keyup 吞键、
   群体法术特效编队中心锚定与人数压缩、投掷/用药 Y 锚偏移、get1ByteSInt
-  原码解析、costMp 无符号、hasEquipt 双装饰槽、learnNum 单调化与读档
+  原码解析、costMp 无符号、双装饰槽可穿戴同款、learnNum 单调化与读档
   峰值校正、商店重复购买归零、穿戴守卫与换装回滚等；
 - 属性可见值仍按 GameSettings 上限钳制（上游 totals 累加器保证换装
   可逆），maxHP/maxMP 不再有人为 999/9999 上限（恢复 ROM 原始数值）；

@@ -13,7 +13,6 @@ import fmj.gamemenu.ScreenChgEquipment
 import fmj.gamemenu.ScreenGoodsList
 import fmj.gamemenu.ScreenGoodsList.Mode
 import fmj.goods.BaseGoods
-import fmj.goods.GoodsEquipment
 import fmj.goods.Throwable
 import fmj.graphics.TextRender
 import fmj.graphics.Util
@@ -719,11 +718,7 @@ class CombatUI(override val parent: GameNode,
             if (list.size == 0) { // 没人能装备
                 showMessage("不能装备!", 1000)
             } else if (list.size == 1) { // 一个人能装备
-                if (list[0].hasEquipt(goods.type, goods.index)) {
-                    showMessage("已装备!", 1000)
-                } else {
-                    pushScreen(ScreenChgEquipment(this, list[0], goods as GoodsEquipment))
-                }
+                ScreenChgEquipment.open(this, list[0], goods)
             } else { // 多人可装备
                 pushScreen(object : BaseScreen {
                     override val parent = this@MenuGoods
@@ -745,12 +740,7 @@ class CombatUI(override val parent: GameNode,
 
                     override fun onKeyUp(key: Int) {
                         if (key == Global.KEY_ENTER) {
-                            if (list[curSel].hasEquipt(goods.type, goods.index)) {
-                                showMessage("已装备!", 1000)
-                            } else {
-                                popScreen()
-                                pushScreen(ScreenChgEquipment(this, list[curSel], goods as GoodsEquipment))
-                            }
+                            ScreenChgEquipment.open(this, list[curSel], goods, closeSelection = true)
                         } else if (key == Global.KEY_CANCEL) {
                             popScreen()
                         }

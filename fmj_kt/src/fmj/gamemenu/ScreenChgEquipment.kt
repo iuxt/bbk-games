@@ -2,20 +2,36 @@ package fmj.gamemenu
 
 import fmj.Global
 import fmj.characters.Player
+import fmj.goods.BaseGoods
 import fmj.goods.GoodsEquipment
 import fmj.graphics.Util
 import fmj.views.BaseScreen
 import fmj.views.GameNode
 import graphics.Canvas
 
-class ScreenChgEquipment
-/**
- *
- * @param actorList 可装备选择的物品的角色链表
- * @param goods 选择的物品
- */
-(override val parent: GameNode,
- private val mActor: Player, goods: GoodsEquipment, val itemIndex: Int? = null) : BaseScreen {
+class ScreenChgEquipment(
+        override val parent: GameNode,
+        private val mActor: Player,
+        goods: GoodsEquipment,
+        private val itemIndex: Int
+) : BaseScreen {
+
+    companion object {
+        fun open(parent: GameNode, actor: Player, goods: BaseGoods, slot: Int? = null, closeSelection: Boolean = false) {
+            // 穿戴列表是快照，选择时和结算时都需要确认背包里还有一件。
+            if (Player.sGoodsList.getGoodsNum(goods.type, goods.index) < 1) {
+                parent.showMessage("没有该装备!", 1000)
+                return
+            }
+            val target = actor.equipmentSlot(goods.type, goods.index, slot)
+            if (target == null) {
+                parent.showMessage("已装备!", 1000)
+                return
+            }
+            if (closeSelection) parent.popScreen()
+            parent.pushScreen(ScreenChgEquipment(parent, actor, goods as GoodsEquipment, target))
+        }
+    }
 
     private var mGoods: Array<GoodsEquipment>
     private var mSelIndex: Int = 0
@@ -25,16 +41,13 @@ class ScreenChgEquipment
     // 预览会先脱旧装备再穿新装备，只按最终上限结算，避免浏览或取消时损失真气。
     private val originalMaxMP = mActor.maxMP
     private val originalMP = mActor.mp
+    private val originalCoopMagic = mActor.coopMagicIndex
 
     private fun updateMp() = mActor.adjustEquipmentMp(originalMaxMP, originalMP)
 
     init {
-        val currentEquip = if (itemIndex == null) {
-            mActor.getCurrentEquipment(goods.type)
-        } else {
-            mActor.getEquipmentByIndex(itemIndex)
-        }
-        if (currentEquip == null || (itemIndex == null && mActor.hasSpace(goods.type))) {
+        val currentEquip = mActor.equipmentsArray[itemIndex]
+        if (currentEquip == null) {
             mGoods = arrayOf(goods)
             mSelIndex = 0
         } else {
@@ -75,37 +88,30 @@ class ScreenChgEquipment
         }
     }
 
+    private fun undoPreview() {
+        mActor.takeOff(mGoods[0].type, itemIndex)
+        if (mGoods.size > 1) mActor.putOn(mGoods[0], itemIndex)
+        // 脱下任一饰品会清空合击法术，取消时还原预览前的值。
+        mActor.coopMagicIndex = originalCoopMagic
+        updateMp()
+    }
+
     override fun onKeyUp(key: Int) {
         if (key == Global.KEY_CANCEL) {
-            // 换上原来的装备
-            mActor.takeOff(mGoods[0].type, itemIndex)
-            if (mGoods.size > 1) {
-                mActor.putOn(mGoods[0], itemIndex)
-            }
-            updateMp()
-            popScreen()
+            undoPreview()
         } else if (key == Global.KEY_ENTER) {
-            if (mSelIndex == mGoods.size - 1) { // 换了新装备
-                // 物品链中删除该装备
-                if (Player.sGoodsList.deleteGoods(mGoods[mGoods.size - 1].type,
-                                mGoods[mGoods.size - 1].index)) {
-                    // 物品链中加入老装备
-                    if (mGoods.size > 1) {
-                        Player.sGoodsList.addGoods(mGoods[0].type, mGoods[0].index)
-                    }
-                } else {
-                    // 背包里已没有要穿的装备（列表是打开时的快照，条目可能
-                    // 早已被 deleteGoods 消耗）：若继续归还旧装备会凭空复制。
-                    // 撤销本次换装——脱下新装备、穿回旧装备，恢复进界面前
-                    // 的状态（与 KEY_CANCEL 的恢复路径一致）。
-                    mActor.takeOff(mGoods[0].type, itemIndex)
-                    if (mGoods.size > 1) {
-                        mActor.putOn(mGoods[0], itemIndex)
-                    }
-                    updateMp()
+            if (mSelIndex == mGoods.lastIndex) {
+                val goods = mGoods.last()
+                if (!Player.sGoodsList.deleteGoods(goods.type, goods.index)) {
+                    // 预览期间库存耗尽，不能把旧装备再放回背包。
+                    undoPreview()
+                } else if (mGoods.size > 1) {
+                    Player.sGoodsList.addGoods(mGoods[0].type, mGoods[0].index)
                 }
+            } else {
+                mActor.coopMagicIndex = originalCoopMagic
             }
-            popScreen()
-        }
+        } else return
+        popScreen()
     }
 }
