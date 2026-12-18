@@ -30,29 +30,56 @@ function mapGame() {
     return { fmj, scene, host: sandbox.game, body, key, tick, position };
 }
 
-test("空格沿当前朝向连续走，方向键转向，触控和键盘共用开关", () => {
+test("空格只切换连走，按方向键才起步，转向后沿新方向继续", () => {
     const { host, body, key, tick, position } = mapGame();
     key(32);
     body.onkeydown({ keyCode: 32, repeat: true });
-    tick(10);
-    assert.deepEqual(position(), [12, 10]);
+    tick(13);
+    assert.deepEqual(position(), [10, 10]);
+    assert.ok(host.stopAutoWalk);
     key(38);
     body.onkeydown({ keyCode: 38, repeat: true });
-    tick();
-    assert.deepEqual(position(), [12, 8]);
-    host.toggleAutoWalk();
+    tick(4);
+    assert.deepEqual(position(), [10, 9]);
+    tick(5);
+    assert.deepEqual(position(), [10, 8]);
+    key(37);
+    tick(1);
+    assert.deepEqual(position(), [9, 8]);
     tick(10);
-    assert.deepEqual(position(), [12, 8]);
-    host.toggleAutoWalk();
-    tick();
+    assert.deepEqual(position(), [7, 8]);
     key(32);
     tick(10);
-    assert.deepEqual(position(), [12, 7]);
+    assert.deepEqual(position(), [7, 8]);
+    key(40);
+    tick(10);
+    assert.deepEqual(position(), [7, 9]);
+});
+
+test("触控和键盘共用连走开关，重新开启不会沿上次方向起步", () => {
+    const { host, body, key, tick, position } = mapGame();
+    host.toggleAutoWalk();
+    tick(10);
+    assert.deepEqual(position(), [10, 10]);
+    body.onpointerdown({ target: { id: "4" } });
+    body.onpointerup({ target: { id: "4" } });
+    tick();
+    assert.deepEqual(position(), [12, 10]);
+    key(32);
+    key(32);
+    tick(10);
+    assert.deepEqual(position(), [12, 10]);
+    key(40);
+    tick();
+    host.toggleAutoWalk();
+    tick(10);
+    assert.deepEqual(position(), [12, 12]);
 });
 
 test("撞墙自动停步，解除阻挡后不会自行恢复", () => {
     const { host, scene, key, tick, position } = mapGame();
     key(32);
+    key(39);
     tick(20);
     assert.deepEqual(position(), [13, 10]);
     assert.equal(host.stopAutoWalk, null);
@@ -73,6 +100,7 @@ test("自动走到事件格会触发剧情，剧情结束后留在原地", () =>
     };
     scene.scriptProcess.process = () => scene.scriptProcess.stop();
     key(32);
+    key(39);
     tick(20);
     assert.deepEqual(events, [43]);
     assert.deepEqual(position(), [12, 10]);

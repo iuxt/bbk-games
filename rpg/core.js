@@ -85219,7 +85219,8 @@ window["game.core"] = function(_, Typescript) {
     }
     this.mNPCObj_0 = array;
     this.npcEventElapsed_0 = L0;
-    this.autoWalking_0 = false;
+    this.autoWalkEnabled_0 = false;
+    this.autoWalkDirection_0 = null;
     this.walkElapsed_0 = L0;
     this.mCanWalk_0 = new ScreenMainGame$mCanWalk$ObjectLiteral(this);
     if (SaveLoadGame_getInstance().startNewGame) {
@@ -85345,21 +85346,28 @@ window["game.core"] = function(_, Typescript) {
     }
   });
   ScreenMainGame.prototype.stopAutoWalk = function () {
-    if (!this.autoWalking_0)
+    if (!this.autoWalkEnabled_0)
       return;
-    this.autoWalking_0 = false;
+    this.autoWalkEnabled_0 = false;
+    this.autoWalkDirection_0 = null;
     sysSetAutoWalk(null);
   };
   ScreenMainGame.prototype.canAutoWalk_0 = function () {
     return this.player != null && this.currentMap != null && !this.scriptProcess.running && !Combat$Companion_getInstance().IsActive();
   };
   ScreenMainGame.prototype.updateAutoWalk_0 = function (delta) {
+    var tmp$;
     if (!this.canAutoWalk_0())
       return this.stopAutoWalk();
+    tmp$ = this.autoWalkDirection_0;
+    if (tmp$ == null) {
+      return;
+    }
+    var direction = tmp$;
     this.walkElapsed_0 = this.walkElapsed_0.add(delta);
     if (this.walkElapsed_0.toNumber() < 200)
       return;
-    this.movePlayer_0(ensureNotNull(this.player).direction);
+    this.movePlayer_0(direction);
   };
   Object.defineProperty(ScreenMainGame.prototype, 'usesNativeNpcEvents_8be2vx$', {
     configurable: true,
@@ -85414,7 +85422,7 @@ window["game.core"] = function(_, Typescript) {
   };
   ScreenMainGame.prototype.update_s8cxhz$ = function (delta) {
     var tmp$;
-    if (this.autoWalking_0)
+    if (this.autoWalkEnabled_0)
       this.updateAutoWalk_0(delta);
     if (this.usesNativeNpcEvents_8be2vx$) {
       this.npcEventElapsed_0 = this.npcEventElapsed_0.add(delta);
@@ -85512,11 +85520,10 @@ window["game.core"] = function(_, Typescript) {
   }
   ScreenMainGame.prototype.onKeyDown_za3lpa$ = function (key) {
     if (key === Global_getInstance().KEY_SPACE) {
-      if (this.autoWalking_0) {
+      if (this.autoWalkEnabled_0) {
         this.stopAutoWalk();
       } else if (this.canAutoWalk_0()) {
-        this.autoWalking_0 = true;
-        this.walkElapsed_0 = L0;
+        this.autoWalkEnabled_0 = true;
         sysSetAutoWalk(ScreenMainGame$onKeyDown$lambda(this));
       }
       return;
@@ -85573,8 +85580,12 @@ window["game.core"] = function(_, Typescript) {
     }
     if (this.usesNativeNpcEvents_8be2vx$ && !Combat$Companion_getInstance().IsActive())
       this.advanceMapEvent_0();
-    if (this.autoWalking_0 && !this.canAutoWalk_0())
-      this.stopAutoWalk();
+    if (this.autoWalkEnabled_0) {
+      if (this.canAutoWalk_0())
+        this.autoWalkDirection_0 = direction;
+      else
+        this.stopAutoWalk();
+    }
   };
   ScreenMainGame.prototype.onKeyUp_za3lpa$ = function (key) {
     if (key === Global_getInstance().KEY_CANCEL || key === Global_getInstance().KEY_HELP)

@@ -96,12 +96,15 @@ class ScreenMainGame(
      */
     private var mNPCObj = Array(41) { NPC.empty }
     private var npcEventElapsed = 0L
-    private var autoWalking = false
+    private var autoWalkEnabled = false
+    // 开启连走后等方向键起步，不能直接用角色的当前朝向。
+    private var autoWalkDirection: Direction? = null
     private var walkElapsed = 0L
 
     fun stopAutoWalk() {
-        if (!autoWalking) return
-        autoWalking = false
+        if (!autoWalkEnabled) return
+        autoWalkEnabled = false
+        autoWalkDirection = null
         sysSetAutoWalk(null)
     }
 
@@ -110,9 +113,10 @@ class ScreenMainGame(
 
     private fun updateAutoWalk(delta: Long) {
         if (!canAutoWalk()) return stopAutoWalk()
+        val direction = autoWalkDirection ?: return
         walkElapsed += delta
         if (walkElapsed < 200) return
-        movePlayer(player!!.direction)
+        movePlayer(direction)
     }
 
     internal val usesNativeNpcEvents: Boolean
@@ -241,7 +245,7 @@ class ScreenMainGame(
     }
 
     override fun update(delta: Long) {
-        if (autoWalking) updateAutoWalk(delta)
+        if (autoWalkEnabled) updateAutoWalk(delta)
         // The 4988's idle map event arrives about every 27 frames at 60 Hz.
         // Events during dialogue/battle do not queue up as future NPC moves.
         val npcEvent = if (usesNativeNpcEvents) {
@@ -324,11 +328,10 @@ class ScreenMainGame(
 
     override fun onKeyDown(key: Int) {
         if (key == Global.KEY_SPACE) {
-            if (autoWalking) {
+            if (autoWalkEnabled) {
                 stopAutoWalk()
             } else if (canAutoWalk()) {
-                autoWalking = true
-                walkElapsed = 0L
+                autoWalkEnabled = true
                 sysSetAutoWalk { stopAutoWalk() }
             }
             return
@@ -372,7 +375,9 @@ class ScreenMainGame(
         }
         // $14270: movement/encounters precede NPC updates and map scripts.
         if (usesNativeNpcEvents && !Combat.IsActive()) advanceMapEvent()
-        if (autoWalking && !canAutoWalk()) stopAutoWalk()
+        if (autoWalkEnabled) {
+            if (canAutoWalk()) autoWalkDirection = direction else stopAutoWalk()
+        }
     }
 
     override fun onKeyUp(key: Int) {

@@ -294,7 +294,7 @@ class SimulatorMarkupTests(unittest.TestCase):
         self.assertIn('id="save-manager-open"', markup)
         self.assertIn('id="desktop-controls"', markup)
         self.assertIn('id="touchpad"', markup)
-        self.assertIn('data-auto-walk aria-pressed="false">空格 · 自动走路</button>', markup)
+        self.assertIn('data-auto-walk aria-pressed="false">空格 · 连走开关</button>', markup)
         self.assertIn('>Space</button>', markup)
         self.assertNotIn("Space / Esc", markup)
         self.assertNotIn('class="simulator-tools"', markup)
