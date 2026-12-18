@@ -203,6 +203,9 @@ class ActionCoopMagic private constructor(
     }
 
     companion object {
+        fun canCombine(party: List<Player>): Boolean =
+            party.count { it.isAlive && (GameSettings.useOriginalDamageFormula || !it.isSleeping) } >= 2
+
         fun targetsAll(leader: Player): Boolean {
             if (!GameSettings.useOriginalDamageFormula) return false
             return leader.equippedCoopMagic()?.isForAll ?: leader.hasAtbuff(FightingCharacter.BUFF_MASK_ALL)

@@ -68361,12 +68361,17 @@ window["game.core"] = function(_, Typescript) {
   var reversed = Typescript.typescript.ranges.reversed_zf1xzc$;
   var indexOf = Typescript.typescript.collections.indexOf_bv23uc$;
   var first_0 = Typescript.typescript.collections.first_2p1efm$;
+  var equals = Typescript.equals;
   var get_indices_0 = Typescript.typescript.collections.get_indices_tmsbgo$;
   var toMutableList = Typescript.typescript.collections.toMutableList_4c7yge$;
+  var emptyMap = Typescript.typescript.collections.emptyMap_q3lmfv$;
   var Collection = Typescript.typescript.collections.Collection;
   var sortWith = Typescript.typescript.collections.sortWith_nqfjgj$;
   var wrapFunction = Typescript.wrapFunction;
   var Comparator = Typescript.typescript.Comparator;
+  var mapCapacity = Typescript.typescript.collections.mapCapacity_za3lpa$;
+  var coerceAtLeast = Typescript.typescript.ranges.coerceAtLeast_dqglrj$;
+  var LinkedHashMap_init_0 = Typescript.typescript.collections.LinkedHashMap_init_bwtc7$;
   var arrayListOf = Typescript.typescript.collections.arrayListOf_i5x0yv$;
   var removeAll = Typescript.typescript.collections.removeAll_qafx1e$;
   var mutableListOf = Typescript.typescript.collections.mutableListOf_i5x0yv$;
@@ -68379,7 +68384,6 @@ window["game.core"] = function(_, Typescript) {
   var toByte = Typescript.toByte;
   var lazy = Typescript.typescript.lazy_klfg04$;
   var listOf_0 = Typescript.typescript.collections.listOf_i5x0yv$;
-  var equals = Typescript.equals;
   var toBoolean = Typescript.typescript.text.toBoolean_5cw0du$;
   var trimIndent = Typescript.typescript.text.trimIndent_pdl1vz$;
   var last = Typescript.typescript.collections.last_us0mfu$;
@@ -68404,7 +68408,6 @@ window["game.core"] = function(_, Typescript) {
   var getOrNull_0 = Typescript.typescript.collections.getOrNull_mrm5p$;
   var get_indices_2 = Typescript.typescript.collections.get_indices_m7z4lg$;
   var getOrNull_1 = Typescript.typescript.collections.getOrNull_8ujjk8$;
-  var coerceAtLeast = Typescript.typescript.ranges.coerceAtLeast_dqglrj$;
   var step = Typescript.typescript.ranges.step_xsgg7u$;
   var copyOfRange = Typescript.typescript.collections.copyOfRange_ietg8x$;
   var singleOrNull = Typescript.typescript.collections.singleOrNull_2p1efm$;
@@ -68466,6 +68469,20 @@ window["game.core"] = function(_, Typescript) {
   SceneObj.prototype.constructor = SceneObj;
   Combat$CombatState.prototype = Object.create(Enum.prototype);
   Combat$CombatState.prototype.constructor = Combat$CombatState;
+  Combat$Command$Auto.prototype = Object.create(Combat$Command.prototype);
+  Combat$Command$Auto.prototype.constructor = Combat$Command$Auto;
+  Combat$Command$Flee.prototype = Object.create(Combat$Command.prototype);
+  Combat$Command$Flee.prototype.constructor = Combat$Command$Flee;
+  Combat$Command$Defend.prototype = Object.create(Combat$Command.prototype);
+  Combat$Command$Defend.prototype.constructor = Combat$Command$Defend;
+  Combat$Command$Coop.prototype = Object.create(Combat$Command.prototype);
+  Combat$Command$Coop.prototype.constructor = Combat$Command$Coop;
+  Combat$Command$Attack.prototype = Object.create(Combat$Command.prototype);
+  Combat$Command$Attack.prototype.constructor = Combat$Command$Attack;
+  Combat$Command$Spell.prototype = Object.create(Combat$Command.prototype);
+  Combat$Command$Spell.prototype.constructor = Combat$Command$Spell;
+  Combat$Command$Item.prototype = Object.create(Combat$Command.prototype);
+  Combat$Command$Item.prototype.constructor = Combat$Command$Item;
   ActionCoopMagic.prototype = Object.create(Action.prototype);
   ActionCoopMagic.prototype.constructor = ActionCoopMagic;
   ActionSingleTarget.prototype = Object.create(Action.prototype);
@@ -72835,7 +72852,6 @@ window["game.core"] = function(_, Typescript) {
     this.mMonsterType_0 = new Int32Array([]);
     this.mMonsterList_0 = ArrayList_init();
     this.mPlayerList_0 = emptyList();
-    this.mLastPlayerActions_0 = LinkedHashMap_init();
     this.mPressedKeys_0 = LinkedHashMap_init();
     this.mCurSelActionPlayerIndex_0 = 0;
     this.mRoundCnt_0 = 0;
@@ -73124,40 +73140,25 @@ window["game.core"] = function(_, Typescript) {
     }
     this.mActionQueue_0.clear();
     this.mPressedKeys_0.clear();
-    this.mLastPlayerActions_0.clear();
-    if (!Combat$Companion_getInstance().sGlobalPlayerActions_0.isEmpty()) {
-      this.mLastPlayerActions_0.putAll_a2k3zr$(Combat$Companion_getInstance().sGlobalPlayerActions_0);
-      println('[\u6218\u6597\u51C6\u5907] \u4ECE\u5168\u5C40\u5B58\u50A8\u52A0\u8F7D ' + this.mLastPlayerActions_0.size + ' \u4E2A\u52A8\u4F5C\u8BB0\u5F55\u7528\u4E8ER\u952E\u529F\u80FD');
-      var tmp$_3;
-      tmp$_3 = this.mLastPlayerActions_0.entries.iterator();
-      while (tmp$_3.hasNext()) {
-        var element_0 = tmp$_3.next();
-        var index = element_0.key;
-        var action = element_0.value;
-        println('[\u6218\u6597\u51C6\u5907]   \u73A9\u5BB6' + index + ': ' + toString(Typescript.getKClassFromExpression(action).simpleName));
-      }
-    } else {
-      println('[\u6218\u6597\u51C6\u5907] \u6CA1\u6709\u5386\u53F2\u52A8\u4F5C\u8BB0\u5F55');
-    }
     this.mIsAutoAttack_0 = false;
     this.mCombatState_0 = Combat$CombatState$SelectAction_getInstance();
     this.mCurSelActionPlayerIndex_0 = 0;
     var allPlayers = this.game.playerList;
     var $receiver = take(allPlayers, 3);
     var destination = ArrayList_init();
-    var tmp$_4;
-    tmp$_4 = $receiver.iterator();
-    while (tmp$_4.hasNext()) {
-      var element_1 = tmp$_4.next();
-      if (element_1.hp > 0)
-        destination.add_11rb$(element_1);
+    var tmp$_3;
+    tmp$_3 = $receiver.iterator();
+    while (tmp$_3.hasNext()) {
+      var element_0 = tmp$_3.next();
+      if (element_0.hp > 0)
+        destination.add_11rb$(element_0);
     }
     this.mPlayerList_0 = destination;
-    var tmp$_5 = this.mPlayerList_0.isEmpty();
-    if (tmp$_5) {
-      tmp$_5 = !allPlayers.isEmpty();
+    var tmp$_4 = this.mPlayerList_0.isEmpty();
+    if (tmp$_4) {
+      tmp$_4 = !allPlayers.isEmpty();
     }
-    if (tmp$_5) {
+    if (tmp$_4) {
       var firstPlayer = allPlayers.get_za3lpa$(0);
       if (firstPlayer.hp <= 0) {
         firstPlayer.hp = 1;
@@ -73166,10 +73167,10 @@ window["game.core"] = function(_, Typescript) {
     }
     var $receiver_0 = this.mPlayerList_0;
     var destination_0 = ArrayList_init_0(collectionSizeOrDefault($receiver_0, 10));
-    var tmp$_6;
-    tmp$_6 = $receiver_0.iterator();
-    while (tmp$_6.hasNext()) {
-      var item = tmp$_6.next();
+    var tmp$_5;
+    tmp$_5 = $receiver_0.iterator();
+    while (tmp$_5.hasNext()) {
+      var item = tmp$_5.next();
       destination_0.add_11rb$(item.name);
     }
     println('[\u6218\u6597\u51C6\u5907] \u53C2\u6218\u89D2\u8272: ' + joinToString(destination_0, ', '));
@@ -73177,11 +73178,11 @@ window["game.core"] = function(_, Typescript) {
     this.mCombatUI_0.setCurrentPlayerIndex_za3lpa$(0);
     this.mCombatUI_0.setMonsterList_kg2ssq$(this.mMonsterList_0);
     this.mCombatUI_0.setPlayerList_51hka1$(this.mPlayerList_0);
-    var tmp$_7;
-    tmp$_7 = this.mPlayerList_0.iterator();
-    while (tmp$_7.hasNext()) {
-      var element_2 = tmp$_7.next();
-      element_2.resetDebuff();
+    var tmp$_6;
+    tmp$_6 = this.mPlayerList_0.iterator();
+    while (tmp$_6.hasNext()) {
+      var element_1 = tmp$_6.next();
+      element_1.resetDebuff();
     }
     this.setOriginalPlayerPos_0();
     this.setOriginalMonsterPos_0();
@@ -73203,17 +73204,17 @@ window["game.core"] = function(_, Typescript) {
     this.mWinMoney_0 = 0;
     this.mWinExp_0 = 0;
     this.pendingDrops_0.clear();
-    var tmp$_8 = this.pendingDrops_0;
+    var tmp$_7 = this.pendingDrops_0;
     var $receiver_1 = this.mMonsterList_0;
     var destination_1 = ArrayList_init();
-    var tmp$_9;
-    tmp$_9 = $receiver_1.iterator();
-    while (tmp$_9.hasNext()) {
-      var element_3 = tmp$_9.next();
-      if (element_3.isAlive)
-        destination_1.add_11rb$(element_3);
+    var tmp$_8;
+    tmp$_8 = $receiver_1.iterator();
+    while (tmp$_8.hasNext()) {
+      var element_2 = tmp$_8.next();
+      if (element_2.isAlive)
+        destination_1.add_11rb$(element_2);
     }
-    tmp$_8.addAll_brywnq$(destination_1);
+    tmp$_7.addAll_brywnq$(destination_1);
     this.wonGoods_0.clear();
     tmp$_1 = this.mMonsterList_0.iterator();
     while (tmp$_1.hasNext()) {
@@ -73273,11 +73274,11 @@ window["game.core"] = function(_, Typescript) {
     }
   };
   Combat.prototype.exitCurrentCombat_0 = function () {
-    var tmp$;
-    var tmp$_0;
-    tmp$_0 = this.mPlayerList_0.iterator();
-    while (tmp$_0.hasNext()) {
-      var element = tmp$_0.next();
+    var tmp$, tmp$_0;
+    var tmp$_1;
+    tmp$_1 = this.mPlayerList_0.iterator();
+    while (tmp$_1.hasNext()) {
+      var element = tmp$_1.next();
       element.isDefending = false;
     }
     if (!Combat$Companion_getInstance().sIsRandomFight_0) {
@@ -73313,15 +73314,17 @@ window["game.core"] = function(_, Typescript) {
       }
     }
     Combat$Companion_getInstance().sIsFighting_0 = false;
-    this.mActionQueue_0.clear();
+    while (!this.mActionQueue_0.isEmpty()) {
+      (tmp$ = this.mActionQueue_0.pop()) != null ? (tmp$.cancel(), Unit) : null;
+    }
     this.mActionExecutor_0.reset();
     this.mCombatUI_0.reset();
     this.mIsAutoAttack_0 = false;
     if (GameSettings_getInstance().useOriginalDamageFormula)
       return;
-    tmp$ = this.mPlayerList_0.iterator();
-    while (tmp$.hasNext()) {
-      var p = tmp$.next();
+    tmp$_0 = this.mPlayerList_0.iterator();
+    while (tmp$_0.hasNext()) {
+      var p = tmp$_0.next();
       if (p.hp <= 0) {
         p.hp = 1;
       }
@@ -73823,49 +73826,39 @@ window["game.core"] = function(_, Typescript) {
         this.mActionQueue_0.add_11rb$(new ActionNop(player));
     }
   };
-  function Combat$onActionSelected$go(this$Combat) {
-    return function () {
-      this$Combat.generateMonstersActions_0();
-      this$Combat.sortActionQueue_0();
-      this$Combat.mCombatState_0 = Combat$CombatState$PerformAction_getInstance();
-    };
-  }
+  Combat.prototype.startRound_0 = function () {
+    this.generateMonstersActions_0();
+    this.sortActionQueue_0();
+    this.mCombatState_0 = Combat$CombatState$PerformAction_getInstance();
+  };
   Combat.prototype.onActionSelected_wwcj9m$ = function (action) {
     var tmp$;
-    var $receiver = this.mLastPlayerActions_0;
-    var key = this.mCurSelActionPlayerIndex_0;
-    $receiver.put_xwzc9p$(key, action);
-    var $receiver_0 = Combat$Companion_getInstance().sGlobalPlayerActions_0;
-    var key_0 = this.mCurSelActionPlayerIndex_0;
-    $receiver_0.put_xwzc9p$(key_0, action);
-    println('[\u5408\u51FB\u8C03\u8BD5] onActionSelected - \u73A9\u5BB6' + this.mCurSelActionPlayerIndex_0 + '\u9009\u62E9\u4E86\u52A8\u4F5C: ' + toString(Typescript.getKClassFromExpression(action).simpleName));
     this.mActionQueue_0.add_11rb$(action);
     this.mCombatUI_0.reset();
-    var go = Combat$onActionSelected$go(this);
     if (Typescript.isType(action, ActionCoopMagic)) {
-      println('[\u5408\u51FB\u8C03\u8BD5] \u68C0\u6D4B\u5230\u5408\u4F53\u6280\u80FD\uFF0C\u6E05\u7A7A\u961F\u5217\u5E76\u53EA\u4FDD\u7559\u5408\u51FB');
       while (this.mActionQueue_0.size > 1) {
         (tmp$ = this.mActionQueue_0.pop()) != null ? (tmp$.cancel(), Unit) : null;
       }
-      this.addCoopPartners_0(action);
-      var tmp$_0;
-      tmp$_0 = action.mActors_8be2vx$.iterator();
-      while (tmp$_0.hasNext()) {
-        var element = tmp$_0.next();
-        var playerIndex = this.mPlayerList_0.indexOf_11rb$(element);
-        if (playerIndex >= 0) {
-          this.mLastPlayerActions_0.put_xwzc9p$(playerIndex, action);
-          Combat$Companion_getInstance().sGlobalPlayerActions_0.put_xwzc9p$(playerIndex, action);
-          println('[\u5408\u51FB\u8C03\u8BD5] \u4E3A\u73A9\u5BB6' + playerIndex + '(' + element.name + ')\u8BB0\u5F55\u5408\u51FB\u52A8\u4F5C');
-        }
+      var target = action.isSingleTarget ? indexOf(this.mMonsterList_0, action.mMonster_8be2vx$) : -1;
+      var coop = new Combat$Command$Coop(action.initiator.index, target);
+      var tmp$_0 = Combat$Companion_getInstance();
+      var $receiver = get_indices(this.mPlayerList_0);
+      var result = LinkedHashMap_init_0(coerceAtLeast(mapCapacity(collectionSizeOrDefault($receiver, 10)), 16));
+      var tmp$_1;
+      tmp$_1 = $receiver.iterator();
+      while (tmp$_1.hasNext()) {
+        var element = tmp$_1.next();
+        result.put_xwzc9p$(element, coop);
       }
-      go();
-    } else if (this.mCurSelActionPlayerIndex_0 >= (this.mPlayerList_0.size - 1 | 0) || this.isPlayerBehindDead_0(this.mCurSelActionPlayerIndex_0)) {
-      go();
+      tmp$_0.sLastCommands_0 = result;
+      this.addCoopPartners_0(action);
+      this.startRound_0();
+    } else if (this.isPlayerBehindDead_0(this.mCurSelActionPlayerIndex_0)) {
+      this.rememberCommands_0();
+      this.startRound_0();
     } else {
-      var nextIndex = this.nextAlivePlayerIndex_0;
-      this.mCurSelActionPlayerIndex_0 = nextIndex;
-      this.mCombatUI_0.setCurrentPlayerIndex_za3lpa$(nextIndex);
+      this.mCurSelActionPlayerIndex_0 = this.nextAlivePlayerIndex_0;
+      this.mCombatUI_0.setCurrentPlayerIndex_za3lpa$(this.mCurSelActionPlayerIndex_0);
     }
   };
   Combat.prototype.onAutoAttack = function () {
@@ -73879,6 +73872,18 @@ window["game.core"] = function(_, Typescript) {
       var a = tmp$;
       a.cancel();
     }
+    this.mCurSelActionPlayerIndex_0 = this.firstAlivePlayerIndex_0;
+    this.mCombatUI_0.setCurrentPlayerIndex_za3lpa$(this.mCurSelActionPlayerIndex_0);
+    var tmp$_0 = Combat$Companion_getInstance();
+    var $receiver = get_indices(this.mPlayerList_0);
+    var result = LinkedHashMap_init_0(coerceAtLeast(mapCapacity(collectionSizeOrDefault($receiver, 10)), 16));
+    var tmp$_1;
+    tmp$_1 = $receiver.iterator();
+    while (tmp$_1.hasNext()) {
+      var element = tmp$_1.next();
+      result.put_xwzc9p$(element, Combat$Command$Auto_getInstance());
+    }
+    tmp$_0.sLastCommands_0 = result;
     this.mIsAutoAttack_0 = true;
     this.mCombatState_0 = Combat$CombatState$SelectAction_getInstance();
   };
@@ -73896,6 +73901,7 @@ window["game.core"] = function(_, Typescript) {
   Combat.prototype.onFlee = function () {
     var tmp$, tmp$_0, tmp$_1;
     this.mCombatUI_0.reset();
+    this.rememberCommands_0(this.mCurSelActionPlayerIndex_0);
     tmp$ = this.mCurSelActionPlayerIndex_0;
     tmp$_0 = this.mPlayerList_0.size;
     for (var i = tmp$; i < tmp$_0; i++) {
@@ -73917,9 +73923,7 @@ window["game.core"] = function(_, Typescript) {
         this.mActionQueue_0.add_11rb$(new ActionFlee(this.mPlayerList_0.get_za3lpa$(i), false, null));
       }
     }
-    this.generateMonstersActions_0();
-    this.sortActionQueue_0();
-    this.mCombatState_0 = Combat$CombatState$PerformAction_getInstance();
+    this.startRound_0();
   };
   Combat.prototype.onCancel = function () {
     var i = this.preAlivePlayerIndex_0;
@@ -73936,419 +73940,365 @@ window["game.core"] = function(_, Typescript) {
       this.mCombatUI_0.reset();
     }
   };
-  Combat.prototype.tryRepeatAction_0 = function (player, lastAction) {
-    var tmp$, tmp$_0, tmp$_1, tmp$_2, tmp$_3, tmp$_4, tmp$_5;
-    if (lastAction == null)
+  function Combat$Command() {
+  }
+  function Combat$Command$Auto() {
+    Combat$Command$Auto_instance = this;
+    Combat$Command.call(this);
+  }
+  Combat$Command$Auto.$metadata$ = {
+    kind: Kind_OBJECT,
+    simpleName: 'Auto',
+    interfaces: [Combat$Command]
+  };
+  var Combat$Command$Auto_instance = null;
+  function Combat$Command$Auto_getInstance() {
+    if (Combat$Command$Auto_instance === null) {
+      new Combat$Command$Auto();
+    }
+    return Combat$Command$Auto_instance;
+  }
+  function Combat$Command$Flee() {
+    Combat$Command$Flee_instance = this;
+    Combat$Command.call(this);
+  }
+  Combat$Command$Flee.$metadata$ = {
+    kind: Kind_OBJECT,
+    simpleName: 'Flee',
+    interfaces: [Combat$Command]
+  };
+  var Combat$Command$Flee_instance = null;
+  function Combat$Command$Flee_getInstance() {
+    if (Combat$Command$Flee_instance === null) {
+      new Combat$Command$Flee();
+    }
+    return Combat$Command$Flee_instance;
+  }
+  function Combat$Command$Defend() {
+    Combat$Command$Defend_instance = this;
+    Combat$Command.call(this);
+  }
+  Combat$Command$Defend.$metadata$ = {
+    kind: Kind_OBJECT,
+    simpleName: 'Defend',
+    interfaces: [Combat$Command]
+  };
+  var Combat$Command$Defend_instance = null;
+  function Combat$Command$Defend_getInstance() {
+    if (Combat$Command$Defend_instance === null) {
+      new Combat$Command$Defend();
+    }
+    return Combat$Command$Defend_instance;
+  }
+  function Combat$Command$Coop(leaderId, target) {
+    Combat$Command.call(this);
+    this.leaderId = leaderId;
+    this.target = target;
+  }
+  Combat$Command$Coop.$metadata$ = {
+    kind: Kind_CLASS,
+    simpleName: 'Coop',
+    interfaces: [Combat$Command]
+  };
+  function Combat$Command$Attack(target) {
+    Combat$Command.call(this);
+    this.target = target;
+  }
+  Combat$Command$Attack.$metadata$ = {
+    kind: Kind_CLASS,
+    simpleName: 'Attack',
+    interfaces: [Combat$Command]
+  };
+  function Combat$Command$Spell(magic, offensive, target) {
+    Combat$Command.call(this);
+    this.magic = magic;
+    this.offensive = offensive;
+    this.target = target;
+  }
+  Combat$Command$Spell.$metadata$ = {
+    kind: Kind_CLASS,
+    simpleName: 'Spell',
+    interfaces: [Combat$Command]
+  };
+  function Combat$Command$Item(goods, thrown, target) {
+    Combat$Command.call(this);
+    this.thrown = thrown;
+    this.target = target;
+    this.type = goods.type;
+    this.index = goods.index;
+  }
+  Combat$Command$Item.$metadata$ = {
+    kind: Kind_CLASS,
+    simpleName: 'Item',
+    interfaces: [Combat$Command]
+  };
+  Combat$Command.$metadata$ = {
+    kind: Kind_CLASS,
+    simpleName: 'Command',
+    interfaces: []
+  };
+  Combat.prototype.rememberCommands_0 = function (fleeFrom) {
+    if (fleeFrom === void 0)
+      fleeFrom = this.mPlayerList_0.size;
+    var tmp$, tmp$_0, tmp$_1, tmp$_2, tmp$_3;
+    var commands = LinkedHashMap_init();
+    tmp$ = this.mActionQueue_0.iterator();
+    while (tmp$.hasNext()) {
+      var action = tmp$.next();
+      var slot = indexOf(this.mPlayerList_0, action.mAttacker);
+      if (Typescript.isType(action, ActionPhysicalAttackOne))
+        tmp$_2 = new Combat$Command$Attack(indexOf(this.mMonsterList_0, action.target_8be2vx$));
+      else if (Typescript.isType(action, ActionPhysicalAttackAll))
+        tmp$_2 = new Combat$Command$Attack(-1);
+      else if (Typescript.isType(action, ActionDefend))
+        tmp$_2 = Combat$Command$Defend_getInstance();
+      else if (Typescript.isType(action, ActionMagicAttackOne))
+        tmp$_2 = new Combat$Command$Spell(action.magic_8be2vx$, true, indexOf(this.mMonsterList_0, action.target_8be2vx$));
+      else if (Typescript.isType(action, ActionMagicAttackAll))
+        tmp$_2 = new Combat$Command$Spell(action.magic_8be2vx$, true, null);
+      else if (Typescript.isType(action, ActionMagicHelpOne))
+        tmp$_2 = new Combat$Command$Spell(action.magic_8be2vx$, false, indexOf(this.mPlayerList_0, action.target_8be2vx$));
+      else if (Typescript.isType(action, ActionMagicHelpAll))
+        tmp$_2 = new Combat$Command$Spell(action.magic_8be2vx$, false, null);
+      else if (Typescript.isType(action, ActionThrowItemOne)) {
+        tmp$_2 = new Combat$Command$Item(Typescript.isType(tmp$_0 = action.weapon_8be2vx$, BaseGoods) ? tmp$_0 : throwCCE(), true, indexOf(this.mMonsterList_0, action.target_8be2vx$));
+      } else if (Typescript.isType(action, ActionThrowItemAll)) {
+        tmp$_2 = new Combat$Command$Item(Typescript.isType(tmp$_1 = action.weapon_8be2vx$, BaseGoods) ? tmp$_1 : throwCCE(), true, null);
+      } else if (Typescript.isType(action, ActionUseItemOne))
+        tmp$_2 = new Combat$Command$Item(action.goods_8be2vx$, false, indexOf(this.mPlayerList_0, action.target_8be2vx$));
+      else if (Typescript.isType(action, ActionUseItemAll))
+        tmp$_2 = new Combat$Command$Item(action.goods_8be2vx$, false, null);
+      else
+        continue;
+      var value = tmp$_2;
+      commands.put_xwzc9p$(slot, value);
+    }
+    tmp$_3 = this.mPlayerList_0.size;
+    for (var slot_0 = fleeFrom; slot_0 < tmp$_3; slot_0++) {
+      var value_0 = Combat$Command$Flee_getInstance();
+      commands.put_xwzc9p$(slot_0, value_0);
+    }
+    Combat$Companion_getInstance().sLastCommands_0 = commands;
+  };
+  Combat.prototype.repeatEnemy_0 = function (slot, fallback) {
+    var tmp$, tmp$_0;
+    return (tmp$_0 = (tmp$ = getOrNull(this.mMonsterList_0, slot)) != null ? tmp$.isAlive ? tmp$ : null : null) != null ? tmp$_0 : fallback;
+  };
+  Combat.prototype.repeatAlly_0 = function (slot, revive) {
+    var tmp$, tmp$_0;
+    var tmp$_1;
+    if ((tmp$_0 = (tmp$ = getOrNull(this.mPlayerList_0, slot)) != null ? tmp$.isAlive || revive ? tmp$ : null : null) != null)
+      tmp$_1 = tmp$_0;
+    else {
+      var $receiver = this.mPlayerList_0;
+      var destination = ArrayList_init();
+      var tmp$_2;
+      tmp$_2 = $receiver.iterator();
+      while (tmp$_2.hasNext()) {
+        var element = tmp$_2.next();
+        if (element.isAlive)
+          destination.add_11rb$(element);
+      }
+      var minByOrNull$result;
+      minByOrNull$break: do {
+        var iterator = destination.iterator();
+        if (!iterator.hasNext()) {
+          minByOrNull$result = null;
+          break minByOrNull$break;
+        }
+        var minElem = iterator.next();
+        if (!iterator.hasNext()) {
+          minByOrNull$result = minElem;
+          break minByOrNull$break;
+        }
+        var minValue = minElem.hp;
+        do {
+          var e = iterator.next();
+          var v = e.hp;
+          if (Typescript.compareTo(minValue, v) > 0) {
+            minElem = e;
+            minValue = v;
+          }
+        }
+         while (iterator.hasNext());
+        minByOrNull$result = minElem;
+      }
+       while (false);
+      tmp$_1 = minByOrNull$result;
+    }
+    return tmp$_1;
+  };
+  Combat.prototype.repeatCoop_0 = function (command, fallback) {
+    var tmp$, tmp$_0, tmp$_1;
+    var $receiver = this.mPlayerList_0;
+    var firstOrNull$result;
+    firstOrNull$break: do {
+      var tmp$_2;
+      tmp$_2 = $receiver.iterator();
+      while (tmp$_2.hasNext()) {
+        var element = tmp$_2.next();
+        if (element.index === command.leaderId) {
+          firstOrNull$result = element;
+          break firstOrNull$break;
+        }
+      }
+      firstOrNull$result = null;
+    }
+     while (false);
+    tmp$ = firstOrNull$result;
+    if (tmp$ == null) {
       return null;
-    var $receiver = this.mMonsterList_0;
-    var any$result;
-    any$break: do {
+    }
+    var leader = tmp$;
+    if (!leader.isAlive || leader.isSleeping || leader.isConfusing)
+      return null;
+    if (!ActionCoopMagic$Companion_getInstance().canCombine_51hka1$(this.mPlayerList_0))
+      return null;
+    var target = this.repeatEnemy_0(command.target, fallback);
+    var coop = ActionCoopMagic$Companion_getInstance().create_wrs8vq$(leader, this.mPlayerList_0, this.mMonsterList_0, target);
+    var cost = (tmp$_1 = (tmp$_0 = coop.magic_8be2vx$) != null ? tmp$_0.costMp : null) != null ? tmp$_1 : 0;
+    var tmp$_3 = !GameSettings_getInstance().useOriginalDamageFormula;
+    if (tmp$_3) {
+      var $receiver_0 = coop.mActors_8be2vx$;
+      var any$result;
+      any$break: do {
+        var tmp$_4;
+        if (Typescript.isType($receiver_0, Collection) && $receiver_0.isEmpty()) {
+          any$result = false;
+          break any$break;
+        }
+        tmp$_4 = $receiver_0.iterator();
+        while (tmp$_4.hasNext()) {
+          var element_0 = tmp$_4.next();
+          if (element_0.mp < cost) {
+            any$result = true;
+            break any$break;
+          }
+        }
+        any$result = false;
+      }
+       while (false);
+      tmp$_3 = any$result;
+    }
+    if (tmp$_3)
+      return null;
+    return coop;
+  };
+  Combat.prototype.repeatAction_0 = function (player, command, fallback) {
+    var tmp$, tmp$_0, tmp$_1, tmp$_2, tmp$_3, tmp$_4, tmp$_5;
+    if (equals(command, Combat$Command$Defend_getInstance()))
+      return new ActionDefend(player);
+    else if (Typescript.isType(command, Combat$Command$Spell)) {
+      var magic = command.magic;
+      if (player.isSealed || player.mp < magic.costMp)
+        return null;
+      if (command.offensive) {
+        if (command.target == null) {
+          tmp$_0 = new ActionMagicAttackAll(player, this.mMonsterList_0, Typescript.isType(tmp$ = magic, MagicAttack) ? tmp$ : throwCCE());
+        } else
+          tmp$_0 = new ActionMagicAttackOne(player, this.repeatEnemy_0(command.target, fallback), magic, this.mMonsterList_0);
+        return tmp$_0;
+      }
+      if (command.target == null)
+        tmp$_2 = new ActionMagicHelpAll(player, this.mPlayerList_0, magic);
+      else {
+        tmp$_1 = this.repeatAlly_0(command.target, Typescript.isType(magic, MagicAuxiliary));
+        if (tmp$_1 == null) {
+          return null;
+        }
+        tmp$_2 = new ActionMagicHelpOne(player, tmp$_1, magic, this.mPlayerList_0);
+      }
+      return tmp$_2;
+    } else if (Typescript.isType(command, Combat$Command$Item)) {
+      var bag = Player$Companion_getInstance().sGoodsList;
+      tmp$_3 = bag.getGoods_vux9f0$(command.type, command.index);
+      if (tmp$_3 == null) {
+        return null;
+      }
+      var item = tmp$_3;
+      if (command.thrown) {
+        if (!Typescript.isType(item, Throwable_0) || (item.type === 7 && !SaveLoadGame_getInstance().allowTossArm))
+          return null;
+        tmp$_5 = command.target == null ? new ActionThrowItemAll(player, this.mMonsterList_0, item) : new ActionThrowItemOne(player, this.repeatEnemy_0(command.target, fallback), item);
+      } else {
+        if (command.target == null)
+          tmp$_5 = new ActionUseItemAll(player, this.mPlayerList_0, item);
+        else {
+          tmp$_4 = this.repeatAlly_0(command.target, item.type === 10);
+          if (tmp$_4 == null) {
+            return null;
+          }
+          tmp$_5 = new ActionUseItemOne(player, tmp$_4, item);
+        }
+      }
+      var action = tmp$_5;
+      return bag.deleteGoods_vux9f0$(item.type, item.index) ? action : null;
+    } else
+      return null;
+  };
+  Combat.prototype.handleRepeatAction_0 = function () {
+    var tmp$, tmp$_0, tmp$_1, tmp$_2, tmp$_3, tmp$_4, tmp$_5;
+    tmp$ = this.firstAliveMonster;
+    if (tmp$ == null) {
+      return;
+    }
+    var target = tmp$;
+    var $receiver = this.mActionQueue_0;
+    var all$result;
+    all$break: do {
       var tmp$_6;
       if (Typescript.isType($receiver, Collection) && $receiver.isEmpty()) {
-        any$result = false;
-        break any$break;
+        all$result = true;
+        break all$break;
       }
       tmp$_6 = $receiver.iterator();
       while (tmp$_6.hasNext()) {
         var element = tmp$_6.next();
-        if (element.isAlive) {
-          any$result = true;
-          break any$break;
+        if (!Typescript.isType(element, ActionNop)) {
+          all$result = false;
+          break all$break;
         }
       }
-      any$result = false;
+      all$result = true;
     }
      while (false);
-    var hasAliveEnemies = any$result;
-    if (Typescript.isType(lastAction, ActionPhysicalAttackOne))
-      if (hasAliveEnemies) {
-        tmp$_5 = (tmp$ = this.firstAliveMonster) != null ? new ActionPhysicalAttackOne(player, tmp$) : null;
-      } else
-        tmp$_5 = null;
-    else if (Typescript.isType(lastAction, ActionPhysicalAttackAll))
-      if (hasAliveEnemies && player.hasAtbuff_za3lpa$(FightingCharacter$Companion_getInstance().BUFF_MASK_ALL)) {
-        tmp$_5 = new ActionPhysicalAttackAll(player, this.mMonsterList_0);
-      } else
-        tmp$_5 = null;
-    else if (Typescript.isType(lastAction, ActionMagicAttackOne)) {
-      var magic = lastAction.magic_8be2vx$;
-      if (hasAliveEnemies && player.mp >= magic.costMp && !player.isSealed) {
-        tmp$_5 = (tmp$_0 = this.firstAliveMonster) != null ? new ActionMagicAttackOne(player, tmp$_0, magic, this.mMonsterList_0) : null;
-      } else
-        tmp$_5 = null;
-    } else if (Typescript.isType(lastAction, ActionMagicAttackAll)) {
-      var magic_0 = lastAction.magic_8be2vx$;
-      if (hasAliveEnemies && player.mp >= magic_0.costMp && !player.isSealed) {
-        tmp$_5 = new ActionMagicAttackAll(player, this.mMonsterList_0, magic_0);
-      } else
-        tmp$_5 = null;
-    } else if (Typescript.isType(lastAction, ActionMagicHelpOne)) {
-      var magic_1 = lastAction.magic_8be2vx$;
-      if (player.mp >= magic_1.costMp && !player.isSealed) {
-        var $receiver_0 = this.mPlayerList_0;
-        var destination = ArrayList_init();
-        var tmp$_7;
-        tmp$_7 = $receiver_0.iterator();
-        while (tmp$_7.hasNext()) {
-          var element_0 = tmp$_7.next();
-          if (element_0.isAlive)
-            destination.add_11rb$(element_0);
-        }
-        var minByOrNull$result;
-        minByOrNull$break: do {
-          var iterator = destination.iterator();
-          if (!iterator.hasNext()) {
-            minByOrNull$result = null;
-            break minByOrNull$break;
-          }
-          var minElem = iterator.next();
-          if (!iterator.hasNext()) {
-            minByOrNull$result = minElem;
-            break minByOrNull$break;
-          }
-          var minValue = minElem.hp;
-          do {
-            var e = iterator.next();
-            var v = e.hp;
-            if (Typescript.compareTo(minValue, v) > 0) {
-              minElem = e;
-              minValue = v;
-            }
-          }
-           while (iterator.hasNext());
-          minByOrNull$result = minElem;
-        }
-         while (false);
-        tmp$_5 = (tmp$_1 = minByOrNull$result) != null ? new ActionMagicHelpOne(player, tmp$_1, magic_1, this.mPlayerList_0) : null;
-      } else
-        tmp$_5 = null;
-    } else if (Typescript.isType(lastAction, ActionMagicHelpAll)) {
-      var magic_2 = lastAction.magic_8be2vx$;
-      if (player.mp >= magic_2.costMp && !player.isSealed) {
-        tmp$_5 = new ActionMagicHelpAll(player, this.mPlayerList_0, magic_2);
-      } else
-        tmp$_5 = null;
-    } else if (Typescript.isType(lastAction, ActionUseItemOne)) {
-      var item = lastAction.goods_8be2vx$;
-      if (Player$Companion_getInstance().sGoodsList.getGoodsNum_vux9f0$(item.type, item.index) > 0) {
-        var isRevivalMedicine = item.type === 10;
-        if (isRevivalMedicine) {
-          var tmp$_8;
-          var $receiver_1 = this.mPlayerList_0;
-          var firstOrNull$result;
-          firstOrNull$break: do {
-            var tmp$_9;
-            tmp$_9 = $receiver_1.iterator();
-            while (tmp$_9.hasNext()) {
-              var element_1 = tmp$_9.next();
-              if (!element_1.isAlive) {
-                firstOrNull$result = element_1;
-                break firstOrNull$break;
-              }
-            }
-            firstOrNull$result = null;
-          }
-           while (false);
-          if ((tmp$_2 = firstOrNull$result) != null)
-            tmp$_8 = tmp$_2;
-          else {
-            var $receiver_2 = this.mPlayerList_0;
-            var destination_0 = ArrayList_init();
-            var tmp$_10;
-            tmp$_10 = $receiver_2.iterator();
-            while (tmp$_10.hasNext()) {
-              var element_2 = tmp$_10.next();
-              if (element_2.isAlive)
-                destination_0.add_11rb$(element_2);
-            }
-            var minByOrNull$result_0;
-            minByOrNull$break: do {
-              var iterator_0 = destination_0.iterator();
-              if (!iterator_0.hasNext()) {
-                minByOrNull$result_0 = null;
-                break minByOrNull$break;
-              }
-              var minElem_0 = iterator_0.next();
-              if (!iterator_0.hasNext()) {
-                minByOrNull$result_0 = minElem_0;
-                break minByOrNull$break;
-              }
-              var minValue_0 = minElem_0.hp;
-              do {
-                var e_0 = iterator_0.next();
-                var v_0 = e_0.hp;
-                if (Typescript.compareTo(minValue_0, v_0) > 0) {
-                  minElem_0 = e_0;
-                  minValue_0 = v_0;
-                }
-              }
-               while (iterator_0.hasNext());
-              minByOrNull$result_0 = minElem_0;
-            }
-             while (false);
-            tmp$_8 = minByOrNull$result_0;
-          }
-          tmp$_3 = tmp$_8;
-        } else {
-          var $receiver_3 = this.mPlayerList_0;
-          var destination_1 = ArrayList_init();
-          var tmp$_11;
-          tmp$_11 = $receiver_3.iterator();
-          while (tmp$_11.hasNext()) {
-            var element_3 = tmp$_11.next();
-            if (element_3.isAlive)
-              destination_1.add_11rb$(element_3);
-          }
-          var minByOrNull$result_1;
-          minByOrNull$break: do {
-            var iterator_1 = destination_1.iterator();
-            if (!iterator_1.hasNext()) {
-              minByOrNull$result_1 = null;
-              break minByOrNull$break;
-            }
-            var minElem_1 = iterator_1.next();
-            if (!iterator_1.hasNext()) {
-              minByOrNull$result_1 = minElem_1;
-              break minByOrNull$break;
-            }
-            var minValue_1 = minElem_1.hp;
-            do {
-              var e_1 = iterator_1.next();
-              var v_1 = e_1.hp;
-              if (Typescript.compareTo(minValue_1, v_1) > 0) {
-                minElem_1 = e_1;
-                minValue_1 = v_1;
-              }
-            }
-             while (iterator_1.hasNext());
-            minByOrNull$result_1 = minElem_1;
-          }
-           while (false);
-          tmp$_3 = minByOrNull$result_1;
-        }
-        var target = tmp$_3;
-        var tmp$_12;
-        if (target != null) {
-          Player$Companion_getInstance().sGoodsList.useGoodsNum_qt1dr2$(item.type, item.index, 1);
-          tmp$_12 = new ActionUseItemOne(player, target, item);
-        } else
-          tmp$_12 = null;
-        tmp$_5 = tmp$_12;
-      } else
-        tmp$_5 = null;
-    } else if (Typescript.isType(lastAction, ActionUseItemAll)) {
-      var item_0 = lastAction.goods_8be2vx$;
-      if (Player$Companion_getInstance().sGoodsList.getGoodsNum_vux9f0$(item_0.type, item_0.index) > 0) {
-        Player$Companion_getInstance().sGoodsList.useGoodsNum_qt1dr2$(item_0.type, item_0.index, 1);
-        tmp$_5 = new ActionUseItemAll(player, this.mPlayerList_0, item_0);
-      } else
-        tmp$_5 = null;
-    } else if (Typescript.isType(lastAction, ActionThrowItemOne)) {
-      var item_1 = lastAction.weapon_8be2vx$;
-      if (hasAliveEnemies && Typescript.isType(item_1, BaseGoods) && Typescript.isType(item_1, Throwable_0) && Player$Companion_getInstance().sGoodsList.getGoodsNum_vux9f0$(item_1.type, item_1.index) > 0) {
-        var tmp$_13;
-        if ((tmp$_4 = this.firstAliveMonster) != null) {
-          Player$Companion_getInstance().sGoodsList.useGoodsNum_qt1dr2$(item_1.type, item_1.index, 1);
-          tmp$_13 = new ActionThrowItemOne(player, tmp$_4, item_1);
-        } else
-          tmp$_13 = null;
-        tmp$_5 = tmp$_13;
-      } else
-        tmp$_5 = null;
-    } else if (Typescript.isType(lastAction, ActionThrowItemAll)) {
-      var item_2 = lastAction.weapon_8be2vx$;
-      if (hasAliveEnemies && Typescript.isType(item_2, BaseGoods) && Typescript.isType(item_2, Throwable_0) && Player$Companion_getInstance().sGoodsList.getGoodsNum_vux9f0$(item_2.type, item_2.index) > 0) {
-        Player$Companion_getInstance().sGoodsList.useGoodsNum_qt1dr2$(item_2.type, item_2.index, 1);
-        tmp$_5 = new ActionThrowItemAll(player, this.mMonsterList_0, item_2);
-      } else
-        tmp$_5 = null;
-    } else if (Typescript.isType(lastAction, ActionDefend))
-      tmp$_5 = new ActionDefend(player);
-    else if (Typescript.isType(lastAction, ActionFlee))
-      tmp$_5 = null;
-    else if (Typescript.isType(lastAction, ActionCoopMagic))
-      tmp$_5 = null;
-    else
-      tmp$_5 = null;
-    return tmp$_5;
-  };
-  Combat.prototype.handleRepeatAction_0 = function () {
-    var tmp$, tmp$_0, tmp$_1, tmp$_2, tmp$_3, tmp$_4, tmp$_5, tmp$_6;
-    println('[R\u952E\u8C03\u8BD5] ========== handleRepeatAction \u5F00\u59CB ==========');
-    println('[R\u952E\u8C03\u8BD5] \u5F53\u524D\u6218\u6597\u72B6\u6001: ' + this.mCombatState_0);
-    println('[R\u952E\u8C03\u8BD5] \u6240\u6709\u73A9\u5BB6\u7684\u4E0A\u6B21\u52A8\u4F5C\u8BB0\u5F55:');
-    var tmp$_7, tmp$_0_0;
-    var index = 0;
-    tmp$_7 = this.mPlayerList_0.iterator();
-    while (tmp$_7.hasNext()) {
-      var item = tmp$_7.next();
-      var index_0 = checkIndexOverflow((tmp$_0_0 = index, index = tmp$_0_0 + 1 | 0, tmp$_0_0));
-      var tmp$_8;
-      var lastAction = this.mLastPlayerActions_0.get_11rb$(index_0);
-      println('[R\u952E\u8C03\u8BD5]   \u73A9\u5BB6' + index_0 + '(' + item.name + '): ' + ((tmp$_8 = lastAction != null ? Typescript.getKClassFromExpression(lastAction).simpleName : null) != null ? tmp$_8 : '\u65E0\u8BB0\u5F55'));
-    }
-    var $receiver = this.mPlayerList_0;
-    var destination = ArrayList_init();
-    var tmp$_9;
-    tmp$_9 = $receiver.iterator();
-    while (tmp$_9.hasNext()) {
-      var element = tmp$_9.next();
-      if (element.isAlive && !element.isSleeping && !element.isConfusing)
-        destination.add_11rb$(element);
-    }
-    var alivePlayersForCoop = destination;
-    println('[R\u952E\u8C03\u8BD5] \u6D3B\u7740\u4E14\u6B63\u5E38\u7684\u73A9\u5BB6\u6570\u91CF: ' + alivePlayersForCoop.size);
-    if (!alivePlayersForCoop.isEmpty()) {
-      var firstPlayerIndex = this.mPlayerList_0.indexOf_11rb$(alivePlayersForCoop.get_za3lpa$(0));
-      var firstPlayerLastAction = this.mLastPlayerActions_0.get_11rb$(firstPlayerIndex);
-      println('[R\u952E\u8C03\u8BD5] \u7B2C\u4E00\u4E2A\u73A9\u5BB6\u7D22\u5F15: ' + firstPlayerIndex);
-      println('[R\u952E\u8C03\u8BD5] \u7B2C\u4E00\u4E2A\u73A9\u5BB6\u7684\u4E0A\u6B21\u52A8\u4F5C: ' + ((tmp$ = firstPlayerLastAction != null ? Typescript.getKClassFromExpression(firstPlayerLastAction).simpleName : null) != null ? tmp$ : 'null'));
-      if (Typescript.isType(firstPlayerLastAction, ActionCoopMagic) && alivePlayersForCoop.size >= 2) {
-        var previous = firstPlayerLastAction.initiator;
-        var firstOrNull$result;
-        firstOrNull$break: do {
-          var tmp$_10;
-          tmp$_10 = alivePlayersForCoop.iterator();
-          while (tmp$_10.hasNext()) {
-            var element_0 = tmp$_10.next();
-            if (element_0 === previous || element_0.index === previous.index) {
-              firstOrNull$result = element_0;
-              break firstOrNull$break;
-            }
-          }
-          firstOrNull$result = null;
-        }
-         while (false);
-        var leader = (tmp$_0 = firstOrNull$result) != null ? tmp$_0 : first_0(alivePlayersForCoop);
-        tmp$_1 = this.firstAliveMonster;
-        if (tmp$_1 == null) {
-          return;
-        }
-        var target = tmp$_1;
-        var action = ActionCoopMagic$Companion_getInstance().create_wrs8vq$(leader, this.mPlayerList_0, this.mMonsterList_0, target);
-        var cost = (tmp$_3 = (tmp$_2 = action.magic_8be2vx$) != null ? tmp$_2.costMp : null) != null ? tmp$_3 : 0;
-        var tmp$_11 = GameSettings_getInstance().useOriginalDamageFormula;
-        if (!tmp$_11) {
-          var all$result;
-          all$break: do {
-            var tmp$_12;
-            if (Typescript.isType(alivePlayersForCoop, Collection) && alivePlayersForCoop.isEmpty()) {
-              all$result = true;
-              break all$break;
-            }
-            tmp$_12 = alivePlayersForCoop.iterator();
-            while (tmp$_12.hasNext()) {
-              var element_1 = tmp$_12.next();
-              if (!(element_1.mp >= cost)) {
-                all$result = false;
-                break all$break;
-              }
-            }
-            all$result = true;
-          }
-           while (false);
-          tmp$_11 = all$result;
-        }
-        if (tmp$_11) {
-          this.mActionQueue_0.add_11rb$(action);
-          this.addCoopPartners_0(action);
-          tmp$_4 = action.mActors_8be2vx$.iterator();
-          while (tmp$_4.hasNext()) {
-            var player = tmp$_4.next();
-            var slot = this.mPlayerList_0.indexOf_11rb$(player);
-            this.mLastPlayerActions_0.put_xwzc9p$(slot, action);
-            Combat$Companion_getInstance().sGlobalPlayerActions_0.put_xwzc9p$(slot, action);
-          }
-          this.generateMonstersActions_0();
-          this.sortActionQueue_0();
-          this.mCombatState_0 = Combat$CombatState$PerformAction_getInstance();
-          return;
+    if (all$result) {
+      var command = Combat$Companion_getInstance().sLastCommands_0.get_11rb$(this.mCurSelActionPlayerIndex_0);
+      if (equals(command, Combat$Command$Auto_getInstance()))
+        return this.onAutoAttack();
+      if (Typescript.isType(command, Combat$Command$Coop)) {
+        if ((tmp$_0 = this.repeatCoop_0(command, target)) != null) {
+          return this.onActionSelected_wwcj9m$(tmp$_0);
         }
       }
     }
-    var $receiver_0 = this.mPlayerList_0;
-    var destination_0 = ArrayList_init();
-    var tmp$_13;
-    tmp$_13 = $receiver_0.iterator();
-    while (tmp$_13.hasNext()) {
-      var element_2 = tmp$_13.next();
-      if (element_2.isAlive && !element_2.isSleeping && !element_2.isConfusing)
-        destination_0.add_11rb$(element_2);
-    }
-    var playersNeedingActions = destination_0;
-    if (playersNeedingActions.isEmpty()) {
-      println('[R\u952E\u8C03\u8BD5] \u6CA1\u6709\u53EF\u884C\u52A8\u7684\u73A9\u5BB6');
-      return;
-    }
-    var $receiver_1 = this.mMonsterList_0;
-    var any$result;
-    any$break: do {
-      var tmp$_14;
-      if (Typescript.isType($receiver_1, Collection) && $receiver_1.isEmpty()) {
-        any$result = false;
-        break any$break;
-      }
-      tmp$_14 = $receiver_1.iterator();
-      while (tmp$_14.hasNext()) {
-        var element_3 = tmp$_14.next();
-        if (element_3.isAlive) {
-          any$result = true;
-          break any$break;
-        }
-      }
-      any$result = false;
-    }
-     while (false);
-    var hasAliveEnemies = any$result;
-    tmp$_5 = playersNeedingActions.iterator();
-    while (tmp$_5.hasNext()) {
-      var player_0 = tmp$_5.next();
-      var playerIndex = this.mPlayerList_0.indexOf_11rb$(player_0);
-      var lastAction_0 = this.mLastPlayerActions_0.get_11rb$(playerIndex);
-      println('[R\u952E\u8C03\u8BD5] \u5904\u7406\u73A9\u5BB6 ' + player_0.name + '\uFF0C\u4E0A\u6B21\u52A8\u4F5C: ' + ((tmp$_6 = lastAction_0 != null ? Typescript.getKClassFromExpression(lastAction_0).simpleName : null) != null ? tmp$_6 : '\u65E0'));
-      var repeatedAction = null;
-      if (lastAction_0 != null && !Typescript.isType(lastAction_0, ActionCoopMagic)) {
-        repeatedAction = this.tryRepeatAction_0(player_0, lastAction_0);
-        if (repeatedAction != null) {
-          println('[R\u952E\u8C03\u8BD5] \u6210\u529F\u91CD\u590D\u52A8\u4F5C: ' + toString(Typescript.getKClassFromExpression(repeatedAction).simpleName));
-        } else {
-          println('[R\u952E\u8C03\u8BD5] \u65E0\u6CD5\u91CD\u590D\u4E0A\u6B21\u52A8\u4F5C\uFF0C\u6761\u4EF6\u4E0D\u6EE1\u8DB3');
-        }
-      }
-      if (repeatedAction == null && hasAliveEnemies) {
-        var target_0 = this.firstAliveMonster;
-        if (target_0 != null) {
-          repeatedAction = new ActionPhysicalAttackOne(player_0, target_0);
-          println('[R\u952E\u8C03\u8BD5] \u56DE\u9000\u5230\u666E\u901A\u653B\u51FB: ' + target_0.name);
-        }
-      }
-      if (repeatedAction == null && !hasAliveEnemies) {
-        repeatedAction = new ActionDefend(player_0);
-        println('[R\u952E\u8C03\u8BD5] \u6CA1\u6709\u654C\u4EBA\uFF0C\u6267\u884C\u9632\u5FA1');
-      }
-      if (repeatedAction != null) {
-        this.mActionQueue_0.add_11rb$(repeatedAction);
-        var $receiver_2 = this.mLastPlayerActions_0;
-        var value = repeatedAction;
-        $receiver_2.put_xwzc9p$(playerIndex, value);
-        var $receiver_3 = Combat$Companion_getInstance().sGlobalPlayerActions_0;
-        var value_0 = repeatedAction;
-        $receiver_3.put_xwzc9p$(playerIndex, value_0);
-        println('[R\u952E\u8C03\u8BD5] \u52A8\u4F5C\u5DF2\u52A0\u5165\u961F\u5217\u5E76\u8BB0\u5F55');
+    tmp$_1 = this.mCurSelActionPlayerIndex_0;
+    tmp$_2 = this.mPlayerList_0.size;
+    for (var i = tmp$_1; i < tmp$_2; i++) {
+      var player = this.mPlayerList_0.get_za3lpa$(i);
+      if (!player.isAlive)
+        continue;
+      var command_0 = Combat$Companion_getInstance().sLastCommands_0.get_11rb$(i);
+      if (equals(command_0, Combat$Command$Flee_getInstance()))
+        return this.onFlee();
+      if (player.isSleeping || player.isConfusing) {
+        tmp$_5 = new ActionNop(player);
       } else {
-        println('[R\u952E\u8C03\u8BD5] \u8B66\u544A\uFF1A\u65E0\u6CD5\u4E3A\u73A9\u5BB6 ' + player_0.name + ' \u521B\u5EFA\u4EFB\u4F55\u52A8\u4F5C');
+        tmp$_4 = this.repeatAction_0(player, command_0, target);
+        if (tmp$_4 == null) {
+          if (player.hasAtbuff_za3lpa$(FightingCharacter$Companion_getInstance().BUFF_MASK_ALL))
+            tmp$_3 = new ActionPhysicalAttackAll(player, this.mMonsterList_0);
+          else if (Typescript.isType(command_0, Combat$Command$Attack))
+            tmp$_3 = new ActionPhysicalAttackOne(player, this.repeatEnemy_0(command_0.target, target));
+          else
+            tmp$_3 = new ActionPhysicalAttackOne(player, target);
+          tmp$_4 = tmp$_3;
+        }
+        tmp$_5 = tmp$_4;
       }
+      var action = tmp$_5;
+      this.onActionSelected_wwcj9m$(action);
     }
-    if (!this.mActionQueue_0.isEmpty()) {
-      println('[R\u952E\u8C03\u8BD5] \u52A8\u4F5C\u961F\u5217\u4E0D\u4E3A\u7A7A\uFF0C\u961F\u5217\u5927\u5C0F: ' + this.mActionQueue_0.size);
-      this.generateMonstersActions_0();
-      this.sortActionQueue_0();
-      this.mCombatState_0 = Combat$CombatState$PerformAction_getInstance();
-      println('[R\u952E\u8C03\u8BD5] \u5207\u6362\u5230\u6267\u884C\u72B6\u6001');
-    } else {
-      println('[R\u952E\u8C03\u8BD5] \u52A8\u4F5C\u961F\u5217\u4E3A\u7A7A\uFF0C\u65E0\u6CD5\u6267\u884C\u91CD\u590D\u52A8\u4F5C');
-    }
-    println('[R\u952E\u8C03\u8BD5] ========== handleRepeatAction \u7ED3\u675F ==========');
   };
   function Combat$Companion() {
     Combat$Companion_instance = this;
@@ -74360,7 +74310,7 @@ window["game.core"] = function(_, Typescript) {
     this.sInstanceBk_0 = null;
     this.sIsRandomFight_0 = false;
     this.sEnterFightScriptIndex_0 = -1;
-    this.sGlobalPlayerActions_0 = LinkedHashMap_init();
+    this.sLastCommands_0 = emptyMap();
     this.COMBAT_PROBABILITY_0 = 20;
     this.sRandom_0 = new Random();
     this.sPlayerPos = [new Point(76, 70), new Point(108, 66), new Point(140, 58)];
@@ -75313,6 +75263,26 @@ window["game.core"] = function(_, Typescript) {
     this.STATE_AFT_0 = 3;
     this.MOV_FRAME_0 = 5;
   }
+  ActionCoopMagic$Companion.prototype.canCombine_51hka1$ = function (party) {
+    var count$result;
+    count$break: do {
+      var tmp$;
+      if (Typescript.isType(party, Collection) && party.isEmpty()) {
+        count$result = 0;
+        break count$break;
+      }
+      var count = 0;
+      tmp$ = party.iterator();
+      while (tmp$.hasNext()) {
+        var element = tmp$.next();
+        if (element.isAlive && (GameSettings_getInstance().useOriginalDamageFormula || !element.isSleeping))
+          checkCountOverflow((count = count + 1 | 0, count));
+      }
+      count$result = count;
+    }
+     while (false);
+    return count$result >= 2;
+  };
   ActionCoopMagic$Companion.prototype.targetsAll_xa4yhy$ = function (leader) {
     var tmp$, tmp$_0;
     if (!GameSettings_getInstance().useOriginalDamageFormula)
@@ -76442,6 +76412,12 @@ window["game.core"] = function(_, Typescript) {
     this.mTarget = mTarget;
     this.mAttacker = attacker;
   }
+  Object.defineProperty(ActionSingleTarget.prototype, 'target_8be2vx$', {
+    configurable: true,
+    get: function () {
+      return this.mTarget;
+    }
+  });
   Object.defineProperty(ActionSingleTarget.prototype, 'isTargetAlive', {
     configurable: true,
     get: function () {
@@ -77814,7 +77790,7 @@ window["game.core"] = function(_, Typescript) {
     }
   };
   CombatUI$MainMenu.prototype.onKeyDown_za3lpa$ = function (key) {
-    loop_label: switch (key) {
+    switch (key) {
       case 3:
         var player = this.$outer.selectedPlayer_0;
         if ((player != null ? player.isSealed : null) === true) {
@@ -77822,39 +77798,18 @@ window["game.core"] = function(_, Typescript) {
         }
 
         this.mCurIconIndex_0 = 2;
-        break loop_label;
+        break;
       case 2:
         this.mCurIconIndex_0 = 3;
-        break loop_label;
+        break;
       case 4:
-        var $receiver = this.$outer.mPlayerList_0;
-        var count$result;
-        count$break: do {
-          var tmp$;
-          if (Typescript.isType($receiver, Collection) && $receiver.isEmpty()) {
-            count$result = 0;
-            break count$break;
-          }
-          var count = 0;
-          tmp$ = $receiver.iterator();
-          while (tmp$.hasNext()) {
-            var element = tmp$.next();
-            if (element.isAlive && (GameSettings_getInstance().useOriginalDamageFormula || !element.isSleeping))
-              checkCountOverflow((count = count + 1 | 0, count));
-          }
-          count$result = count;
-        }
-         while (false);
-        var aliveCount = count$result;
-        if (aliveCount <= 1) {
+        if (!ActionCoopMagic$Companion_getInstance().canCombine_51hka1$(this.$outer.mPlayerList_0))
           return;
-        }
-
         this.mCurIconIndex_0 = 4;
-        break loop_label;
+        break;
       case 1:
         this.mCurIconIndex_0 = 1;
-        break loop_label;
+        break;
     }
   };
   function CombatUI$MainMenu$onKeyUp$ObjectLiteral(closure$player, this$CombatUI) {

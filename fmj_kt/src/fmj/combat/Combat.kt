@@ -16,6 +16,8 @@ import fmj.goods.Throwable
 import fmj.lib.DatLib
 import fmj.lib.ResImage
 import fmj.lib.ResSrs
+import fmj.magic.BaseMagic
+import fmj.magic.MagicAuxiliary
 import fmj.magic.MagicAttack
 import fmj.magic.MagicRestore
 import fmj.views.BaseScreen
@@ -58,9 +60,6 @@ class Combat private constructor(override val parent: GameNode) : BaseScreen, Co
 
     /** 参加战斗的玩家角色队列 */
     private var mPlayerList: List<Player> = listOf()
-
-    /** 每个玩家上一回合的动作，用于重复功能 */
-    private val mLastPlayerActions = mutableMapOf<Int, Action>()
 
     /** 本场战斗中已按下的键：用于吞掉没有对应 keydown 的"幽灵"释放
      *  （例如进入战斗前按住的回车，在战斗菜单弹出时才释放，会误确认菜单） */
@@ -235,18 +234,6 @@ class Combat private constructor(override val parent: GameNode) : BaseScreen, Co
         // 没有对应 keydown 的 keyup 都视为幽灵释放。
         mPressedKeys.clear()
 
-        // R键功能：从静态存储加载玩家动作历史
-        mLastPlayerActions.clear()
-        if (sGlobalPlayerActions.isNotEmpty()) {
-            mLastPlayerActions.putAll(sGlobalPlayerActions)
-            println("[战斗准备] 从全局存储加载 ${mLastPlayerActions.size} 个动作记录用于R键功能")
-            mLastPlayerActions.forEach { (index, action) ->
-                println("[战斗准备]   玩家$index: ${action::class.simpleName}")
-            }
-        } else {
-            println("[战斗准备] 没有历史动作记录")
-        }
-
         mIsAutoAttack = false
         mCombatState = CombatState.SelectAction
 
@@ -395,7 +382,8 @@ class Combat private constructor(override val parent: GameNode) : BaseScreen, Co
         }
 
         sIsFighting = false
-        mActionQueue.clear()
+        // 后排先逃跑成功时，前排预扣的投掷或使用道具尚未执行。
+        while (mActionQueue.isNotEmpty()) mActionQueue.pop()?.cancel()
         mActionExecutor.reset()
         mCombatUI.reset()
         mIsAutoAttack = false
@@ -784,55 +772,36 @@ class Combat private constructor(override val parent: GameNode) : BaseScreen, Co
         }
     }
 
+    private fun startRound() {
+        generateMonstersActions()
+        sortActionQueue()
+        mCombatState = CombatState.PerformAction
+    }
+
     override fun onActionSelected(action: Action) {
-        // 记录当前玩家的动作用于重复功能
-        mLastPlayerActions[mCurSelActionPlayerIndex] = action
-        // 同步更新全局动作记录
-        sGlobalPlayerActions[mCurSelActionPlayerIndex] = action
-        println("[合击调试] onActionSelected - 玩家${mCurSelActionPlayerIndex}选择了动作: ${action::class.simpleName}")
-        
         mActionQueue.add(action)
+        mCombatUI.reset()
 
-        mCombatUI.reset() // 重置战斗UI
-
-        fun go() {
-            generateMonstersActions()
-            sortActionQueue()
-            mCombatState = CombatState.PerformAction // 开始执行动作队列
-        }
-
-        if (action is ActionCoopMagic) { // 只保留合击
-            println("[合击调试] 检测到合体技能，清空队列并只保留合击")
-            // 合击取代本轮已排队的其他行动。投掷/使用道具在选择时已经
-            // deleteGoods 扣减，直接 clear() 会吞掉道具；必须逐个 cancel()
-            // 退还（同 cancelRemainingActions 的语义）。刚入队的合击排在
-            // 队尾，保留它，只取消之前的行动。
+        if (action is ActionCoopMagic) {
+            // 合击取代之前的指令，退还已扣减的道具。
             while (mActionQueue.size > 1) {
                 mActionQueue.pop()?.cancel()
             }
+            val target = if (action.isSingleTarget) mMonsterList.indexOf(action.mMonster) else -1
+            val coop = Command.Coop(action.initiator.index, target)
+            sLastCommands = mPlayerList.indices.associateWith { coop }
             addCoopPartners(action)
-            // 为所有参与合击的玩家记录这个动作
-            action.mActors.forEach { player ->
-                val playerIndex = mPlayerList.indexOf(player)
-                if (playerIndex >= 0) {
-                    mLastPlayerActions[playerIndex] = action
-                    // 同步更新全局动作记录
-                    sGlobalPlayerActions[playerIndex] = action
-                    println("[合击调试] 为玩家${playerIndex}(${player.name})记录合击动作")
-                }
-            }
-            go()
-        } else if (mCurSelActionPlayerIndex >= mPlayerList.size - 1 || isPlayerBehindDead(mCurSelActionPlayerIndex)) { // 全部玩家角色的动作选择完成
-            go()
-        } else { // 选择下一个玩家角色的动作
-            val nextIndex = nextAlivePlayerIndex
-            mCurSelActionPlayerIndex = nextIndex
-            mCombatUI.setCurrentPlayerIndex(nextIndex)
+            startRound()
+        } else if (isPlayerBehindDead(mCurSelActionPlayerIndex)) {
+            rememberCommands()
+            startRound()
+        } else {
+            mCurSelActionPlayerIndex = nextAlivePlayerIndex
+            mCombatUI.setCurrentPlayerIndex(mCurSelActionPlayerIndex)
         }
     }
 
     override fun onAutoAttack() {
-        // clear all the actions that has been selected, enter into auto fight mode
         mCombatUI.reset()
         // 围攻同样取代已排队的行动：清空前逐个 cancel() 退还已扣减的
         // 投掷/使用道具（clear() 会吞道具，见 onActionSelected 合击分支）。
@@ -840,6 +809,9 @@ class Combat private constructor(override val parent: GameNode) : BaseScreen, Co
             val a = mActionQueue.pop() ?: break
             a.cancel()
         }
+        mCurSelActionPlayerIndex = firstAlivePlayerIndex
+        mCombatUI.setCurrentPlayerIndex(mCurSelActionPlayerIndex)
+        sLastCommands = mPlayerList.indices.associateWith { Command.Auto }
         mIsAutoAttack = true
         mCombatState = CombatState.SelectAction
     }
@@ -847,6 +819,7 @@ class Combat private constructor(override val parent: GameNode) : BaseScreen, Co
     override fun onFlee() {
         mCombatUI.reset() // 重置战斗UI
 
+        rememberCommands(fleeFrom = mCurSelActionPlayerIndex)
         for (i in mCurSelActionPlayerIndex until mPlayerList.size) {
             val player = mPlayerList[i]
             if (!player.isAlive) continue
@@ -867,9 +840,7 @@ class Combat private constructor(override val parent: GameNode) : BaseScreen, Co
                 mActionQueue.add(ActionFlee(mPlayerList[i], false, null))
             }
         }
-        generateMonstersActions()
-        sortActionQueue()
-        mCombatState = CombatState.PerformAction
+        startRound()
     }
 
     override fun onCancel() {
@@ -889,256 +860,121 @@ class Combat private constructor(override val parent: GameNode) : BaseScreen, Co
         }
     }
 
-    /** 
-     * 尝试为玩家重复上次的动作
-     * @param player 执行动作的玩家
-     * @param lastAction 上次执行的动作
-     * @return 可执行的动作，如果条件不满足则返回null
-     */
-    private fun tryRepeatAction(player: Player, lastAction: Action?): Action? {
-        if (lastAction == null) return null
-        
-        val hasAliveEnemies = mMonsterList.any { it.isAlive }
-        
-        return when (lastAction) {
-            // 1. 普通攻击
-            is ActionPhysicalAttackOne -> {
-                if (hasAliveEnemies) {
-                    firstAliveMonster?.let { ActionPhysicalAttackOne(player, it) }
-                } else null
-            }
-            
-            // 2. 全体攻击（围攻）
-            is ActionPhysicalAttackAll -> {
-                if (hasAliveEnemies && player.hasAtbuff(FightingCharacter.BUFF_MASK_ALL)) {
-                    ActionPhysicalAttackAll(player, mMonsterList)
-                } else null
-            }
-            
-            // 3. 单体魔法攻击
-            is ActionMagicAttackOne -> {
-                val magic = lastAction.magic
-                if (hasAliveEnemies && player.mp >= magic.costMp && !player.isSealed) {
-                    firstAliveMonster?.let { ActionMagicAttackOne(player, it, magic, mMonsterList) }
-                } else null
-            }
-            
-            // 4. 全体魔法攻击
-            is ActionMagicAttackAll -> {
-                val magic = lastAction.magic
-                if (hasAliveEnemies && player.mp >= magic.costMp && !player.isSealed) {
-                    ActionMagicAttackAll(player, mMonsterList, magic)
-                } else null
-            }
-            
-            // 5. 单体辅助魔法
-            is ActionMagicHelpOne -> {
-                val magic = lastAction.magic
-                if (player.mp >= magic.costMp && !player.isSealed) {
-                    // 选择血量最少的存活玩家
-                    mPlayerList.filter { it.isAlive }.minByOrNull { it.hp }?.let {
-                        ActionMagicHelpOne(player, it, magic, mPlayerList)
-                    }
-                } else null
-            }
-            
-            // 6. 全体辅助魔法
-            is ActionMagicHelpAll -> {
-                val magic = lastAction.magic
-                if (player.mp >= magic.costMp && !player.isSealed) {
-                    ActionMagicHelpAll(player, mPlayerList, magic)
-                } else null
-            }
-            
-            // 7. 使用单体道具
-            is ActionUseItemOne -> {
-                val item = lastAction.goods
-                if (Player.sGoodsList.getGoodsNum(item.type, item.index) > 0) {
-                    // 判断是否为复活药物
-                    val isRevivalMedicine = item.type == 10 // GoodsMedicineLife
-                    
-                    val target = if (isRevivalMedicine) {
-                        // 复活药物：优先选择阵亡角色
-                        mPlayerList.firstOrNull { !it.isAlive }
-                            ?: mPlayerList.filter { it.isAlive }.minByOrNull { it.hp }
-                    } else {
-                        // 普通药物：选择存活的血少角色
-                        mPlayerList.filter { it.isAlive }.minByOrNull { it.hp }
-                    }
-                    
-                    target?.let {
-                        Player.sGoodsList.useGoodsNum(item.type, item.index, 1)
-                        ActionUseItemOne(player, it, item)
-                    }
-                } else null
-            }
-            
-            // 8. 使用全体道具
-            is ActionUseItemAll -> {
-                val item = lastAction.goods
-                if (Player.sGoodsList.getGoodsNum(item.type, item.index) > 0) {
-                    Player.sGoodsList.useGoodsNum(item.type, item.index, 1)
-                    ActionUseItemAll(player, mPlayerList, item)
-                } else null
-            }
-            
-            // 9. 投掷单体道具
-            is ActionThrowItemOne -> {
-                val item = lastAction.weapon
-                if (hasAliveEnemies && item is BaseGoods && item is Throwable &&
-                    Player.sGoodsList.getGoodsNum(item.type, item.index) > 0) {
-                    firstAliveMonster?.let {
-                        Player.sGoodsList.useGoodsNum(item.type, item.index, 1)
-                        ActionThrowItemOne(player, it, item)
-                    }
-                } else null
-            }
-
-            // 10. 投掷全体道具
-            is ActionThrowItemAll -> {
-                val item = lastAction.weapon
-                if (hasAliveEnemies && item is BaseGoods && item is Throwable &&
-                    Player.sGoodsList.getGoodsNum(item.type, item.index) > 0) {
-                    Player.sGoodsList.useGoodsNum(item.type, item.index, 1)
-                    ActionThrowItemAll(player, mMonsterList, item)
-                } else null
-            }
-            
-            // 11. 防御
-            is ActionDefend -> {
-                ActionDefend(player)
-            }
-            
-            // 12. 逃跑
-            is ActionFlee -> {
-                // 逃跑需要特殊处理，这里暂时不重复逃跑动作
-                null
-            }
-            
-            // 13. 合体技能（已在主函数中单独处理）
-            is ActionCoopMagic -> null
-            
-            // 其他动作类型
-            else -> null
+    // 只保存指令和目标位置。行动对象包含动画进度、可变目标和本场战斗的回调。
+    private sealed class Command {
+        object Auto : Command()
+        object Flee : Command()
+        object Defend : Command()
+        class Coop(val leaderId: Int, val target: Int) : Command()
+        class Attack(val target: Int) : Command()
+        class Spell(val magic: BaseMagic, val offensive: Boolean, val target: Int?) : Command()
+        class Item(goods: BaseGoods, val thrown: Boolean, val target: Int?) : Command() {
+            val type = goods.type
+            val index = goods.index
         }
     }
-    
-    /** 处理重复上次动作的按键 - 支持多玩家一次性执行 */
-    private fun handleRepeatAction() {
-        println("[R键调试] ========== handleRepeatAction 开始 ==========")
-        println("[R键调试] 当前战斗状态: $mCombatState")
-        
-        // 输出所有玩家的上次动作记录
-        println("[R键调试] 所有玩家的上次动作记录:")
-        mPlayerList.forEachIndexed { index, player ->
-            val lastAction = mLastPlayerActions[index]
-            println("[R键调试]   玩家$index(${player.name}): ${lastAction?.let { it::class.simpleName } ?: "无记录"}")
+
+    // 所有人选定后再记录，取消和改选不会覆盖上一轮。逃跑成功会提前停止判定，
+    // 但从发起者开始的所有队员都应记住逃跑指令。
+    private fun rememberCommands(fleeFrom: Int = mPlayerList.size) {
+        val commands = mutableMapOf<Int, Command>()
+        for (action in mActionQueue) {
+            val slot = mPlayerList.indexOf(action.mAttacker)
+            commands[slot] = when (action) {
+                is ActionPhysicalAttackOne -> Command.Attack(mMonsterList.indexOf(action.target))
+                is ActionPhysicalAttackAll -> Command.Attack(-1)
+                is ActionDefend -> Command.Defend
+                is ActionMagicAttackOne -> Command.Spell(action.magic, true, mMonsterList.indexOf(action.target))
+                is ActionMagicAttackAll -> Command.Spell(action.magic, true, null)
+                is ActionMagicHelpOne -> Command.Spell(action.magic, false, mPlayerList.indexOf(action.target))
+                is ActionMagicHelpAll -> Command.Spell(action.magic, false, null)
+                is ActionThrowItemOne -> Command.Item(action.weapon as BaseGoods, true, mMonsterList.indexOf(action.target))
+                is ActionThrowItemAll -> Command.Item(action.weapon as BaseGoods, true, null)
+                is ActionUseItemOne -> Command.Item(action.goods, false, mPlayerList.indexOf(action.target))
+                is ActionUseItemAll -> Command.Item(action.goods, false, null)
+                else -> continue
+            }
         }
-        
-        // 首先检查是否有合体技能需要重复
-        val alivePlayersForCoop = mPlayerList.filter { it.isAlive && !it.isSleeping && !it.isConfusing }
-        println("[R键调试] 活着且正常的玩家数量: ${alivePlayersForCoop.size}")
-        
-        if (alivePlayersForCoop.isNotEmpty()) {
-            // 检查第一个玩家的上次动作是否为合体技能
-            val firstPlayerIndex = mPlayerList.indexOf(alivePlayersForCoop[0])
-            val firstPlayerLastAction = mLastPlayerActions[firstPlayerIndex]
-            println("[R键调试] 第一个玩家索引: $firstPlayerIndex")
-            println("[R键调试] 第一个玩家的上次动作: ${firstPlayerLastAction?.let { it::class.simpleName } ?: "null"}")
-            
-            if (firstPlayerLastAction is ActionCoopMagic && alivePlayersForCoop.size >= 2) {
-                val previous = firstPlayerLastAction.initiator
-                val leader = alivePlayersForCoop.firstOrNull { it === previous || it.index == previous.index }
-                    ?: alivePlayersForCoop.first()
-                val target = firstAliveMonster ?: return
-                val action = ActionCoopMagic.create(leader, mPlayerList, mMonsterList, target)
-                val cost = action.magic?.costMp ?: 0
-                if (GameSettings.useOriginalDamageFormula || alivePlayersForCoop.all { it.mp >= cost }) {
-                    mActionQueue.add(action)
-                    addCoopPartners(action)
-                    for (player in action.mActors) {
-                        val slot = mPlayerList.indexOf(player)
-                        mLastPlayerActions[slot] = action
-                        sGlobalPlayerActions[slot] = action
-                    }
-                    generateMonstersActions()
-                    sortActionQueue()
-                    mCombatState = CombatState.PerformAction
-                    return
+        for (slot in fleeFrom until mPlayerList.size) commands[slot] = Command.Flee
+        sLastCommands = commands
+    }
+
+    private fun repeatEnemy(slot: Int, fallback: Monster): Monster =
+        mMonsterList.getOrNull(slot)?.takeIf { it.isAlive } ?: fallback
+
+    private fun repeatAlly(slot: Int, revive: Boolean): Player? =
+        mPlayerList.getOrNull(slot)?.takeIf { it.isAlive || revive }
+            ?: mPlayerList.filter { it.isAlive }.minByOrNull { it.hp }
+
+    private fun repeatCoop(command: Command.Coop, fallback: Monster): ActionCoopMagic? {
+        val leader = mPlayerList.firstOrNull { it.index == command.leaderId } ?: return null
+        if (!leader.isAlive || leader.isSleeping || leader.isConfusing) return null
+        if (!ActionCoopMagic.canCombine(mPlayerList)) return null
+        val target = repeatEnemy(command.target, fallback)
+        val coop = ActionCoopMagic.create(leader, mPlayerList, mMonsterList, target)
+        val cost = coop.magic?.costMp ?: 0
+        if (!GameSettings.useOriginalDamageFormula && coop.mActors.any { it.mp < cost }) return null
+        return coop
+    }
+
+    private fun repeatAction(player: Player, command: Command?, fallback: Monster): Action? {
+        when (command) {
+            Command.Defend -> return ActionDefend(player)
+            is Command.Spell -> {
+                val magic = command.magic
+                if (player.isSealed || player.mp < magic.costMp) return null
+                if (command.offensive) {
+                    return if (command.target == null) ActionMagicAttackAll(player, mMonsterList, magic as MagicAttack)
+                    else ActionMagicAttackOne(player, repeatEnemy(command.target, fallback), magic, mMonsterList)
                 }
+                return if (command.target == null) ActionMagicHelpAll(player, mPlayerList, magic)
+                else ActionMagicHelpOne(player, repeatAlly(command.target, magic is MagicAuxiliary) ?: return null, magic, mPlayerList)
+            }
+            is Command.Item -> {
+                val bag = Player.sGoodsList
+                val item = bag.getGoods(command.type, command.index) ?: return null
+                val action = if (command.thrown) {
+                    if (item !is Throwable || (item.type == 7 && !fmj.scene.SaveLoadGame.allowTossArm)) return null
+                    if (command.target == null) ActionThrowItemAll(player, mMonsterList, item)
+                    else ActionThrowItemOne(player, repeatEnemy(command.target, fallback), item)
+                } else {
+                    if (command.target == null) ActionUseItemAll(player, mPlayerList, item)
+                    else ActionUseItemOne(player, repeatAlly(command.target, item.type == 10) ?: return null, item)
+                }
+                return if (bag.deleteGoods(item.type, item.index)) action else null
+            }
+            else -> return null
+        }
+    }
+
+    private fun handleRepeatAction() {
+        val target = firstAliveMonster ?: return
+        // 伏魔记 1.3 $1c7cb：R 结束选招，队首为围攻时恢复自动攻击。
+        // 已手动选过指令时，只补齐剩余队员，不能再次扣除前面队员的道具。
+        if (mActionQueue.all { it is ActionNop }) {
+            val command = sLastCommands[mCurSelActionPlayerIndex]
+            if (command == Command.Auto) return onAutoAttack()
+            if (command is Command.Coop) {
+                repeatCoop(command, target)?.let { return onActionSelected(it) }
             }
         }
 
-        // 如果不是合体技能，为所有活着的玩家创建重复动作
-        val playersNeedingActions = mPlayerList.filter { it.isAlive && !it.isSleeping && !it.isConfusing }
-        
-        if (playersNeedingActions.isEmpty()) {
-            println("[R键调试] 没有可行动的玩家")
-            return
-        }
-        
-        // 检查是否有活着的敌人
-        val hasAliveEnemies = mMonsterList.any { it.isAlive }
-        
-        // 为每个玩家创建动作
-        for (player in playersNeedingActions) {
-            val playerIndex = mPlayerList.indexOf(player)
-            val lastAction = mLastPlayerActions[playerIndex]
-            
-            println("[R键调试] 处理玩家 ${player.name}，上次动作: ${lastAction?.let { it::class.simpleName } ?: "无"}")
-            
-            // 尝试重复上次的动作（排除合体技能，已在上面处理）
-            var repeatedAction: Action? = null
-            
-            if (lastAction != null && lastAction !is ActionCoopMagic) {
-                repeatedAction = tryRepeatAction(player, lastAction)
-                
-                if (repeatedAction != null) {
-                    println("[R键调试] 成功重复动作: ${repeatedAction::class.simpleName}")
-                } else {
-                    println("[R键调试] 无法重复上次动作，条件不满足")
-                }
-            }
-            
-            // 如果无法重复上次动作，尝试执行普通攻击作为后备方案
-            if (repeatedAction == null && hasAliveEnemies) {
-                val target = firstAliveMonster
-                if (target != null) {
-                    repeatedAction = ActionPhysicalAttackOne(player, target)
-                    println("[R键调试] 回退到普通攻击: ${target.name}")
-                }
-            }
-            
-            // 如果没有敌人，尝试防御
-            if (repeatedAction == null && !hasAliveEnemies) {
-                repeatedAction = ActionDefend(player)
-                println("[R键调试] 没有敌人，执行防御")
-            }
-            
-            // 如果成功创建了动作，加入到动作队列中
-            if (repeatedAction != null) {
-                mActionQueue.add(repeatedAction)
-                // 记录这次动作作为该玩家的最新动作
-                mLastPlayerActions[playerIndex] = repeatedAction
-                // 同步更新全局动作记录
-                sGlobalPlayerActions[playerIndex] = repeatedAction
-                println("[R键调试] 动作已加入队列并记录")
+        for (i in mCurSelActionPlayerIndex until mPlayerList.size) {
+            val player = mPlayerList[i]
+            if (!player.isAlive) continue
+            val command = sLastCommands[i]
+            if (command == Command.Flee) return onFlee()
+            val action = if (player.isSleeping || player.isConfusing) {
+                ActionNop(player)
             } else {
-                println("[R键调试] 警告：无法为玩家 ${player.name} 创建任何动作")
+                repeatAction(player, command, target) ?: when {
+                    player.hasAtbuff(FightingCharacter.BUFF_MASK_ALL) -> ActionPhysicalAttackAll(player, mMonsterList)
+                    command is Command.Attack -> ActionPhysicalAttackOne(player, repeatEnemy(command.target, target))
+                    else -> ActionPhysicalAttackOne(player, target)
+                }
             }
+            onActionSelected(action)
         }
-        
-        // 如果成功为所有玩家创建了动作，生成怪物动作并进入执行阶段
-        if (!mActionQueue.isEmpty()) {
-            println("[R键调试] 动作队列不为空，队列大小: ${mActionQueue.size}")
-            generateMonstersActions()  // 生成怪物行动
-            sortActionQueue()          // 排序动作队列
-            mCombatState = CombatState.PerformAction
-            println("[R键调试] 切换到执行状态")
-        } else {
-            println("[R键调试] 动作队列为空，无法执行重复动作")
-        }
-        println("[R键调试] ========== handleRepeatAction 结束 ==========")
     }
 
     companion object {
@@ -1157,7 +993,7 @@ class Combat private constructor(override val parent: GameNode) : BaseScreen, Co
         private var sEnterFightScriptIndex: Int = -1  // 记录进入战斗时的脚本索引
         
         // R键功能：静态存储玩家动作历史，跨战斗保持
-        private val sGlobalPlayerActions = mutableMapOf<Int, Action>()
+        private var sLastCommands: Map<Int, Command> = emptyMap()
         
         fun setEnterFightScriptIndex(index: Int) {
             sEnterFightScriptIndex = index

@@ -6,6 +6,8 @@ import fmj.characters.Monster
 abstract class ActionSingleTarget(attacker: FightingCharacter,
                                   protected var mTarget: FightingCharacter) : Action() {
 
+    internal val target get() = mTarget
+
     override val isTargetAlive: Boolean
         get() = mTarget.isAlive
 

@@ -1,7 +1,5 @@
 package fmj.combat.ui
 
-import fmj.config.GameSettings
-
 import fmj.Global
 import fmj.characters.FightingCharacter
 import fmj.characters.FightingCharacter.Companion.BUFF_MASK_LUAN
@@ -222,13 +220,7 @@ class CombatUI(override val parent: GameNode,
                 Global.KEY_DOWN -> mCurIconIndex = 3
 
                 Global.KEY_RIGHT -> {
-                    val aliveCount = mPlayerList.count {
-                        it.isAlive && (GameSettings.useOriginalDamageFormula || !it.isSleeping)
-                    }
-
-                    if (aliveCount <= 1) { // 只有一人不能合击
-                        return
-                    }
+                    if (!ActionCoopMagic.canCombine(mPlayerList)) return
                     mCurIconIndex = 4
                 }
 
