@@ -576,13 +576,12 @@ class Combat private constructor(override val parent: GameNode) : BaseScreen, Co
         for (i in mMonsterList.indices) {
             val fc = mMonsterList[i]
             if (fc.isVisiable) {
-                fc.fightingSprite!!.draw(canvas)
+                mActionExecutor.drawFighter(canvas, fc)
             }
         }
 
         for (i in mPlayerList.indices.reversed()) {
-            val f = mPlayerList[i].fightingSprite!!
-            f.draw(canvas)
+            mActionExecutor.drawFighter(canvas, mPlayerList[i])
         }
 
         if (mCombatState == CombatState.SelectAction && !mIsAutoAttack) {

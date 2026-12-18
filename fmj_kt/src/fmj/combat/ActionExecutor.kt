@@ -2,6 +2,7 @@ package fmj.combat
 
 import fmj.combat.actions.*
 import fmj.magic.MagicAuxiliary
+import fmj.characters.FightingCharacter
 import fmj.characters.Player
 import fmj.config.GameSettings
 
@@ -192,6 +193,12 @@ class ActionExecutor(
         }
         mCurrentAction?.preproccess()
         mIsNewAction = false
+    }
+
+    fun drawFighter(canvas: Canvas, fighter: FightingCharacter) {
+        if (mCurrentAction?.drawHitReaction(canvas, fighter) != true) {
+            fighter.fightingSprite!!.draw(canvas)
+        }
     }
 
     fun draw(canvas: Canvas) {

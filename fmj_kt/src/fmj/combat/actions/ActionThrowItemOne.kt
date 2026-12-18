@@ -61,21 +61,10 @@ class ActionThrowItemOne(attacker: FightingCharacter, target: FightingCharacter,
                 } else {
                     mAttacker!!.fightingSprite!!.move(-2, -2)
                 }
-                if (mTarget is Player) {
-                    mTarget.fightingSprite!!.currentFrame = 10
-                } else {
-                    mTarget.fightingSprite!!.move(2, 2)
-                }
+                startHitReaction(listOf(mTarget))
             }
 
-            STATE_AFT -> if (!updateRaiseAnimation(delta)) {
-                if (mTarget is Player) {
-                    (mTarget as Player).setFrameByState()
-                } else {
-                    mTarget.fightingSprite!!.move(-2, -2)
-                }
-                return false
-            }
+            STATE_AFT -> return updateRaiseAnimation(delta)
         }
         return true
     }

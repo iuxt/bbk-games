@@ -72678,6 +72678,12 @@ window["game.core"] = function(_, Typescript) {
     (tmp$_4 = this.mCurrentAction_0) != null ? (tmp$_4.preproccess(), Unit) : null;
     this.mIsNewAction_0 = false;
   };
+  ActionExecutor.prototype.drawFighter_tfk21d$ = function (canvas, fighter) {
+    var tmp$;
+    if (((tmp$ = this.mCurrentAction_0) != null ? tmp$.drawHitReaction_tfk21d$(canvas, fighter) : null) !== true) {
+      ensureNotNull(fighter.fightingSprite).draw_9in0vv$(canvas);
+    }
+  };
   ActionExecutor.prototype.draw_9in0vv$ = function (canvas) {
     var tmp$, tmp$_0, tmp$_1;
     if ((tmp$ = this.recovery_0) != null) {
@@ -73403,14 +73409,13 @@ window["game.core"] = function(_, Typescript) {
     for (var i = 0; i !== tmp$.size; ++i) {
       var fc = this.mMonsterList_0.get_za3lpa$(i);
       if (fc.isVisiable) {
-        ensureNotNull(fc.fightingSprite).draw_9in0vv$(canvas);
+        this.mActionExecutor_0.drawFighter_tfk21d$(canvas, fc);
       }
     }
     tmp$_0 = reversed(get_indices(this.mPlayerList_0)).iterator();
     while (tmp$_0.hasNext()) {
       var i_0 = tmp$_0.next();
-      var f = ensureNotNull(this.mPlayerList_0.get_za3lpa$(i_0).fightingSprite);
-      f.draw_9in0vv$(canvas);
+      this.mActionExecutor_0.drawFighter_tfk21d$(canvas, this.mPlayerList_0.get_za3lpa$(i_0));
     }
     if (this.mCombatState_0 === Combat$CombatState$SelectAction_getInstance() && !this.mIsAutoAttack_0) {
       this.mCombatUI_0.draw_9in0vv$(canvas);
@@ -74630,6 +74635,8 @@ window["game.core"] = function(_, Typescript) {
     this.mCurrentFrame = 0;
     this.mRaiseAnimations = ArrayList_init();
     this.isMagic_nuxkrz$_0 = false;
+    this.hitTargets_ex7ryl$_0 = emptyList();
+    this.hitFrame_ocqi6w$_0 = 0;
   }
   Object.defineProperty(Action.prototype, 'mAttacker', {
     configurable: true,
@@ -74709,16 +74716,76 @@ window["game.core"] = function(_, Typescript) {
     var attacker = tmp$;
     return new AwardAndPunishPostAction(arrayListOf([attacker]));
   };
+  Object.defineProperty(Action.prototype, 'recoiling_81rl1u$_0', {
+    configurable: true,
+    get: function () {
+      return !this.hitTargets_ex7ryl$_0.isEmpty() && this.hitFrame_ocqi6w$_0 < 2;
+    }
+  });
+  Action.prototype.startHitReaction_ej5arx$ = function (targets) {
+    var tmp$;
+    var destination = ArrayList_init();
+    var tmp$_0;
+    tmp$_0 = targets.iterator();
+    while (tmp$_0.hasNext()) {
+      var element = tmp$_0.next();
+      if (!element.missed && element.deltaSinceBackup < 0)
+        destination.add_11rb$(element);
+    }
+    this.hitTargets_ex7ryl$_0 = destination;
+    this.hitFrame_ocqi6w$_0 = 0;
+    tmp$ = this.hitTargets_ex7ryl$_0.iterator();
+    while (tmp$.hasNext()) {
+      var target = tmp$.next();
+      if (Typescript.isType(target, Player))
+        ensureNotNull(target.fightingSprite).currentFrame = 10;
+    }
+  };
+  Action.prototype.drawHitReaction_tfk21d$ = function (canvas, target) {
+    var tmp$, tmp$_0;
+    tmp$ = this.hitFrame_ocqi6w$_0;
+    if (!(0 <= tmp$ && tmp$ <= 2) || !this.hitTargets_ex7ryl$_0.contains_11rb$(target))
+      return false;
+    var step = Typescript.isType(target, Player) ? 2 : -2;
+    switch (this.hitFrame_ocqi6w$_0) {
+      case 0:
+        tmp$_0 = step;
+        break;
+      case 1:
+        tmp$_0 = step * 2 | 0;
+        break;
+      default:
+        tmp$_0 = 0;
+        break;
+    }
+    var dy = tmp$_0;
+    var dx = this.hitFrame_ocqi6w$_0 === 2 ? -2 : dy;
+    ensureNotNull(target.fightingSprite).draw_2g4tob$(canvas, target.combatLeft + dx | 0, target.combatTop + dy | 0);
+    return true;
+  };
   function Action$updateRaiseAnimation$lambda(closure$delta) {
     return function (it) {
       return !it.update_s8cxhz$(closure$delta);
     };
   }
   Action.prototype.updateRaiseAnimation_s8cxhz$ = function (delta) {
+    var tmp$;
+    if (this.recoiling_81rl1u$_0)
+      return true;
     removeAll(this.mRaiseAnimations, Action$updateRaiseAnimation$lambda(delta));
-    return !this.mRaiseAnimations.isEmpty();
+    if (!this.mRaiseAnimations.isEmpty())
+      return true;
+    tmp$ = this.hitTargets_ex7ryl$_0.iterator();
+    while (tmp$.hasNext()) {
+      var target = tmp$.next();
+      if (Typescript.isType(target, Player))
+        target.setFrameByState();
+    }
+    return false;
   };
   Action.prototype.drawRaiseAnimation_9in0vv$ = function (canvas) {
+    if (this.recoiling_81rl1u$_0)
+      return;
     var tmp$;
     tmp$ = this.mRaiseAnimations.iterator();
     while (tmp$.hasNext()) {
@@ -74727,6 +74794,8 @@ window["game.core"] = function(_, Typescript) {
     }
   };
   Action.prototype.update_s8cxhz$ = function (delta) {
+    if (!this.hitTargets_ex7ryl$_0.isEmpty() && this.hitFrame_ocqi6w$_0 < 3)
+      this.hitFrame_ocqi6w$_0 = this.hitFrame_ocqi6w$_0 + 1 | 0;
     this.mTimeCnt_13rtyr$_0 = this.mTimeCnt_13rtyr$_0.add(delta);
     if (this.mTimeCnt_13rtyr$_0.toNumber() >= Action$Companion_getInstance().DELTA_0) {
       this.mCurrentFrame = this.mCurrentFrame + 1 | 0;
@@ -75065,6 +75134,7 @@ window["game.core"] = function(_, Typescript) {
       case 2:
         if (!this.mAni_0.update_s8cxhz$(delta)) {
           this.mState_0 = ActionCoopMagic$Companion_getInstance().STATE_AFT_0;
+          this.startHitReaction_ej5arx$(this.mMonsters_0);
           tmp$_1 = this.mActors_8be2vx$;
           for (var i_1 = 0; i_1 !== tmp$_1.size; ++i_1) {
             this.mActors_8be2vx$.get_za3lpa$(i_1).setFrameByState();
@@ -75390,7 +75460,7 @@ window["game.core"] = function(_, Typescript) {
     }
   };
   ActionMagicAttackAll.prototype.update_s8cxhz$ = function (delta) {
-    var tmp$, tmp$_0, tmp$_1, tmp$_2, tmp$_3, tmp$_4, tmp$_5;
+    var tmp$, tmp$_0;
     ActionMultiTarget.prototype.update_s8cxhz$.call(this, delta);
     switch (this.mState_0) {
       case 1:
@@ -75413,41 +75483,12 @@ window["game.core"] = function(_, Typescript) {
           } else {
             ensureNotNull(ensureNotNull(this.mAttacker).fightingSprite).move_vux9f0$(-2, -2);
           }
-          if (Typescript.isType(this.mTargets.get_za3lpa$(0), Player)) {
-            tmp$_1 = this.mTargets.iterator();
-            while (tmp$_1.hasNext()) {
-              var fc = tmp$_1.next();
-              ensureNotNull(fc.fightingSprite).currentFrame = 10;
-            }
-          } else {
-            tmp$_2 = this.mTargets.iterator();
-            while (tmp$_2.hasNext()) {
-              var fc_0 = tmp$_2.next();
-              ensureNotNull(fc_0.fightingSprite).move_vux9f0$(2, 2);
-            }
-          }
+          this.startHitReaction_ej5arx$(this.mTargets);
         }
 
         break;
       case 3:
-        if (!this.updateRaiseAnimation_s8cxhz$(delta)) {
-          if (Typescript.isType(this.mTargets.get_za3lpa$(0), Player)) {
-            tmp$_3 = this.mTargets.iterator();
-            while (tmp$_3.hasNext()) {
-              var fc_1 = tmp$_3.next();
-              (Typescript.isType(tmp$_4 = fc_1, Player) ? tmp$_4 : throwCCE()).setFrameByState();
-            }
-          } else {
-            tmp$_5 = this.mTargets.iterator();
-            while (tmp$_5.hasNext()) {
-              var fc_2 = tmp$_5.next();
-              ensureNotNull(fc_2.fightingSprite).move_vux9f0$(-2, -2);
-            }
-          }
-          return false;
-        }
-
-        break;
+        return this.updateRaiseAnimation_s8cxhz$(delta);
     }
     return true;
   };
@@ -75558,7 +75599,7 @@ window["game.core"] = function(_, Typescript) {
     }
   };
   ActionMagicAttackOne.prototype.update_s8cxhz$ = function (delta) {
-    var tmp$, tmp$_0, tmp$_1, tmp$_2;
+    var tmp$, tmp$_0, tmp$_1;
     ActionSingleTarget.prototype.update_s8cxhz$.call(this, delta);
     switch (this.mState_0) {
       case 1:
@@ -75581,27 +75622,18 @@ window["game.core"] = function(_, Typescript) {
           } else {
             ensureNotNull(ensureNotNull(this.mAttacker).fightingSprite).move_vux9f0$(-2, -2);
           }
-          if (Typescript.isType(this.mTarget, Player)) {
-            ensureNotNull(this.mTarget.fightingSprite).currentFrame = 10;
-          } else {
-            ensureNotNull(this.mTarget.fightingSprite).move_vux9f0$(2, 2);
-          }
+          this.startHitReaction_ej5arx$(listOf(this.mTarget));
         }
 
         break;
       case 3:
         if (!this.updateRaiseAnimation_s8cxhz$(delta)) {
-          if (Typescript.isType(this.mTarget, Player)) {
-            (Typescript.isType(tmp$_1 = this.mTarget, Player) ? tmp$_1 : throwCCE()).setFrameByState();
-          } else {
-            ensureNotNull(this.mTarget.fightingSprite).move_vux9f0$(-2, -2);
-          }
           this.mState_0 = ActionMagicAttackOne$Companion_getInstance().STATE_TIP_0;
         }
 
         break;
       case 4:
-        if (((tmp$_2 = this.tip_0) != null ? tmp$_2.update_s8cxhz$(delta) : null) !== true) {
+        if (((tmp$_1 = this.tip_0) != null ? tmp$_1.update_s8cxhz$(delta) : null) !== true) {
           return false;
         }
 
@@ -76046,7 +76078,19 @@ window["game.core"] = function(_, Typescript) {
     this.dy_0 = 0;
     this.ox_0 = 0;
     this.oy_0 = 0;
+    this.aliveTargets_c8bygz$_0 = this.aliveTargets_c8bygz$_0;
   }
+  Object.defineProperty(ActionPhysicalAttackAll.prototype, 'aliveTargets_0', {
+    configurable: true,
+    get: function () {
+      if (this.aliveTargets_c8bygz$_0 == null)
+        return throwUPAE('aliveTargets');
+      return this.aliveTargets_c8bygz$_0;
+    },
+    set: function (aliveTargets) {
+      this.aliveTargets_c8bygz$_0 = aliveTargets;
+    }
+  });
   ActionPhysicalAttackAll.prototype.preproccess = function () {
     var tmp$;
     tmp$ = this.mAttacker;
@@ -76067,27 +76111,28 @@ window["game.core"] = function(_, Typescript) {
       if (element.isAlive)
         destination.add_11rb$(element);
     }
-    var aliveTargets = destination;
+    this.aliveTargets_0 = destination;
     var tmp$_1;
-    tmp$_1 = aliveTargets.iterator();
+    tmp$_1 = this.aliveTargets_0.iterator();
     while (tmp$_1.hasNext()) {
       var element_0 = tmp$_1.next();
       element_0.backupStatus();
     }
     if (GameSettings_getInstance().useOriginalDamageFormula && Typescript.isType(attacker, Player))
-      attacker.attackGroup_3pet29$(aliveTargets);
+      attacker.attackGroup_3pet29$(this.aliveTargets_0);
     else {
       var tmp$_2;
-      tmp$_2 = aliveTargets.iterator();
+      tmp$_2 = this.aliveTargets_0.iterator();
       while (tmp$_2.hasNext()) {
         var element_1 = tmp$_2.next();
         attacker.attack_6u7vdj$(element_1);
       }
     }
     var tmp$_3 = this.mRaiseAnimations;
-    var destination_0 = ArrayList_init_0(collectionSizeOrDefault(aliveTargets, 10));
+    var $receiver_0 = this.aliveTargets_0;
+    var destination_0 = ArrayList_init_0(collectionSizeOrDefault($receiver_0, 10));
     var tmp$_4;
-    tmp$_4 = aliveTargets.iterator();
+    tmp$_4 = $receiver_0.iterator();
     while (tmp$_4.hasNext()) {
       var item = tmp$_4.next();
       destination_0.add_11rb$(item.diffToAnimation_6taknv$(true));
@@ -76095,6 +76140,7 @@ window["game.core"] = function(_, Typescript) {
     tmp$_3.addAll_brywnq$(destination_0);
   };
   ActionPhysicalAttackAll.prototype.update_s8cxhz$ = function (delta) {
+    var previousFrame = this.mCurrentFrame;
     ActionMultiTarget.prototype.update_s8cxhz$.call(this, delta);
     if (this.mCurrentFrame < this.TOTAL_FRAME_0) {
       ensureNotNull(this.mAttacker).setCombatPos_vux9f0$(numberToInt(this.ox_0 + this.dx_0 * this.mCurrentFrame), numberToInt(this.oy_0 + this.dy_0 * this.mCurrentFrame));
@@ -76107,7 +76153,8 @@ window["game.core"] = function(_, Typescript) {
       }
     } else if (this.mCurrentFrame > this.TOTAL_FRAME_0) {
       return this.updateRaiseAnimation_s8cxhz$(delta);
-    } else {
+    } else if (previousFrame < this.TOTAL_FRAME_0) {
+      this.startHitReaction_ej5arx$(this.aliveTargets_0);
       ensureNotNull(this.mAttacker).setCombatPos_vux9f0$(this.ox_0, this.oy_0);
       if (Typescript.isType(this.mAttacker, Monster)) {
         ensureNotNull(ensureNotNull(this.mAttacker).fightingSprite).currentFrame = 1;
@@ -76135,7 +76182,6 @@ window["game.core"] = function(_, Typescript) {
     this.dy_0 = 0;
     this.ox_0 = 0;
     this.oy_0 = 0;
-    this.mTotalMark_0 = true;
   }
   ActionPhysicalAttackOne.prototype.preproccess = function () {
     var tmp$;
@@ -76154,7 +76200,8 @@ window["game.core"] = function(_, Typescript) {
     this.mRaiseAnimations.add_11rb$(target.diffToAnimation_6taknv$());
   };
   ActionPhysicalAttackOne.prototype.update_s8cxhz$ = function (delta) {
-    var tmp$, tmp$_0, tmp$_1, tmp$_2;
+    var tmp$, tmp$_0, tmp$_1;
+    var previousFrame = this.mCurrentFrame;
     ActionSingleTarget.prototype.update_s8cxhz$.call(this, delta);
     if (this.mCurrentFrame < this.TOTAL_FRAME_0) {
       ensureNotNull(this.mAttacker).setCombatPos_vux9f0$(numberToInt(this.ox_0 + this.dx_0 * this.mCurrentFrame), numberToInt(this.oy_0 + this.dy_0 * this.mCurrentFrame));
@@ -76166,28 +76213,16 @@ window["game.core"] = function(_, Typescript) {
         fs_0.currentFrame = ((5 * this.mCurrentFrame | 0) / this.TOTAL_FRAME_0 | 0) + 1 | 0;
       }
     } else if (this.mCurrentFrame > this.TOTAL_FRAME_0) {
-      if (!this.updateRaiseAnimation_s8cxhz$(delta)) {
-        if (Typescript.isType(this.mTarget, Player)) {
-          (Typescript.isType(tmp$_0 = this.mTarget, Player) ? tmp$_0 : throwCCE()).setFrameByState();
-        } else {
-          ensureNotNull(this.mTarget.fightingSprite).move_vux9f0$(-2, -2);
-        }
-        return false;
-      }
-    } else if (this.mTotalMark_0) {
-      this.mTotalMark_0 = false;
+      return this.updateRaiseAnimation_s8cxhz$(delta);
+    } else if (previousFrame < this.TOTAL_FRAME_0) {
       ensureNotNull(this.mAttacker).setCombatPos_vux9f0$(this.ox_0, this.oy_0);
       if (Typescript.isType(this.mAttacker, Monster)) {
-        var fs_1 = ensureNotNull((Typescript.isType(tmp$_1 = this.mAttacker, Monster) ? tmp$_1 : throwCCE()).fightingSprite);
+        var fs_1 = ensureNotNull((Typescript.isType(tmp$_0 = this.mAttacker, Monster) ? tmp$_0 : throwCCE()).fightingSprite);
         fs_1.currentFrame = 1;
       } else if (Typescript.isType(this.mAttacker, Player)) {
-        (Typescript.isType(tmp$_2 = this.mAttacker, Player) ? tmp$_2 : throwCCE()).setFrameByState();
+        (Typescript.isType(tmp$_1 = this.mAttacker, Player) ? tmp$_1 : throwCCE()).setFrameByState();
       }
-      if (Typescript.isType(this.mTarget, Player)) {
-        ensureNotNull(this.mTarget.fightingSprite).currentFrame = 10;
-      } else {
-        ensureNotNull(this.mTarget.fightingSprite).move_vux9f0$(2, 2);
-      }
+      this.startHitReaction_ej5arx$(listOf(this.mTarget));
     }
     return true;
   };
@@ -76270,6 +76305,7 @@ window["game.core"] = function(_, Typescript) {
         } else {
           this.mTarget.setCombatPos_vux9f0$(this.ox_0, this.oy_0);
           this.state_0 = ActionSelfHurt$State$Hurting_getInstance();
+          this.startHitReaction_ej5arx$(listOf(this.mTarget));
         }
 
         break;
@@ -76414,7 +76450,7 @@ window["game.core"] = function(_, Typescript) {
       this.mRaiseAnimations.add_11rb$(attacker.diffToAnimation_6taknv$());
   };
   ActionThrowItemAll.prototype.update_s8cxhz$ = function (delta) {
-    var tmp$, tmp$_0, tmp$_1, tmp$_2, tmp$_3, tmp$_4, tmp$_5;
+    var tmp$, tmp$_0;
     ActionMultiTarget.prototype.update_s8cxhz$.call(this, delta);
     switch (this.mState_0) {
       case 1:
@@ -76437,41 +76473,12 @@ window["game.core"] = function(_, Typescript) {
           } else {
             ensureNotNull(ensureNotNull(this.mAttacker).fightingSprite).move_vux9f0$(-2, -2);
           }
-          if (!this.targetIsMonster()) {
-            tmp$_1 = this.mTargets.iterator();
-            while (tmp$_1.hasNext()) {
-              var fc = tmp$_1.next();
-              ensureNotNull(fc.fightingSprite).currentFrame = 10;
-            }
-          } else {
-            tmp$_2 = this.mTargets.iterator();
-            while (tmp$_2.hasNext()) {
-              var fc_0 = tmp$_2.next();
-              ensureNotNull(fc_0.fightingSprite).move_vux9f0$(2, 2);
-            }
-          }
+          this.startHitReaction_ej5arx$(this.mTargets);
         }
 
         break;
       case 3:
-        if (!this.updateRaiseAnimation_s8cxhz$(delta)) {
-          if (this.targetIsMonster()) {
-            tmp$_3 = this.mTargets.iterator();
-            while (tmp$_3.hasNext()) {
-              var fc_1 = tmp$_3.next();
-              ensureNotNull(fc_1.fightingSprite).move_vux9f0$(-2, -2);
-            }
-          } else {
-            tmp$_4 = this.mTargets.iterator();
-            while (tmp$_4.hasNext()) {
-              var fc_2 = tmp$_4.next();
-              (Typescript.isType(tmp$_5 = fc_2, Player) ? tmp$_5 : throwCCE()).setFrameByState();
-            }
-          }
-          return false;
-        }
-
-        break;
+        return this.updateRaiseAnimation_s8cxhz$(delta);
     }
     return true;
   };
@@ -76545,7 +76552,7 @@ window["game.core"] = function(_, Typescript) {
       this.mRaiseAnimations.add_11rb$(attacker.diffToAnimation_6taknv$());
   };
   ActionThrowItemOne.prototype.update_s8cxhz$ = function (delta) {
-    var tmp$, tmp$_0, tmp$_1;
+    var tmp$, tmp$_0;
     ActionSingleTarget.prototype.update_s8cxhz$.call(this, delta);
     switch (this.mState_0) {
       case 1:
@@ -76568,25 +76575,12 @@ window["game.core"] = function(_, Typescript) {
           } else {
             ensureNotNull(ensureNotNull(this.mAttacker).fightingSprite).move_vux9f0$(-2, -2);
           }
-          if (Typescript.isType(this.mTarget, Player)) {
-            ensureNotNull(this.mTarget.fightingSprite).currentFrame = 10;
-          } else {
-            ensureNotNull(this.mTarget.fightingSprite).move_vux9f0$(2, 2);
-          }
+          this.startHitReaction_ej5arx$(listOf(this.mTarget));
         }
 
         break;
       case 3:
-        if (!this.updateRaiseAnimation_s8cxhz$(delta)) {
-          if (Typescript.isType(this.mTarget, Player)) {
-            (Typescript.isType(tmp$_1 = this.mTarget, Player) ? tmp$_1 : throwCCE()).setFrameByState();
-          } else {
-            ensureNotNull(this.mTarget.fightingSprite).move_vux9f0$(-2, -2);
-          }
-          return false;
-        }
-
-        break;
+        return this.updateRaiseAnimation_s8cxhz$(delta);
     }
     return true;
   };

@@ -14,6 +14,7 @@ class ActionPhysicalAttackAll(attacker: FightingCharacter,
     private var dy: Float = 0.toFloat()
     private var ox: Int = 0
     private var oy: Int = 0
+    private lateinit var aliveTargets: List<FightingCharacter>
 
     override fun preproccess() {
         val attacker = mAttacker?:return
@@ -22,7 +23,7 @@ class ActionPhysicalAttackAll(attacker: FightingCharacter,
         dx = (44.0f - attacker.combatX) / TOTAL_FRAME
         dy = (14.0f - attacker.combatY) / TOTAL_FRAME
         // 过滤出活着的敌人，但不修改原始mTargets列表
-        val aliveTargets = mTargets.filter { it.isAlive }
+        aliveTargets = mTargets.filter { it.isAlive }
         aliveTargets.forEach { it.backupStatus() }
         if (GameSettings.useOriginalDamageFormula && attacker is Player) attacker.attackGroup(aliveTargets)
         else aliveTargets.forEach { attacker.attack(it) }
@@ -32,6 +33,7 @@ class ActionPhysicalAttackAll(attacker: FightingCharacter,
     }
 
     override fun update(delta: Long): Boolean {
+        val previousFrame = mCurrentFrame
         super.update(delta)
         if (mCurrentFrame < TOTAL_FRAME) { // 发起动作
             mAttacker!!.setCombatPos((ox + dx * mCurrentFrame).toInt(), (oy + dy * mCurrentFrame).toInt())
@@ -44,7 +46,8 @@ class ActionPhysicalAttackAll(attacker: FightingCharacter,
             }
         } else if (mCurrentFrame > TOTAL_FRAME) { // 扣血、异常状态的动画
             return updateRaiseAnimation(delta)
-        } else {
+        } else if (previousFrame < TOTAL_FRAME) {
+            startHitReaction(aliveTargets)
             mAttacker!!.setCombatPos(ox, oy)
             if (mAttacker is Monster) {
                 mAttacker!!.fightingSprite!!.currentFrame = 1

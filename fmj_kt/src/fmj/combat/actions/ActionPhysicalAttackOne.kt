@@ -3,9 +3,7 @@ package fmj.combat.actions
 import fmj.characters.FightingCharacter
 import fmj.characters.Monster
 import fmj.characters.Player
-import fmj.combat.anim.RaiseAnimation
 import graphics.Canvas
-import java.random
 
 class ActionPhysicalAttackOne(attacker: FightingCharacter,
                               target: FightingCharacter) : ActionSingleTarget(attacker, target) {
@@ -15,10 +13,6 @@ class ActionPhysicalAttackOne(attacker: FightingCharacter,
     private var dy: Float = 0.toFloat()
     private var ox: Int = 0
     private var oy: Int = 0
-
-//    private val buffRound: Int = 0
-
-    private var mTotalMark = true
 
     override fun preproccess() {
         val attacker = mAttacker?:return
@@ -36,6 +30,7 @@ class ActionPhysicalAttackOne(attacker: FightingCharacter,
     }
 
     override fun update(delta: Long): Boolean {
+        val previousFrame = mCurrentFrame
         super.update(delta)
         if (mCurrentFrame < TOTAL_FRAME) { // 发起动作
             mAttacker!!.setCombatPos((ox + dx * mCurrentFrame).toInt(), (oy + dy * mCurrentFrame).toInt())
@@ -47,16 +42,8 @@ class ActionPhysicalAttackOne(attacker: FightingCharacter,
                 fs.currentFrame = 5 * mCurrentFrame / TOTAL_FRAME + 1
             }
         } else if (mCurrentFrame > TOTAL_FRAME) { // 扣血、异常状态的动画
-            if (!updateRaiseAnimation(delta)) {
-                if (mTarget is Player) {
-                    (mTarget as Player).setFrameByState()
-                } else {
-                    mTarget.fightingSprite!!.move(-2, -2)
-                }
-                return false
-            }
-        } else if (mTotalMark) {
-            mTotalMark = false
+            return updateRaiseAnimation(delta)
+        } else if (previousFrame < TOTAL_FRAME) {
             mAttacker!!.setCombatPos(ox, oy)
             if (mAttacker is Monster) {
                 val fs = (mAttacker as Monster).fightingSprite!!
@@ -64,11 +51,7 @@ class ActionPhysicalAttackOne(attacker: FightingCharacter,
             } else if (mAttacker is Player) {
                 (mAttacker as Player).setFrameByState()
             }
-            if (mTarget is Player) {
-                mTarget.fightingSprite!!.currentFrame = 10
-            } else {
-                mTarget.fightingSprite!!.move(2, 2)
-            }
+            startHitReaction(listOf(mTarget))
         }
         return true
     }

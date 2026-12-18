@@ -80,29 +80,10 @@ class ActionThrowItemAll(attacker: FightingCharacter,
                 } else {
                     mAttacker!!.fightingSprite!!.move(-2, -2)
                 }
-                if (!targetIsMonster()) {
-                    for (fc in mTargets) {
-                        fc.fightingSprite!!.currentFrame = 10
-                    }
-                } else {
-                    for (fc in mTargets) {
-                        fc.fightingSprite!!.move(2, 2)
-                    }
-                }
+                startHitReaction(mTargets)
             }
 
-            STATE_AFT -> if (!updateRaiseAnimation(delta)) {
-                if (targetIsMonster()) {
-                    for (fc in mTargets) {
-                        fc.fightingSprite!!.move(-2, -2)
-                    }
-                } else {
-                    for (fc in mTargets) {
-                        (fc as Player).setFrameByState()
-                    }
-                }
-                return false
-            }
+            STATE_AFT -> return updateRaiseAnimation(delta)
         }
         return true
     }

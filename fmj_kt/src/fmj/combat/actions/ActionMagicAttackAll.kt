@@ -105,29 +105,10 @@ class ActionMagicAttackAll(attacker: FightingCharacter,
                 } else {
                     mAttacker!!.fightingSprite!!.move(-2, -2)
                 }
-                if (mTargets[0] is Player) {
-                    for (fc in mTargets) {
-                        fc.fightingSprite!!.currentFrame = 10
-                    }
-                } else {
-                    for (fc in mTargets) {
-                        fc.fightingSprite!!.move(2, 2)
-                    }
-                }
+                startHitReaction(mTargets)
             }
 
-            STATE_AFT -> if (!updateRaiseAnimation(delta)) {
-                if (mTargets[0] is Player) {
-                    for (fc in mTargets) {
-                        (fc as Player).setFrameByState()
-                    }
-                } else {
-                    for (fc in mTargets) {
-                        fc.fightingSprite!!.move(-2, -2)
-                    }
-                }
-                return false
-            }
+            STATE_AFT -> return updateRaiseAnimation(delta)
         }
         return true
     }

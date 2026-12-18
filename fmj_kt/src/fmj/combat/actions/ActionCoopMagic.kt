@@ -164,6 +164,7 @@ class ActionCoopMagic private constructor(
 
             STATE_ANI -> if (!mAni.update(delta)) {
                 mState = STATE_AFT
+                startHitReaction(mMonsters)
                 for (i in mActors.indices) {
                     mActors[i].setFrameByState()
                     mActors[i].setCombatPos(oxy!![i][0], oxy!![i][1])

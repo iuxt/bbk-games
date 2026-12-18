@@ -35,6 +35,7 @@ class ActionSelfHurt(target: FightingCharacter): ActionSingleTarget(target, targ
             } else {
                 mTarget.setCombatPos(ox, oy)
                 state = State.Hurting
+                startHitReaction(listOf(mTarget))
             }
             State.Hurting -> return updateRaiseAnimation(delta)
         }
