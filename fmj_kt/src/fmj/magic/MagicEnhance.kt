@@ -2,6 +2,7 @@ package fmj.magic
 
 import fmj.characters.BuffMan
 import fmj.characters.FightingCharacter
+import fmj.characters.Monster
 
 /**
  * 02增强型
@@ -36,6 +37,7 @@ class MagicEnhance : BaseMagic() {
     }
 
     fun applyEffect(src: FightingCharacter, dst: FightingCharacter) {
+        if (dst is Monster) dst.limitSpellIQ()
         if (dst.isAlive) dst.beAttackedWithBuff(buff, 0)
     }
 }

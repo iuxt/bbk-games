@@ -27,6 +27,7 @@ function stats(p) {
 function effect(ctx, [kind, type, hp, rounds, ...bytes]) {
     const { fmj } = ctx;
     const p = player(ctx, hp, kind === 5 ? ctx.Monster : ctx.Player);
+    if (kind === 5) p.mIQ = 150;
     p.debuff.addBuff_vux9f0$(15, 3);
     const buf = new Int8Array(134);
     buf[0] = type;
@@ -53,7 +54,7 @@ function effect(ctx, [kind, type, hp, rounds, ...bytes]) {
         caster.speed = 99;
         spell.use_qwqr58$(caster, p);
     }
-    return [...stats(p), p.computedAttack-p.attack, p.computedDefend-p.defend, p.computedSpeed-p.speed,
+    return [...(kind === 5 ? [p.mIQ] : []), ...stats(p), p.computedAttack-p.attack, p.computedDefend-p.defend, p.computedSpeed-p.speed,
         ...[5,6,7,3,2,1,0].map(i => {
             const b = p.debuff.buffs[i];
             return b.value ? b.round : 255;
@@ -384,7 +385,10 @@ function roundTripV8(ctx, p) {
     const out = new ObjectOutputStream({ wholeWrite_fqrh44$(buf) { bytes = buf; }, close() {} });
     save.write_bvlcvx$(game, out);
     out.close();
-    assert.equal(bytes[8], 8);
+    assert.equal(bytes[8], 9);
+    // Exercise v8 compatibility by omitting the newly appended RNG word.
+    bytes = bytes.slice(0, -4);
+    bytes[8] = 8;
     const input = new ObjectInputStream({ readAll: () => bytes });
     assert.equal(save.read_r7hctu$(game, input),true);
     assert.equal(input.cur_0,bytes.length);
@@ -435,4 +439,40 @@ test("脚本读写异常回合、免疫、合击和每回合回复，读档后�
     ctx.settings.extendedStats = false;
     scriptVM(ctx,q)(60,3,0);
     assert.equal(q.speed,99);
+});
+
+test("9 版存档保留完整随机状态，重复读档不影响后面的剧情变量", () => {
+    const { fmj, sandbox } = battle();
+    const { ObjectOutputStream, ObjectInputStream } = sandbox["game.core"].java;
+    const rng = fmj.combat.CombatRandom;
+    const save = fmj.scene.SaveLoadGame;
+    const scripts = fmj.script.ScriptResources;
+    const game = {
+        playerList: sandbox.typescript.typescript.collections.mutableListOf_i5x0yv$([]),
+        mainScene: { scriptProcess: { encode_vcd9jg$() {} } },
+        vm: { loadScript_vux9f0$: () => null },
+    };
+    save.loadPlayers();
+    for (const state of [0, 3295386429, 0xffffffff]) {
+        rng.restore(state);
+        scripts.setVariable_vux9f0$(239, 0xbeef);
+        let bytes;
+        const out = new ObjectOutputStream({ wholeWrite_fqrh44$(buf) { bytes = buf; }, close() {} });
+        save.write_bvlcvx$(game, out);
+        scripts.write_vcd9jg$(out);
+        out.close();
+        assert.equal(bytes[6], 9);
+        const sequence = () => Array.from({length: 12}, () => rng.next());
+        const expected = sequence();
+        for (let i=0; i<2; i++) {
+            scripts.setVariable_vux9f0$(239, 0);
+            const input = new ObjectInputStream({ readAll: () => bytes });
+            assert.ok(save.read_r7hctu$(game, input));
+            scripts.read_setnfj$(input);
+            assert.equal(input.cur_0, bytes.length);
+            assert.equal(scripts.getVariable_za3lpa$(239), 0xbeef);
+            assert.equal(rng.state >>> 0, state);
+            assert.deepEqual(sequence(), expected);
+        }
+    }
 });

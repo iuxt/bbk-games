@@ -290,7 +290,16 @@ test("双饰品按装备顺序决定合击，7 版存档保留法术号，6 版�
         assert.equal(input.cur_0, buf.length);
         return game.playerList.get_za3lpa$(0);
     }
-    const bytes = write();
+    function writeV7() {
+        // This party has no wrapped thresholds. Remove the 32-bit RNG state
+        // and the three v8 bytes per player, retaining the v7 co-op fields.
+        const current = write();
+        assert.equal(current[8], 9);
+        const bytes = current.slice(0, -4 - 3 * save.playerDb.size);
+        bytes[8] = 7;
+        return bytes;
+    }
+    const bytes = writeV7();
     const restored = read(bytes);
     assert.equal(restored.coopMagicIndex, 11);
     restored.takeOff_6sxnot$(6, 1);
@@ -307,7 +316,7 @@ test("双饰品按装备顺序决定合击，7 版存档保留法术号，6 版�
     old.takeOff_6sxnot$(7, 4);
     old.putOn_sp4jd8$(goods(ctx, 7, 13), 4);
     old.defend = old.totalDefend = 168;
-    const swordSave = write().slice(0, -2 * save.playerDb.size);
+    const swordSave = writeV7().slice(0, -2 * save.playerDb.size);
     swordSave[8] = 6;
     const migrated = read(swordSave);
     assert.deepEqual([migrated.defend, migrated.totalDefend], [0, -20]);

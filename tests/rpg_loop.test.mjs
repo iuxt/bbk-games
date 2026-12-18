@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 test('RPG pauses while hidden or in the back-forward cache, then resumes exactly one fixed-step loop', () => {
   const source = fs.readFileSync('fmj_kt/glue/head.js', 'utf8');
-  const code = source.slice(source.indexOf('  var updateCallback ='), source.indexOf('  // Reuse the canvas context'));
+  const code = source.slice(source.indexOf('  var pressedGameKeys ='), source.indexOf('  // Reuse the canvas context'));
   const timers = new Map(); const events = {};
   let next = 0, ticks = 0;
   const document = { hidden: false, addEventListener(name, fn) { events[name] = fn; } };
@@ -20,7 +20,13 @@ test('RPG pauses while hidden or in the back-forward cache, then resumes exactly
   document.hidden = true; events.visibilitychange(); assert.equal(timers.size, 0);
   document.hidden = false; events.visibilitychange(); events.visibilitychange();
   assert.equal(timers.size, 1);
-  events.pagehide(); assert.equal(timers.size, 0);
+  global.sysSetDialogPaused(true);
+  assert.equal(timers.size, 0);
+  events.pageshow(); events.visibilitychange();
+  assert.equal(timers.size, 0, 'page visibility must not resume a dialog-paused game');
+  events.pagehide();
+  global.sysSetDialogPaused(false);
+  assert.equal(timers.size, 0, 'closing a dialog cannot resume a suspended page');
   events.visibilitychange(); assert.equal(timers.size, 0);
   events.pageshow(); assert.equal(timers.size, 1);
   [...timers.values()][0](); assert.equal(ticks, 2, 'resume must not replay elapsed background time');

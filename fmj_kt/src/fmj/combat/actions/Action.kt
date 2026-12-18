@@ -3,6 +3,7 @@ package fmj.combat.actions
 import fmj.characters.FightingCharacter
 import fmj.characters.Player
 import fmj.config.GameSettings
+import fmj.magic.BaseMagic
 import fmj.combat.anim.Animation
 import graphics.Canvas
 
@@ -49,7 +50,8 @@ abstract class Action {
     open val isAttackerSealed: Boolean
         get() = mAttacker!!.isSealed
 
-    open val isMagic = false
+    // 普通施法指令在出手时复核真气。合击有独立的扣费规则。
+    open val commandMagic: BaseMagic? get() = null
 
     abstract val isTargetAlive: Boolean
 

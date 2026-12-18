@@ -1,6 +1,7 @@
 package fmj.magic
 
 import fmj.characters.FightingCharacter
+import fmj.characters.Monster
 import fmj.characters.health
 import fmj.config.GameSettings
 
@@ -29,6 +30,7 @@ class MagicRestore : BaseMagic() {
      * 应用恢复效果但不消耗MP（用于群体魔法）
      */
     fun applyEffect(src: FightingCharacter, dst: FightingCharacter) {
+        if (dst is Monster) dst.limitSpellIQ()
         println("MagicRestore.applyEffect: 角色 ${dst.name} 使用恢复魔法前 HP: ${dst.hp}/${dst.maxHP}, 魔法HP恢复: $mHp")
 
         val currentHp = dst.hp

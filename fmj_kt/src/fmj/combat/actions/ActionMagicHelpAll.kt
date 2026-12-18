@@ -30,7 +30,7 @@ class ActionMagicHelpAll(attacker: FightingCharacter,
     internal var ox: Int = 0
     internal var oy: Int = 0
 
-    override val isMagic = true
+    override val commandMagic get() = magic
 
     override fun preproccess() {
         val attacker = mAttacker?:return

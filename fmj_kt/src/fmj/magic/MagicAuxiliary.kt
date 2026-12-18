@@ -25,6 +25,7 @@ class MagicAuxiliary : BaseMagic() {
     }
 
     fun applyEffect(dst: FightingCharacter) {
+        if (dst is Monster) dst.limitSpellIQ()
         if (GameSettings.useOriginalDamageFormula) {
             // GAM $20740 仅对倒下的角色生效，乘法先写回两个字节。
             if (dst.isAlive) return

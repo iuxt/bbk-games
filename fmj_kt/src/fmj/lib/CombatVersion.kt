@@ -22,6 +22,10 @@ enum class CombatVersion(val legacy: Boolean = false, val rollCount: Int = 2001,
             return when (hash) {
                 // 内置 fmj_rpg.lib 比 1.2 的内嵌资源多一个结尾零。
                 -741531683 -> V12
+                // 内置异版 LIB 与 GAM 内嵌库内容不同，按各自的完整指纹登记。
+                // hazx, hlsg, jmfy, mrcs, qj, rxcq, wd, yskyj, yskyj2
+                166369105, -357851779, -2087725751, -1444513931, -723460332,
+                1236371125, -1681233882, 1171962421, -366638877 -> FIXED_MISS
                 // node scripts/fmj-combat-versions.mjs
                 898366990, -2047169096, 1311482474, 1601535941, 571158383, 1356184001,
                 -1895575151, 1009051293, -966648257, -79042860, 2014667031, 1960919596,

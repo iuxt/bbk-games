@@ -96,7 +96,7 @@ int main(void) {
         ram[0x1929]=miss;
         put_word(0x1824,AI);
         memcpy(ram+SPELL,spell,26);
-        ram[SPELL+32]=1;
+        ram[SPELL+32]=spell[0];
         ram[SPELL+33]=spell[1];
         for (int i=0;i<3;i++) {
             int p=P+64*i, m=M+51*i;
@@ -105,7 +105,7 @@ int main(void) {
             if (i<players) {
                 ram[0x198b+25*i]=i+1;
                 put_word(p+6,999); put_word(p+8,790);
-                put_word(p+10,300); put_word(p+12,250);
+                put_word(p+10,300); put_word(p+12,mode==3 ? 30 : 250);
                 put_word(p+14,180); put_word(p+16,50);
                 ram[p+22]=40-10*i; ram[p+23]=15; ram[p+24]=35;
             }
@@ -114,8 +114,9 @@ int main(void) {
                 put_word(m+6,360); put_word(m+8,360);
                 put_word(m+10,100); put_word(m+12,100);
                 put_word(m+14,150); put_word(m+16,50);
-                ram[m+1]=35-10*i; ram[m+2]=35; ram[m+4]=25;
+                ram[m+1]=mode==3 ? 55 : 35-10*i; ram[m+2]=35; ram[m+4]=25;
                 ram[m+3]=iq;
+                if (spell[0]==5) memcpy(ram+m+22, "\x08\x01\x01", 3);
                 if (mode==2) memcpy(ram+m+25, "\x08\x01\x01", 3);
                 ram[0x1828+51*i]=1;
                 put_word(0x1857+51*i,SPELL+32);
@@ -132,9 +133,10 @@ int main(void) {
                     memcpy(ram+cmd+29,item,2);
                     ram[cmd+31]=item[4];
                     memcpy(ram+cmd+44,item+22,8);
-                } else if (mode==1 && r%3==0 && word(P+64*i+12)>=spell[4]) {
+                } else if ((mode==1 || mode==3) && r%3==0 && word(P+64*i+12)>=spell[4]) {
                     ram[cmd]=2;
                     ram[cmd+1]=(spell[3]&128) ? 170 : 0;
+                    while (ram[cmd+1]+1 < enemies && !word(M+51*ram[cmd+1]+8)) ram[cmd+1]++;
                     memcpy(ram+cmd+3,spell,26);
                 } else if (mode==1 && r%3==1 && i==0) ram[cmd]=5;
             }

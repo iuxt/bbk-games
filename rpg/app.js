@@ -268,6 +268,12 @@
             });
     }
 
+    function syncDialogs() {
+        var open = !byId("game-picker").hidden || !byId("save-manager").hidden;
+        global.document.body.classList.toggle("dialog-open", open);
+        if (global.sysSetDialogPaused) global.sysSetDialogPaused(open);
+    }
+
     function openPicker() {
         stopAutoWalk();
         var overlay = byId("game-picker");
@@ -275,14 +281,14 @@
         state.opener = global.document.activeElement;
         overlay.hidden = false;
         byId("game-picker-open").setAttribute("aria-expanded", "true");
-        global.document.body.classList.add("dialog-open");
+        syncDialogs();
         dialog.focus();
     }
 
     function closePicker() {
         byId("game-picker").hidden = true;
         byId("game-picker-open").setAttribute("aria-expanded", "false");
-        global.document.body.classList.remove("dialog-open");
+        syncDialogs();
         if (state.opener && typeof state.opener.focus === "function") {
             state.opener.focus();
         }
@@ -362,14 +368,14 @@
         renderSaveSlots();
         byId("save-manager").hidden = false;
         byId("save-manager-open").setAttribute("aria-expanded", "true");
-        global.document.body.classList.add("dialog-open");
+        syncDialogs();
         byId("save-manager-close").focus();
     }
 
     function closeSaveManager() {
         byId("save-manager").hidden = true;
         byId("save-manager-open").setAttribute("aria-expanded", "false");
-        global.document.body.classList.remove("dialog-open");
+        syncDialogs();
         state.importSlot = null;
         if (state.opener && typeof state.opener.focus === "function") {
             state.opener.focus();
@@ -620,8 +626,10 @@
         var script = global.document.createElement("script");
 
         global.renderPeixel = [1, 1, 1];
-        script.src = "core.js?v=41";
+        script.src = "core.js?v=42";
         script.addEventListener("load", function () {
+            // 选择游戏弹窗可能在引擎下载期间已打开。
+            syncDialogs();
             if (global.game && global.game.rom && global.game.rom["GAME.ROM"]) {
                 status.hidden = true;
             } else {

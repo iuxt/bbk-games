@@ -2,7 +2,6 @@ package fmj.combat.actions
 
 import fmj.characters.FightingCharacter
 import fmj.characters.Monster
-import fmj.goods.BaseGoods
 
 abstract class ActionSingleTarget(attacker: FightingCharacter,
                                   protected var mTarget: FightingCharacter) : Action() {
@@ -27,13 +26,5 @@ abstract class ActionSingleTarget(attacker: FightingCharacter,
 
     fun setTarget(fc: FightingCharacter) {
         mTarget = fc
-    }
-
-    fun steal(attacker: FightingCharacter): BaseGoods? {
-        val target = mTarget
-        if (target is Monster) {
-            return target.stealGoods(attacker)
-        }
-        return null
     }
 }

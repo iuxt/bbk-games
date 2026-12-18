@@ -25,7 +25,7 @@ class ActionMagicAttackAll(attacker: FightingCharacter,
     private var ox: Int = 0
     private var oy: Int = 0
 
-    override val isMagic = true
+    override val commandMagic get() = magic
 
     override fun preproccess() {
         val attacker = mAttacker?:return

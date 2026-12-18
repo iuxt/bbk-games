@@ -68166,24 +68166,31 @@
       });
     }
   };
+  // 弹窗会在 keydown 时关闭并移交焦点。只转发内核实际收到过的按键释放。
+  var pressedGameKeys = new Set();
   global.sysAddKeyDownListener = function(callback, suppressArrowRepeat) {
     game.toggleAutoWalk = function() { call(callback, KEY_SPACE); };
     document.body.onkeydown = function(e) {
+      if (dialogPaused || (e.repeat && e.keyCode === 27 && !pressedGameKeys.has(e.keyCode))) return;
+      pressedGameKeys.add(e.keyCode);
       var key = transCode(e.keyCode);
       if (e.repeat && (key === KEY_SPACE ||
           (key >= KEY_UP && key <= KEY_RIGHT && suppressArrowRepeat()))) return;
       call(callback, key);
     };
     document.body.onpointerdown = function(e) {
+      if (dialogPaused) return;
       var key = Number(e.target.id);
       if (key) call(callback, key);
     };
   };
   global.sysAddKeyUpListener = function(callback) {
     document.body.onkeyup = function(e) {
+      if (!pressedGameKeys.delete(e.keyCode) || dialogPaused) return;
       call(callback, transCode(e.keyCode));
     };
     document.body.onpointerup = function(e) {
+      if (dialogPaused) return;
       var key = Number(e.target.id);
       if (key) call(callback, key);
     };
@@ -68191,10 +68198,17 @@
   var updateCallback = null;
   var updateDelay = 0;
   var pageSuspended = false;
+  var dialogPaused = false;
+  global.sysSetDialogPaused = function(paused) {
+    if (dialogPaused === paused) return;
+    dialogPaused = paused;
+    if (paused) pressedGameKeys.clear();
+    syncGameLoop();
+  };
   function syncGameLoop() {
     if (game.updateInterval) clearInterval(game.updateInterval);
     game.updateInterval = null;
-    if (!updateCallback || document.hidden || pageSuspended) return;
+    if (!updateCallback || document.hidden || pageSuspended || dialogPaused) return;
     game.updateInterval = setInterval(function() { call(updateCallback); }, updateDelay);
   }
   document.addEventListener("visibilitychange", syncGameLoop);
@@ -70244,6 +70258,7 @@ window["game.core"] = function(_, Typescript) {
   function FightingCharacter() {
     FightingCharacter$Companion_getInstance();
     Character.call(this);
+    this.battleSlot_8be2vx$ = -1;
     this.fightingSprite = null;
     this.magicChain = null;
     this.level = 0;
@@ -71003,13 +71018,19 @@ window["game.core"] = function(_, Typescript) {
   function Monster() {
     Monster$Companion_getInstance();
     FightingCharacter.call(this);
-    this.battleSlot_8be2vx$ = -1;
     this.mIQ = 0;
     this.money_mfcpdz$_0 = 0;
     this.exp_81bzzq$_0 = 0;
     this.mCarryGoods1_0 = new Int32Array(3);
     this.mCarryGoods2_0 = new Int32Array(3);
   }
+  Monster.prototype.limitSpellIQ = function () {
+    if (GameSettings_getInstance().useOriginalDamageFormula) {
+      var a = this.mIQ;
+      var b = DatLib$Companion_getInstance().instance.combatVersion.statLimit;
+      this.mIQ = JsMath.min(a, b);
+    }
+  };
   Object.defineProperty(Monster.prototype, 'money', {
     configurable: true,
     get: function () {
@@ -71044,18 +71065,16 @@ window["game.core"] = function(_, Typescript) {
       return g;
     }
   });
-  Monster.prototype.stealGoods_qpjxya$ = function (attacker) {
+  Monster.prototype.stealGoods_m68ynk$ = function (attacker, opposingLuck) {
     var tmp$;
     if (this.mCarryGoods1_0[0] === 0 || this.mCarryGoods1_0[1] === 0 || this.mCarryGoods1_0[2] === 0) {
       return null;
     }
     if (GameSettings_getInstance().useOriginalDamageFormula) {
       var r = CombatRandom_getInstance().next();
-      var divisor = attacker.luck > this.luck ? 3 : 2;
+      var divisor = attacker.luck > opposingLuck ? 3 : 2;
       var a = attacker.luck;
-      var tmp$_0 = r % JsMath.max(a, 1) + 1 | 0;
-      var a_0 = this.luck;
-      if (tmp$_0 <= r % JsMath.max(a_0, 1) || r % divisor === 0)
+      if ((r % JsMath.max(a, 1) + 1 | 0) <= r % JsMath.max(opposingLuck, 1) || r % divisor === 0)
         return null;
     } else if (random() < 0.2) {
       return null;
@@ -72702,7 +72721,7 @@ window["game.core"] = function(_, Typescript) {
     this.mIsNewAction_0 = false;
   };
   ActionExecutor.prototype.prepareAction_0 = function () {
-    var tmp$, tmp$_0, tmp$_1, tmp$_2, tmp$_3, tmp$_4;
+    var tmp$, tmp$_0, tmp$_1, tmp$_2, tmp$_3, tmp$_4, tmp$_5, tmp$_6, tmp$_7;
     if (!ensureNotNull(this.mCurrentAction_0).isAttackerActionable) {
       ensureNotNull(this.mCurrentAction_0).cancel();
       this.postAction_1();
@@ -72716,9 +72735,19 @@ window["game.core"] = function(_, Typescript) {
       ensureNotNull(this.mCurrentAction_0).cancel();
       this.mCurrentAction_0 = new ActionSelfHurt(ensureNotNull(ensureNotNull(this.mCurrentAction_0).mAttacker));
     }
-    if (ensureNotNull(this.mCurrentAction_0).isMagic && ensureNotNull(this.mCurrentAction_0).isAttackerSealed) {
-      ensureNotNull(this.mCurrentAction_0).cancel();
-      this.mCurrentAction_0 = ensureNotNull(this.mCurrentAction_0).rollbackToPhysical();
+    var action = ensureNotNull(this.mCurrentAction_0);
+    var spell = action.commandMagic;
+    var caster = action.mAttacker;
+    if (spell != null && caster != null) {
+      var insufficient = caster.mp < spell.costMp;
+      if (insufficient || action.isAttackerSealed) {
+        action.cancel();
+        if (insufficient && Typescript.isType(caster, Player) && (Typescript.isType(action, ActionMagicHelpOne) || Typescript.isType(action, ActionMagicHelpAll))) {
+          tmp$_1 = (tmp$_0 = (tmp$ = this.mCombat_0.firstAliveMonster) != null ? new ActionPhysicalAttackOne(caster, tmp$) : null) != null ? tmp$_0 : new ActionNop(caster);
+        } else
+          tmp$_1 = action.rollbackToPhysical();
+        this.mCurrentAction_0 = tmp$_1;
+      }
     }
     if (!ensureNotNull(this.mCurrentAction_0).isTargetAlive) {
       if (!ensureNotNull(this.mCurrentAction_0).isSingleTarget) {
@@ -72726,38 +72755,38 @@ window["game.core"] = function(_, Typescript) {
         this.postAction_1();
         return;
       } else {
-        var tmp$_5 = Typescript.isType(this.mCurrentAction_0, ActionUseItemOne);
-        if (tmp$_5) {
-          tmp$_5 = (Typescript.isType(tmp$ = this.mCurrentAction_0, ActionUseItemOne) ? tmp$ : throwCCE()).goods_8be2vx$.type === 10;
+        var tmp$_8 = Typescript.isType(this.mCurrentAction_0, ActionUseItemOne);
+        if (tmp$_8) {
+          tmp$_8 = (Typescript.isType(tmp$_2 = this.mCurrentAction_0, ActionUseItemOne) ? tmp$_2 : throwCCE()).goods_8be2vx$.type === 10;
         }
-        var isRevivalItemAction = tmp$_5;
-        var tmp$_6 = Typescript.isType(this.mCurrentAction_0, ActionMagicHelpOne);
-        if (tmp$_6) {
-          tmp$_6 = Typescript.isType((Typescript.isType(tmp$_0 = this.mCurrentAction_0, ActionMagicHelpOne) ? tmp$_0 : throwCCE()).magic_8be2vx$, MagicAuxiliary);
+        var isRevivalItemAction = tmp$_8;
+        var tmp$_9 = Typescript.isType(this.mCurrentAction_0, ActionMagicHelpOne);
+        if (tmp$_9) {
+          tmp$_9 = Typescript.isType((Typescript.isType(tmp$_3 = this.mCurrentAction_0, ActionMagicHelpOne) ? tmp$_3 : throwCCE()).magic_8be2vx$, MagicAuxiliary);
         }
-        var isRevivalMagicAction = tmp$_6;
+        var isRevivalMagicAction = tmp$_9;
         if (isRevivalItemAction || isRevivalMagicAction) {
           println('ActionExecutor: \u590D\u6D3B\u52A8\u4F5C\u4FDD\u6301\u9635\u4EA1\u76EE\u6807\u4E0D\u53D8');
         } else {
           if (ensureNotNull(this.mCurrentAction_0).targetIsMonster()) {
-            tmp$_1 = this.mCombat_0.firstAliveMonster;
+            tmp$_4 = this.mCombat_0.firstAliveMonster;
           } else {
-            tmp$_1 = this.mCombat_0.randomAlivePlayer;
+            tmp$_4 = this.mCombat_0.randomAlivePlayer;
           }
-          var newTarget = tmp$_1;
+          var newTarget = tmp$_4;
           if (newTarget == null) {
             ensureNotNull(this.mCurrentAction_0).cancel();
             this.postAction_1();
             return;
           } else if (Typescript.isType(this.mCurrentAction_0, ActionCoopMagic)) {
-            (Typescript.isType(tmp$_2 = this.mCurrentAction_0, ActionCoopMagic) ? tmp$_2 : throwCCE()).mMonster_8be2vx$ = newTarget;
+            (Typescript.isType(tmp$_5 = this.mCurrentAction_0, ActionCoopMagic) ? tmp$_5 : throwCCE()).mMonster_8be2vx$ = newTarget;
           } else if (!Typescript.isType(this.mCurrentAction_0, ActionFlee)) {
-            (Typescript.isType(tmp$_3 = this.mCurrentAction_0, ActionSingleTarget) ? tmp$_3 : throwCCE()).setTarget_qpjxya$(newTarget);
+            (Typescript.isType(tmp$_6 = this.mCurrentAction_0, ActionSingleTarget) ? tmp$_6 : throwCCE()).setTarget_qpjxya$(newTarget);
           }
         }
       }
     }
-    (tmp$_4 = this.mCurrentAction_0) != null ? (tmp$_4.preproccess(), Unit) : null;
+    (tmp$_7 = this.mCurrentAction_0) != null ? (tmp$_7.preproccess(), Unit) : null;
     this.mIsNewAction_0 = false;
   };
   ActionExecutor.prototype.drawFighter_tfk21d$ = function (canvas, fighter) {
@@ -73724,27 +73753,29 @@ window["game.core"] = function(_, Typescript) {
     return it.priority;
   }
   Combat.prototype.sortActionQueue_0 = function () {
-    var tmp$;
+    var tmp$, tmp$_0;
+    var index = 0;
     tmp$ = this.mPlayerList_0.iterator();
     while (tmp$.hasNext()) {
-      var element = tmp$.next();
-      element.isDefending = false;
+      var item = tmp$.next();
+      item.battleSlot_8be2vx$ = checkIndexOverflow((tmp$_0 = index, index = tmp$_0 + 1 | 0, tmp$_0));
+      item.isDefending = false;
     }
     var $receiver = this.mActionQueue_0;
     var destination = ArrayList_init();
-    var tmp$_0;
-    tmp$_0 = $receiver.iterator();
-    while (tmp$_0.hasNext()) {
-      var element_0 = tmp$_0.next();
-      if (Typescript.isType(element_0, ActionDefend))
-        destination.add_11rb$(element_0);
-    }
     var tmp$_1;
-    tmp$_1 = destination.iterator();
+    tmp$_1 = $receiver.iterator();
     while (tmp$_1.hasNext()) {
-      var element_1 = tmp$_1.next();
-      var tmp$_2;
-      (tmp$_2 = element_1.mAttacker) != null ? (tmp$_2.isDefending = true) : null;
+      var element = tmp$_1.next();
+      if (Typescript.isType(element, ActionDefend))
+        destination.add_11rb$(element);
+    }
+    var tmp$_2;
+    tmp$_2 = destination.iterator();
+    while (tmp$_2.hasNext()) {
+      var element_0 = tmp$_2.next();
+      var tmp$_3;
+      (tmp$_3 = element_0.mAttacker) != null ? (tmp$_3.isDefending = true) : null;
     }
     var $receiver_0 = this.mActionQueue_0;
     if ($receiver_0.size > 1) {
@@ -74717,7 +74748,6 @@ window["game.core"] = function(_, Typescript) {
     this.mTimeCnt_13rtyr$_0 = L0;
     this.mCurrentFrame = 0;
     this.mRaiseAnimations = ArrayList_init();
-    this.isMagic_nuxkrz$_0 = false;
     this.hitTargets_ex7ryl$_0 = emptyList();
     this.hitFrame_ocqi6w$_0 = 0;
   }
@@ -74783,10 +74813,10 @@ window["game.core"] = function(_, Typescript) {
       return ensureNotNull(this.mAttacker).isSealed;
     }
   });
-  Object.defineProperty(Action.prototype, 'isMagic', {
+  Object.defineProperty(Action.prototype, 'commandMagic', {
     configurable: true,
     get: function () {
-      return this.isMagic_nuxkrz$_0;
+      return null;
     }
   });
   Action.prototype.preproccess = function () {
@@ -75451,12 +75481,11 @@ window["game.core"] = function(_, Typescript) {
     this.mAniy_0 = 0;
     this.ox_0 = 0;
     this.oy_0 = 0;
-    this.isMagic_rc6ojh$_0 = true;
   }
-  Object.defineProperty(ActionMagicAttackAll.prototype, 'isMagic', {
+  Object.defineProperty(ActionMagicAttackAll.prototype, 'commandMagic', {
     configurable: true,
     get: function () {
-      return this.isMagic_rc6ojh$_0;
+      return this.magic_8be2vx$;
     }
   });
   ActionMagicAttackAll.prototype.preproccess = function () {
@@ -75629,12 +75658,11 @@ window["game.core"] = function(_, Typescript) {
     this.ox_0 = 0;
     this.oy_0 = 0;
     this.tip_0 = null;
-    this.isMagic_y4z202$_0 = true;
   }
-  Object.defineProperty(ActionMagicAttackOne.prototype, 'isMagic', {
+  Object.defineProperty(ActionMagicAttackOne.prototype, 'commandMagic', {
     configurable: true,
     get: function () {
-      return this.isMagic_y4z202$_0;
+      return this.magic_8be2vx$;
     }
   });
   function ActionMagicAttackOne$preproccess$lambda$ObjectLiteral(closure$it) {
@@ -75653,7 +75681,7 @@ window["game.core"] = function(_, Typescript) {
     interfaces: [Animation]
   };
   ActionMagicAttackOne.prototype.preproccess = function () {
-    var tmp$, tmp$_0, tmp$_1, tmp$_2;
+    var tmp$, tmp$_0, tmp$_1, tmp$_2, tmp$_3, tmp$_4, tmp$_5, tmp$_6;
     tmp$ = this.mAttacker;
     if (tmp$ == null) {
       return;
@@ -75676,9 +75704,12 @@ window["game.core"] = function(_, Typescript) {
     this.mRaiseAnimations.add_11rb$(target.diffToAnimation_6taknv$());
     this.mRaiseAnimations.add_11rb$(attacker.diffToAnimation_6taknv$());
     if (Typescript.isType(this.magic_8be2vx$, MagicSpecial)) {
-      if ((tmp$_2 = this.steal_qpjxya$(attacker)) != null) {
-        Player$Companion_getInstance().sGoodsList.addGoods_vux9f0$(tmp$_2.type, tmp$_2.index);
-        this.tip_0 = new ActionMagicAttackOne$preproccess$lambda$ObjectLiteral(tmp$_2);
+      attacker.mp = attacker.mp - this.magic_8be2vx$.costMp | 0;
+      var opposite = attacker.battleSlot_8be2vx$ < 0 ? target : getOrNull(this.opponents_0, attacker.battleSlot_8be2vx$);
+      var luck = (tmp$_3 = (tmp$_2 = opposite != null ? opposite.isAlive ? opposite : null : null) != null ? tmp$_2.luck : null) != null ? tmp$_3 : 0;
+      if ((tmp$_6 = (tmp$_5 = Typescript.isType(tmp$_4 = target, Monster) ? tmp$_4 : null) != null ? tmp$_5.stealGoods_m68ynk$(attacker, luck) : null) != null) {
+        Player$Companion_getInstance().sGoodsList.addGoods_vux9f0$(tmp$_6.type, tmp$_6.index);
+        this.tip_0 = new ActionMagicAttackOne$preproccess$lambda$ObjectLiteral(tmp$_6);
       }
     }
   };
@@ -75782,7 +75813,6 @@ window["game.core"] = function(_, Typescript) {
     this.animationScaleY_8be2vx$ = 1.0;
     this.ox_8be2vx$ = 0;
     this.oy_8be2vx$ = 0;
-    this.isMagic_r9fu64$_0 = true;
   }
   Object.defineProperty(ActionMagicHelpAll.prototype, 'animation_0', {
     configurable: true,
@@ -75795,10 +75825,10 @@ window["game.core"] = function(_, Typescript) {
       this.animation_824rcr$_0 = animation;
     }
   });
-  Object.defineProperty(ActionMagicHelpAll.prototype, 'isMagic', {
+  Object.defineProperty(ActionMagicHelpAll.prototype, 'commandMagic', {
     configurable: true,
     get: function () {
-      return this.isMagic_r9fu64$_0;
+      return this.magic_8be2vx$;
     }
   });
   ActionMagicHelpAll.prototype.preproccess = function () {
@@ -76009,12 +76039,11 @@ window["game.core"] = function(_, Typescript) {
     this.mAniy_8be2vx$ = 0;
     this.ox_8be2vx$ = 0;
     this.oy_8be2vx$ = 0;
-    this.isMagic_kgngpj$_0 = true;
   }
-  Object.defineProperty(ActionMagicHelpOne.prototype, 'isMagic', {
+  Object.defineProperty(ActionMagicHelpOne.prototype, 'commandMagic', {
     configurable: true,
     get: function () {
-      return this.isMagic_kgngpj$_0;
+      return this.magic_8be2vx$;
     }
   });
   ActionMagicHelpOne.prototype.preproccess = function () {
@@ -76433,13 +76462,6 @@ window["game.core"] = function(_, Typescript) {
   };
   ActionSingleTarget.prototype.setTarget_qpjxya$ = function (fc) {
     this.mTarget = fc;
-  };
-  ActionSingleTarget.prototype.steal_qpjxya$ = function (attacker) {
-    var target = this.mTarget;
-    if (Typescript.isType(target, Monster)) {
-      return target.stealGoods_qpjxya$(attacker);
-    }
-    return null;
   };
   ActionSingleTarget.$metadata$ = {
     kind: Kind_CLASS,
@@ -82368,6 +82390,17 @@ window["game.core"] = function(_, Typescript) {
       case -741531683:
         tmp$ = CombatVersion$V12_getInstance();
         break;
+      case 166369105:
+      case -357851779:
+      case -2087725751:
+      case -1444513931:
+      case -723460332:
+      case 1236371125:
+      case -1681233882:
+      case 1171962421:
+      case -366638877:
+        tmp$ = CombatVersion$FIXED_MISS_getInstance();
+        break;
       case 898366990:
       case -2047169096:
       case 1311482474:
@@ -84404,11 +84437,8 @@ window["game.core"] = function(_, Typescript) {
         target_0.mp = target_0.mp - mp[i_0] | 0;
       }
       this.applySpellEffects_0(target_0);
-      if (Typescript.isType(target_0, Monster)) {
-        var a = target_0.mIQ;
-        var b = DatLib$Companion_getInstance().instance.combatVersion.statLimit;
-        target_0.mIQ = JsMath.min(a, b);
-      }
+      if (Typescript.isType(target_0, Monster))
+        target_0.limitSpellIQ();
     }
     if (this.mHp_0 >= 0 && this.mMp_0 >= 0)
       return;
@@ -84424,11 +84454,8 @@ window["game.core"] = function(_, Typescript) {
     }
     src.hp = coerceAtMost(src.hp + gainedHP & 65535, src.maxHP);
     src.mp = src.mp + gainedMP & 65535;
-    if (Typescript.isType(src, Monster)) {
-      var a_0 = src.mIQ;
-      var b_0 = DatLib$Companion_getInstance().instance.combatVersion.statLimit;
-      src.mIQ = JsMath.min(a_0, b_0);
-    }
+    if (Typescript.isType(src, Monster))
+      src.limitSpellIQ();
   };
   function MagicAttack$applySpellEffects$set(closure$stats, closure$rounds) {
     return function (mask, amount) {
@@ -84470,6 +84497,8 @@ window["game.core"] = function(_, Typescript) {
     this.applyEffect_qpjxya$(dst);
   };
   MagicAuxiliary.prototype.applyEffect_qpjxya$ = function (dst) {
+    if (Typescript.isType(dst, Monster))
+      dst.limitSpellIQ();
     if (GameSettings_getInstance().useOriginalDamageFormula) {
       if (dst.isAlive)
         return;
@@ -84525,6 +84554,8 @@ window["game.core"] = function(_, Typescript) {
     this.applyEffect_qwqr58$(src, dst);
   };
   MagicEnhance.prototype.applyEffect_qwqr58$ = function (src, dst) {
+    if (Typescript.isType(dst, Monster))
+      dst.limitSpellIQ();
     if (dst.isAlive)
       dst.beAttackedWithBuff_ila1b3$(this.buff_0, 0);
   };
@@ -84549,6 +84580,8 @@ window["game.core"] = function(_, Typescript) {
     this.applyEffect_qwqr58$(src, dst);
   };
   MagicRestore.prototype.applyEffect_qwqr58$ = function (src, dst) {
+    if (Typescript.isType(dst, Monster))
+      dst.limitSpellIQ();
     println('MagicRestore.applyEffect: \u89D2\u8272 ' + dst.name + ' \u4F7F\u7528\u6062\u590D\u9B54\u6CD5\u524D HP: ' + dst.hp + '/' + dst.maxHP + ', \u9B54\u6CD5HP\u6062\u590D: ' + this.mHp_0);
     var currentHp = dst.hp;
     var wasAlive = dst.hp > 0;
@@ -84822,7 +84855,7 @@ window["game.core"] = function(_, Typescript) {
   function SaveLoadGame() {
     SaveLoadGame_instance = this;
     this.magicNum = 1735614838;
-    this.version = 8;
+    this.version = 9;
     this.startNewGame = true;
     this.MapType = 1;
     this.MapIndex = 1;
@@ -84939,27 +84972,7 @@ window["game.core"] = function(_, Typescript) {
       out.writeInt_za3lpa$(game.playerList.get_za3lpa$(i).index);
     }
     out.writeInt_za3lpa$(1735614838);
-    var $receiver = this.playerDb;
-    var any$result;
-    any$break: do {
-      var tmp$_6;
-      if (Typescript.isType($receiver, Collection) && $receiver.isEmpty()) {
-        any$result = false;
-        break any$break;
-      }
-      tmp$_6 = $receiver.iterator();
-      while (tmp$_6.hasNext()) {
-        var element = tmp$_6.next();
-        if (element.wrappedNextExp != null || element.turnHpAdjustment !== 0 || element.turnMpAdjustment !== 0) {
-          any$result = true;
-          break any$break;
-        }
-      }
-      any$result = false;
-    }
-     while (false);
-    var saveVersion = any$result ? 8 : 7;
-    out.writeInt_za3lpa$(saveVersion);
+    out.writeInt_za3lpa$(9);
     out.writeInt_za3lpa$(this.MapType);
     out.writeInt_za3lpa$(this.MapIndex);
     if (this.MapScreenX < 0 || this.MapScreenX > 1000) {
@@ -84996,12 +85009,12 @@ window["game.core"] = function(_, Typescript) {
         println('\u4FDD\u5B58NPC[' + i_1 + ']: type=' + npc.type + ', index=' + npc.index + ", name='" + npc.name + "', " + ('pos=(' + npc.posInMap.x + ',' + npc.posInMap.y + '), isSceneObj=' + Typescript.isType(npc, SceneObj)));
       }
     }
-    var $receiver_0 = this.NpcObjs;
-    var tmp$_7;
+    var $receiver = this.NpcObjs;
+    var tmp$_6;
     var count = 0;
-    for (tmp$_7 = 0; tmp$_7 !== $receiver_0.length; ++tmp$_7) {
-      var element_0 = $receiver_0[tmp$_7];
-      if (!element_0.isEmpty)
+    for (tmp$_6 = 0; tmp$_6 !== $receiver.length; ++tmp$_6) {
+      var element = $receiver[tmp$_6];
+      if (!element.isEmpty)
         count = count + 1 | 0;
     }
     println('\u603B\u5171\u4FDD\u5B58 ' + count + ' \u4E2ANPC');
@@ -85013,18 +85026,17 @@ window["game.core"] = function(_, Typescript) {
       var p = tmp$_3.next();
       out.writeInt_za3lpa$(p.coopMagicIndex);
     }
-    if (saveVersion >= 8) {
-      tmp$_4 = this.playerDb.iterator();
-      while (tmp$_4.hasNext()) {
-        var p_0 = tmp$_4.next();
-        out.writeBoolean_6taknv$(p_0.wrappedNextExp != null);
-        if ((tmp$_5 = p_0.wrappedNextExp) != null) {
-          out.writeInt_za3lpa$(tmp$_5);
-        }
-        out.writeByte_s8j3t7$(toByte(p_0.turnHpAdjustment));
-        out.writeByte_s8j3t7$(toByte(p_0.turnMpAdjustment));
+    tmp$_4 = this.playerDb.iterator();
+    while (tmp$_4.hasNext()) {
+      var p_0 = tmp$_4.next();
+      out.writeBoolean_6taknv$(p_0.wrappedNextExp != null);
+      if ((tmp$_5 = p_0.wrappedNextExp) != null) {
+        out.writeInt_za3lpa$(tmp$_5);
       }
+      out.writeByte_s8j3t7$(toByte(p_0.turnHpAdjustment));
+      out.writeByte_s8j3t7$(toByte(p_0.turnMpAdjustment));
     }
+    out.writeLong_s8cxhz$(Typescript.Long.fromInt(CombatRandom_getInstance().state));
   };
   function Coroutine$SaveLoadGame$read$lambda(closure$actorNum_0, closure$coder_0, $receiver_0, controller, continuation_0) {
     CoroutineImpl.call(this, continuation_0);
@@ -85210,6 +85222,8 @@ window["game.core"] = function(_, Typescript) {
         p_1.turnMpAdjustment = coder.readByte() & 255;
       }
     }
+    if (version >= 9)
+      CombatRandom_getInstance().restore(coder.readLong().toInt());
     return true;
   };
   SaveLoadGame.$metadata$ = {

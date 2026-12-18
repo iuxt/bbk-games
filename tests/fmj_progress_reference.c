@@ -171,11 +171,12 @@ int main(void) {
             if (kind == 5) {
                 // Monster-side spell application has a separate target layout.
                 for (int i=6;i<=16;i+=2) put_word(M+i, word(P+i));
-                ram[M+1] = 63;
+                ram[M+1] = 63; ram[M+3] = 150;
                 ram[M+4] = 35;
                 memset(ram+0x1904, 3, 4);
                 put_word(FRAME, DATA);
                 run(0x20874, type);
+                printf("%d ", ram[M+3]);
                 for (int i=6;i<=16;i+=2) put_word(P+i, word(M+i));
                 memcpy(ram+0x18ec, ram+0x1901, 7);
                 memcpy(ram+0x1800, ram+0x180f, 5);

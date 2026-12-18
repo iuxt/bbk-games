@@ -8,10 +8,15 @@ import fmj.config.GameSettings
 import java.random
 
 class Monster : FightingCharacter() {
-    // 阵位仅在战斗中有意义，独立伤害计算没有先前的施法动画帧。
-    internal var battleSlot = -1
-
     var mIQ: Int = 0 // 智商，影响魔法使用率
+
+    // GAM $210f4 在法术效果写回时限制目标智力，影响后续回合选招。
+    fun limitSpellIQ() {
+        if (GameSettings.useOriginalDamageFormula) {
+            mIQ = minOf(mIQ, DatLib.instance.combatVersion.statLimit)
+        }
+    }
+
     /**
      * 打怪得到的金钱
      * @return
@@ -46,15 +51,15 @@ class Monster : FightingCharacter() {
             return g
         }
 
-    fun stealGoods(attacker: FightingCharacter): BaseGoods? {
+    fun stealGoods(attacker: FightingCharacter, opposingLuck: Int): BaseGoods? {
         if (mCarryGoods1[0] == 0 || mCarryGoods1[1] == 0 || mCarryGoods1[2] == 0) {
             return null
         }
         if (GameSettings.useOriginalDamageFormula) {
             // GAM $2f6e3：三个判定共用一次随机数。
             val r = CombatRandom.next()
-            val divisor = if (attacker.luck > luck) 3 else 2
-            if (r % maxOf(attacker.luck, 1) + 1 <= r % maxOf(luck, 1) || r % divisor == 0) return null
+            val divisor = if (attacker.luck > opposingLuck) 3 else 2
+            if (r % maxOf(attacker.luck, 1) + 1 <= r % maxOf(opposingLuck, 1) || r % divisor == 0) return null
         } else if (random() < 0.2) {
             return null
         }

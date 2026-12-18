@@ -1334,24 +1334,31 @@
       });
     }
   };
+  // 弹窗会在 keydown 时关闭并移交焦点。只转发内核实际收到过的按键释放。
+  var pressedGameKeys = new Set();
   global.sysAddKeyDownListener = function(callback, suppressArrowRepeat) {
     game.toggleAutoWalk = function() { call(callback, KEY_SPACE); };
     document.body.onkeydown = function(e) {
+      if (dialogPaused || (e.repeat && e.keyCode === 27 && !pressedGameKeys.has(e.keyCode))) return;
+      pressedGameKeys.add(e.keyCode);
       var key = transCode(e.keyCode);
       if (e.repeat && (key === KEY_SPACE ||
           (key >= KEY_UP && key <= KEY_RIGHT && suppressArrowRepeat()))) return;
       call(callback, key);
     };
     document.body.onpointerdown = function(e) {
+      if (dialogPaused) return;
       var key = Number(e.target.id);
       if (key) call(callback, key);
     };
   };
   global.sysAddKeyUpListener = function(callback) {
     document.body.onkeyup = function(e) {
+      if (!pressedGameKeys.delete(e.keyCode) || dialogPaused) return;
       call(callback, transCode(e.keyCode));
     };
     document.body.onpointerup = function(e) {
+      if (dialogPaused) return;
       var key = Number(e.target.id);
       if (key) call(callback, key);
     };
@@ -1359,10 +1366,17 @@
   var updateCallback = null;
   var updateDelay = 0;
   var pageSuspended = false;
+  var dialogPaused = false;
+  global.sysSetDialogPaused = function(paused) {
+    if (dialogPaused === paused) return;
+    dialogPaused = paused;
+    if (paused) pressedGameKeys.clear();
+    syncGameLoop();
+  };
   function syncGameLoop() {
     if (game.updateInterval) clearInterval(game.updateInterval);
     game.updateInterval = null;
-    if (!updateCallback || document.hidden || pageSuspended) return;
+    if (!updateCallback || document.hidden || pageSuspended || dialogPaused) return;
     game.updateInterval = setInterval(function() { call(updateCallback); }, updateDelay);
   }
   document.addEventListener("visibilitychange", syncGameLoop);

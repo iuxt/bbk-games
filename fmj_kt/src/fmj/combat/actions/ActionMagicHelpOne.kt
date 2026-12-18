@@ -25,7 +25,7 @@ class ActionMagicHelpOne(attacker: FightingCharacter,
     internal var ox: Int = 0
     internal var oy: Int = 0
 
-    override val isMagic = true
+    override val commandMagic get() = magic
 
     override fun preproccess() {
         println("ActionMagicHelpOne: 准备执行魔法，施术者: ${mAttacker!!.name}, 目标: ${mTarget.name} (HP: ${mTarget.hp}/${mTarget.maxHP})")

@@ -112,3 +112,37 @@ test("group enhancement, healing and revival apply to both targets and charge on
         }
     }
 });
+
+test("选好法术后真气被抽走，攻击、辅助、复活和偷取都改为对敌普攻", () => {
+    const { fmj, sandbox, Player, fighter } = battle();
+    const { actions, Combat } = fmj.combat;
+    const { DatLib } = fmj.lib;
+    const list = sandbox.typescript.typescript.collections.mutableListOf_i5x0yv$;
+    const delta = sandbox.typescript.Long.fromInt(100);
+    sandbox.sysRandom = () => 50.1 / 2001;
+    for (const [type,id] of [[1,1],[1,4],[2,1],[2,3],[3,4],[3,7],[4,1],[5,1]]) {
+        const spell = DatLib.Companion.getRes_2et8c9$(DatLib.ResType.MRS, type, id);
+        const p = fighter(Player), ally = fighter(Player), enemy = fighter();
+        for (const c of [p, ally, enemy]) c.fightingSprite = {combatX:8, combatY:8, width:12, height:12};
+        p.attack = 180;
+        p.mp = spell.costMp;
+        ally.hp = type === 4 ? 0 : 100;
+        enemy.defend = 50;
+        const team = list([p, ally]), foes = list([enemy]);
+        const fight = new Combat({game: {playerList: team}});
+        fight.mPlayerList_0 = team;
+        fight.mMonsterList_0 = foes;
+        const attack = type === 1 || type === 5;
+        const action = attack
+            ? (spell.isForAll ? new actions.ActionMagicAttackAll(p, foes, spell)
+                : new actions.ActionMagicAttackOne(p, enemy, spell, foes))
+            : (spell.isForAll ? new actions.ActionMagicHelpAll(p, team, spell)
+                : new actions.ActionMagicHelpOne(p, ally, spell, team));
+        fight.mActionQueue_0.add_11rb$(action);
+        fight.sortActionQueue_0();
+        p.mp--;
+        fight.mActionExecutor_0.update_s8cxhz$(delta);
+        assert.ok(fight.mActionExecutor_0.mCurrentAction_0 instanceof actions.ActionPhysicalAttackOne, spell.magicName);
+        assert.deepEqual([enemy.hp, ally.hp, p.mp], [29965, type === 4 ? 0 : 100, spell.costMp-1], spell.magicName);
+    }
+});

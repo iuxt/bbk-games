@@ -229,3 +229,20 @@ test("monster decides on its own turn, using current MP and the slower player's 
         assert.equal(m.mp, mp === 8 ? 0 : 7);
     }
 });
+
+test("九个内置异版 LIB 和对应 GAM 一样固定判定闪避", () => {
+    const variants = {
+        hazx: "黑暗之心", hlsg: "混战三国", jmfy: "将门风云", mrcs: "末日传说",
+        qj: "七剑", rxcq: "热血传奇", wd: "问道", yskyj: "异时空游记",
+        yskyj2: "异时空游记2-纵横之旅",
+    };
+    for (const [id, name] of Object.entries(variants)) {
+        const gam = readFileSync("eebbk/roms/" + name + ".gam");
+        const ctx = battle(readFileSync("rpg/roms/" + id + ".lib"));
+        assert.equal(versionOf(gam), "FIXED_MISS", name);
+        assert.equal(ctx.fmj.lib.DatLib.Companion.instance.combatVersion.name, versionOf(gam), name);
+        const attack = [0, 0, 180, 50, 0, 0, 15, 35, 30, 20, 0, 0];
+        assert.deepEqual(execute(ctx, [...attack, 9]), [65535, 0], name);
+        assert.deepEqual(execute(ctx, [...attack, 40]), [70, 0], name);
+    }
+});

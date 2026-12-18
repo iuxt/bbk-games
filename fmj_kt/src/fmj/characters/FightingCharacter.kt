@@ -192,6 +192,9 @@ fun calcBuff(at: BuffMan, df: BuffMan, st: BuffMan, luck: Int): BuffMan {
 }
 
 abstract class FightingCharacter : Character() {
+    // 阵位仅在战斗中有意义，独立伤害计算没有先前的施法动画帧。
+    internal var battleSlot = -1
+
     class Diff {
         var debuff = BuffMan()
         var hp = 0

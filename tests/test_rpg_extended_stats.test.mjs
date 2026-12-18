@@ -49,7 +49,7 @@ test("乾坤游步的三项加成默认突破 99，旧档恢复总值，超过 2
     p.putOn_sp4jd8$(boots, 3);
     assert.deepEqual(stats(p), [99, 99, 99]);
     settings.extendedStats = true;
-    for (const version of [6, 7, 8]) {
+    for (const version of [6, 7, 8, 9]) {
         const q = roundTrip(ctx, p, version);
         assert.deepEqual(stats(q), [123, 111, 109]);
         q.takeOff_6sxnot$(3, 3);

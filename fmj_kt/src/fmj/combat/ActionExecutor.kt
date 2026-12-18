@@ -134,9 +134,20 @@ class ActionExecutor(
             mCurrentAction = ActionSelfHurt(mCurrentAction!!.mAttacker!!)
         }
 
-        if (mCurrentAction!!.isMagic && mCurrentAction!!.isAttackerSealed) {
-            mCurrentAction!!.cancel()
-            mCurrentAction = mCurrentAction!!.rollbackToPhysical()
+        val action = mCurrentAction!!
+        val spell = action.commandMagic
+        val caster = action.mAttacker
+        if (spell != null && caster != null) {
+            // 真气可能被先行动的敌人抽走，也可能在行动前由饰品补足。
+            val insufficient = caster.mp < spell.costMp
+            if (insufficient || action.isAttackerSealed) {
+                action.cancel()
+                mCurrentAction = if (insufficient && caster is Player &&
+                    (action is ActionMagicHelpOne || action is ActionMagicHelpAll)) {
+                    // 恢复、增强和复活原本选中的是队友，普攻必须重新选敌。
+                    mCombat.firstAliveMonster?.let { ActionPhysicalAttackOne(caster, it) } ?: ActionNop(caster)
+                } else action.rollbackToPhysical()
+            }
         }
 
         // target dead, get an alive target

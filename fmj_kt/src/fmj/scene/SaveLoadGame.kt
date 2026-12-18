@@ -5,6 +5,7 @@ import fmj.characters.Player
 import fmj.characters.SceneObj
 import fmj.characters.WalkingSprite
 import fmj.combat.Combat
+import fmj.combat.CombatRandom
 import fmj.lib.DatLib
 import fmj.script.ScriptProcess
 import fmj.views.Game
@@ -19,7 +20,7 @@ import kotlin.sequences.sequence
 
 object SaveLoadGame {
     const val magicNum = 0x67736176
-    const val version = 8
+    const val version = 9
 
     /**
      * 是否开始新游戏
@@ -82,10 +83,7 @@ object SaveLoadGame {
             out.writeInt(game.playerList[i].index)
         }
         out.writeInt(magicNum)
-        // 只在需要保留跨级门槛或脚本设定的每回合回复时追加第 8 版字段。
-        val saveVersion = if (playerDb.any { it.wrappedNextExp != null ||
-            it.turnHpAdjustment != 0 || it.turnMpAdjustment != 0 }) version else 7
-        out.writeInt(saveVersion)
+        out.writeInt(version)
         out.writeInt(MapType)
         out.writeInt(MapIndex)
         
@@ -153,12 +151,14 @@ object SaveLoadGame {
         Combat.write(out)
         // 只在旧格式末尾追加，保留所有原有字段的偏移。
         for (p in playerDb) out.writeInt(p.coopMagicIndex)
-        if (saveVersion >= 8) for (p in playerDb) {
+        for (p in playerDb) {
             out.writeBoolean(p.wrappedNextExp != null)
             p.wrappedNextExp?.let { out.writeInt(it) }
             out.writeByte(p.turnHpAdjustment.toByte())
             out.writeByte(p.turnMpAdjustment.toByte())
         }
+        // 存档流的 writeInt 仅写 16 位。第 9 版在剧情变量之前保存完整的 32 位状态。
+        out.writeLong(CombatRandom.state.toLong())
     }
 
     fun read(game: Game, coder: ObjectInput): Boolean {
@@ -276,6 +276,7 @@ object SaveLoadGame {
             p.turnHpAdjustment = coder.readByte().toInt() and 255
             p.turnMpAdjustment = coder.readByte().toInt() and 255
         }
+        if (version >= 9) CombatRandom.restore(coder.readLong().toInt())
         return true
     }
 }

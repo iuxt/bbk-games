@@ -756,7 +756,10 @@ class Combat private constructor(override val parent: GameNode) : BaseScreen, Co
 
     /** 按敏捷从大到小排列 */
     private fun sortActionQueue() {
-        mPlayerList.forEach { it.isDefending = false }
+        mPlayerList.forEachIndexed { slot, player ->
+            player.battleSlot = slot
+            player.isDefending = false
+        }
         // 防御是本轮的指令标志，速度较快的敌人行动时也有效。
         mActionQueue.filterIsInstance<ActionDefend>().forEach { it.mAttacker?.isDefending = true }
         mActionQueue.sortByDescending { it.priority }

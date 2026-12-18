@@ -195,3 +195,14 @@ test("剧情、战斗和菜单不处理连走开关，菜单保留方向键连�
     tick();
     assert.deepEqual(position(), [11, 8]);
 });
+
+test("网页弹窗关闭后，Esc 的连发和松键都不会打开游戏菜单", () => {
+    const { fmj, body, scene, key, position } = mapGame();
+    // 模拟网页拦截按下，关闭弹窗后松开。内核从未收到首次按下。
+    body.onkeydown({ keyCode: 27, repeat: true });
+    body.onkeyup({ keyCode: 27 });
+    assert.equal(fmj.game.getCurScreen(), scene);
+    assert.deepEqual(position(), [10, 10]);
+    key(27);
+    assert.notEqual(fmj.game.getCurScreen(), scene);
+});

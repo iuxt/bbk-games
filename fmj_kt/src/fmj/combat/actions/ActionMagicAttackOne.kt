@@ -2,6 +2,7 @@ package fmj.combat.actions
 
 import fmj.characters.FightingCharacter
 import fmj.characters.Player
+import fmj.characters.Monster
 import fmj.combat.anim.Animation
 import fmj.graphics.Util
 import fmj.lib.ResSrs
@@ -26,7 +27,7 @@ class ActionMagicAttackOne(attacker: FightingCharacter, target: FightingCharacte
     private var oy: Int = 0
     private var tip: Animation? = null
 
-    override val isMagic = true
+    override val commandMagic get() = magic
 
     override fun preproccess() {
         val attacker = mAttacker?:return
@@ -51,7 +52,11 @@ class ActionMagicAttackOne(attacker: FightingCharacter, target: FightingCharacte
         mRaiseAnimations.add(attacker.diffToAnimation())
 
         if (magic is MagicSpecial) {
-            steal(attacker)?.let {
+            attacker.mp -= magic.costMp
+            // $2f756 用施法者阵位取对面吉运，$2f823 才按选定目标取物品。
+            val opposite = if (attacker.battleSlot < 0) target else opponents.getOrNull(attacker.battleSlot)
+            val luck = opposite?.takeIf { it.isAlive }?.luck ?: 0
+            (target as? Monster)?.stealGoods(attacker, luck)?.let {
                 Player.sGoodsList.addGoods(it.type, it.index)
                 tip = object: Animation {
                     var countdown = 1000

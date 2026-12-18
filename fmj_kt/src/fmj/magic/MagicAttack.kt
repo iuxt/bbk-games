@@ -7,7 +7,6 @@ import fmj.characters.Monster
 import fmj.combat.actions.CalcDamage
 import fmj.combat.CombatRules
 import fmj.config.GameSettings
-import fmj.lib.DatLib
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -128,7 +127,7 @@ class MagicAttack : BaseMagic() {
             // $25656 / $260f9 闪避只清除伤害，附加状态仍独立判定。
             applySpellEffects(target)
             // $210f4 法术写回时同时检查怪物智力上限，影响下一次选招。
-            if (target is Monster) target.mIQ = minOf(target.mIQ, DatLib.instance.combatVersion.statLimit)
+            if (target is Monster) target.limitSpellIQ()
         }
         if (mHp >= 0 && mMp >= 0) return
         // $3f62b 玩家吸取按怪物槽累计。$42dac 怪物吸取检查扣血后的角色生命。
@@ -141,7 +140,7 @@ class MagicAttack : BaseMagic() {
         }
         src.hp = ((src.hp + gainedHP) and 65535).coerceAtMost(src.maxHP)
         src.mp = (src.mp + gainedMP) and 65535
-        if (src is Monster) src.mIQ = minOf(src.mIQ, DatLib.instance.combatVersion.statLimit)
+        if (src is Monster) src.limitSpellIQ()
     }
 
     // 1.3 GAM $20472/$20cfd 判定属性削弱，$20521/$20dac 另掷一次，
