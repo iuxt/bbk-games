@@ -9,6 +9,7 @@
 }
 
 .simulator-screen {
+    --lcd: rgb(120, 140, 104);
     padding: 10px;
     background: var(--lcd);
 }

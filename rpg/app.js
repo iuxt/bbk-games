@@ -629,7 +629,8 @@
         var status = byId("screen-status");
         var script = global.document.createElement("script");
 
-        global.renderPeixel = [1, 1, 1];
+        // FMJ 的 Color.WHITE 各通道为 180，映射到与 4988 相同的 LCD 底色。
+        global.renderPeixel = [120 / 180, 140 / 180, 104 / 180];
         script.src = "core.js?v=42";
         script.addEventListener("load", function () {
             // 选择游戏弹窗可能在引擎下载期间已打开。

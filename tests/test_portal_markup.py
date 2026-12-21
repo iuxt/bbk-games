@@ -247,7 +247,7 @@ class SimulatorMarkupTests(unittest.TestCase):
         self.assertEqual(self.parser.h1_count, 1)
         self.assertEqual(
             self.parser.stylesheets,
-            ["../css/portal.css?v=2", "app.css?v=10"],
+            ["../css/portal.css?v=2", "app.css?v=11"],
         )
         self.assertEqual(
             self.parser.scripts,
@@ -256,7 +256,7 @@ class SimulatorMarkupTests(unittest.TestCase):
                 "../js/game-page.js?v=2",
                 "srs-anchor.js?v=2",
                 "rom-store.js?v=2",
-                "app.js?v=24",
+                "app.js?v=25",
             ],
         )
         self.assertIn("../index.html", self.parser.links)
