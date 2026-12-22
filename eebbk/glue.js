@@ -698,6 +698,7 @@
     writeLS('currentRomId', currentRom.id);
     writeLS('currentRomName', currentRom.name);
     currentGameName.textContent = currentRom.name;
+    guide?.setGame(currentRom.name);
     const dictionarySystem = BBK.isDictionarySystem(currentRom.id);
     saveManagerOpen.disabled = !BBK.saveManagerEnabledFor(currentRom.id);
     saveManagerOpen.hidden = dictionarySystem;
@@ -1296,6 +1297,14 @@
   }
 
   /* ---------- Dialog open/close + focus ---------- */
+  const guide = global.BBKFmjGuide?.bind(function () {
+    clearPressedKeys();
+    pauseEmulator();
+  }, function () {
+    navigatingPageControls = false;
+    resumeEmulator();
+  });
+
   function openPicker() {
     pauseEmulator();
     setPickerBusy(false);
@@ -1557,7 +1566,7 @@
   }
 
   function dialogIsOpen() {
-    return !gamePicker.hidden || !saveManager.hidden;
+    return !gamePicker.hidden || !saveManager.hidden || !!guide?.open;
   }
 
   function pauseEmulator() {
@@ -2294,7 +2303,7 @@
   }, true);
 
   function canAcceptKey() {
-    return started && !exited && !deviceAsleep && gamePicker.hidden && saveManager.hidden;
+    return started && !exited && !deviceAsleep && !dialogIsOpen();
   }
 
   function syncPressedKeys() {

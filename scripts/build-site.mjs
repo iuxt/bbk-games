@@ -10,6 +10,7 @@ const client = path.join(dist, "client");
 const files = [
     "index.html",
     "about.html",
+    "fmj-guide.html",
     "favicon.png",
     "manifest.webmanifest",
     "sw.js",

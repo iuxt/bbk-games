@@ -49,9 +49,11 @@ function inputHarness() {
     KEY_DEL: 0x2d, KEY_UP: 0x35, KEY_LEFT: 0x37, KEY_DOWN: 0x38, KEY_RIGHT: 0x39,
     toggleDevicePower() { context.deviceAsleep = !context.deviceAsleep; },
     resetDevice() {},
-    gamePicker: { hidden: true }, saveManager: { hidden: true },
+    gamePicker: { hidden: true }, saveManager: { hidden: true }, guide: { open: false },
     sendEmulatorKey: key => sent.push(key), pcKeyToEmuKey,
   };
+  vm.runInNewContext(source.slice(source.indexOf('  function dialogIsOpen()'),
+    source.indexOf('  function pauseEmulator()')), context);
   vm.runInNewContext(source.slice(
     source.indexOf('  /* ---------- Touchpad + physical keyboard ---------- */'),
     source.indexOf('  /* ---------- Bootstrap ----------'),
@@ -85,6 +87,9 @@ test('keyboard respects dialogs, native controls and shortcuts, and clears press
     h.keydown();
     modal.hidden = true;
   }
+  h.context.guide.open = true;
+  h.keydown();
+  h.context.guide.open = false;
   h.context.exited = true;
   h.keydown();
   h.context.exited = false;

@@ -40,6 +40,7 @@
     }
 
     var romStore;
+    var guide;
     function getRomStore() {
         if (!romStore) romStore = global.BBKRomStore.create({
             storage: global.localStorage,
@@ -165,6 +166,7 @@
         var saveButton = byId("save-manager-open");
 
         byId("current-game-name").textContent = name;
+        if (guide) guide.setGame(name);
         saveButton.disabled = !hasGame;
         saveButton.title = hasGame ? "导入或导出当前游戏存档" : "请先选择游戏";
     }
@@ -272,8 +274,12 @@
             });
     }
 
+    function dialogIsOpen() {
+        return !byId("game-picker").hidden || !byId("save-manager").hidden || !!guide?.open;
+    }
+
     function syncDialogs() {
-        var open = !byId("game-picker").hidden || !byId("save-manager").hidden;
+        var open = dialogIsOpen();
         global.document.body.classList.toggle("dialog-open", open);
         if (global.sysSetDialogPaused) global.sysSetDialogPaused(open);
     }
@@ -616,9 +622,7 @@
 
     function bindGameKeyboard() {
         global.document.addEventListener("keydown", function (event) {
-            if (byId("game-picker").hidden &&
-                    byId("save-manager").hidden &&
-                    isMappedGameKey(event)) {
+            if (!dialogIsOpen() && isMappedGameKey(event)) {
                 // 内核仍会收到按键；这里只阻止方向键和空格等触发页面滚动。
                 event.preventDefault();
             }
@@ -652,6 +656,10 @@
         var pickerOpen = byId("game-picker-open");
         var saveManager = byId("save-manager");
 
+        guide = global.BBKFmjGuide?.bind(function () {
+            stopAutoWalk();
+            syncDialogs();
+        }, syncDialogs);
         pickerOpen.addEventListener("click", openPicker);
         byId("save-manager-open").addEventListener("click", openSaveManager);
         byId("save-manager-close").addEventListener("click", closeSaveManager);

@@ -683,3 +683,33 @@ body:has(.about-dialog[open]) { overflow: hidden; }
 @media (min-width: 760px) {
     .about-dialog { margin: auto; }
 }
+
+/* 《伏魔记》两套模拟器共用攻略，入口与分辨率占用同一位置。 */
+#fmj-guide-open {
+    flex-shrink: 0;
+    margin: -6px 0;
+    padding: 7px 2px;
+    font-size: 13px;
+    font-weight: 700;
+    text-underline-offset: 3px;
+}
+#fmj-guide-open:not([hidden]) + span { display: none; }
+.game-title:has(#fmj-guide-open:not([hidden])) h1 { text-wrap: balance; }
+.fmj-guide-dialog {
+    width: min(calc(100% - 16px), 700px);
+    height: min(calc(100vh - 24px), 820px);
+    height: min(calc(100dvh - 24px), 820px);
+    margin: auto;
+    padding: 0;
+    overflow: hidden;
+}
+.fmj-guide-dialog[open] { display: flex; flex-direction: column; }
+.fmj-guide-dialog form {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--line);
+}
+.fmj-guide-dialog button { border: 0; min-height: 36px; cursor: pointer; }
+.fmj-guide-dialog iframe { width: 100%; min-height: 0; flex: 1; border: 0; }

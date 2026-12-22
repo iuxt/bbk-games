@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#dfe3d1">
+    <meta name="description" content="步步高伏魔记通关攻略。按地点查询隐藏物品、支线条件、三张卡片和四象诛仙阵解法，附 1.3 版装备与投掷数据。">
+    <title>伏魔记通关攻略 · BBK 经典游戏</title>
+    <link rel="canonical" href="https://bbk-games.zahui.fan/fmj-guide.html">
+    <link rel="icon" href="favicon.png">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="stylesheet" href="css/portal.css?v=4">
+    <script src="/js/pwa.js" defer></script>
+    <style>
+        .lcd-panel { padding: 18px; }
+        .lcd-panel h1 { margin: 6px 0; font-size: 26px; line-height: 1.3; }
+        .intro { margin: 0; font-size: 13px; line-height: 1.7; }
+        .embedded, .embedded body, .embedded .device-shell {
+            min-width: 0;
+            padding: 0;
+            background: var(--shell);
+            border: none;
+            box-shadow: none;
+        }
+        .embedded .device-header, .embedded .device-footer, .embedded .lcd-panel { display: none; }
+        .embedded .device-shell { padding: 0 14px 16px; }
+        .search {
+            position: sticky;
+            top: 0;
+            z-index: 1;
+            padding: 14px 0 10px;
+            background: var(--shell);
+        }
+        .search input {
+            width: 100%;
+            padding: 11px 12px;
+            border: 1px solid #7a846f;
+            border-radius: 9px;
+            color: inherit;
+            background: #f5f6ee;
+            font-size: 16px;
+        }
+        .tools { display: flex; align-items: center; justify-content: space-between; margin-top: 6px; }
+        .tools button {
+            padding: 7px 10px;
+            border: 1px solid var(--line);
+            border-radius: 7px;
+            background: var(--paper);
+            font-size: 13px;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        .tools button:hover { background: var(--lcd); }
+        #result { margin: 0; font-size: 13px; }
+        details {
+            margin-bottom: 8px;
+            border: 1px solid var(--line);
+            border-radius: 11px;
+            background: var(--paper);
+        }
+        summary {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 12px;
+            font-size: 16px;
+            font-weight: 750;
+            list-style: none;
+            cursor: pointer;
+        }
+        summary::-webkit-details-marker { display: none; }
+        summary b {
+            flex-shrink: 0;
+            padding: 11px 10px;
+            border-radius: 7px;
+            background: var(--key);
+            box-shadow: inset 0 -3px var(--key-edge);
+            color: #eef0e7;
+            font: 700 13px/1 monospace;
+        }
+        summary small { display: block; margin-top: 4px; font-size: 12px; font-weight: 500; color: #515c4c; }
+        summary::after { content: "+"; margin-left: auto; font: 20px/1 monospace; }
+        details[open] summary::after { content: "−"; }
+        details[open] summary b { background: var(--accent); box-shadow: inset 0 -3px #7d3a2f; }
+        details[open] summary { border-bottom: 1px solid var(--line); }
+        details p { margin: 12px 15px; font-size: 15px; line-height: 1.8; }
+        details strong { color: #813a2e; }
+        .source { margin: 16px 2px; font-size: 13px; line-height: 1.8; }
+        .source a { text-underline-offset: 3px; }
+        .formation {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 4px;
+            max-width: 340px;
+            margin: 14px auto;
+            padding: 0 8px;
+            font-size: 14px;
+            text-align: center;
+        }
+        .formation span { padding: 9px 0; background: var(--lcd); border-radius: 5px; }
+        .formation span:first-child, .formation span:last-child { grid-column: 2; }
+        .formation span:nth-child(2) { grid-column: 1; }
+        .formation span:nth-child(3) { color: white; background: var(--key); }
+    </style>
+    <script>if (window !== window.top) document.documentElement.classList.add("embedded");</script>
+</head>
+<body>
+    <main class="device-shell utility-shell">
+        <header class="device-header">
+            <a class="brand" href="index.html"><span class="brand-mark">BBK</span>经典游戏</a>
+            <span class="power-light" aria-hidden="true"></span>
+        </header>
+        <div class="lcd-panel">
+            <p class="lcd-kicker">RPG / 步步高电子词典</p>
+            <h1>伏魔记通关攻略</h1>
+            <p class="intro">按地点展开章节，或直接搜索卡住的任务。后半程含剧情提示。</p>
+        </div>
+
+        <div class="search" hidden>
+            <input id="query" type="search" aria-label="搜索攻略" placeholder="搜地点、人物或物品" autocomplete="off">
+            <div class="tools">
+                <p id="result" role="status"></p>
+                <button type="button" id="toggle">全部展开</button>
+            </div>
+        </div>
+
+        <details open>
+            <summary><b>01</b><span>百草地 · 三清宫<small>钨龙剑和两味灵药</small></span></summary>
+            <p><strong>先拿剑，再见师父。</strong>走到百草地能走到的最左上角，朝上按「确认」（词典按「输入」）。钨龙剑加 108 攻击、6 身法，拿到后记得装备。</p>
+            <p>东北角的金鍪能加 2 灵力。沿西边小路往南走，在路口上方朝右调查，还能拿到加 3 灵力的珠仙草。</p>
+            <p>往东进三清宫，在无机阁接取剑任务。调查北墙拿七步蛇毒、勾魂散和六毒蚀脏粉。再去炼丹房查北边的葫芦，能找到两颗无忧仙丹，每颗让生命和真气上限各加 4。</p>
+            <p><strong>下山前的补给</strong>　清风居有发带、草鞋和 200 钱，床上能休息。两间普通弟子居可拿天山盐、金鍪和 130 钱，大师兄居有白衣和 150 钱。缺药就去师傅居找回神丹、定心符，去厨房找玉蓝草、天山盐和茶叶蛋。</p>
+        </details>
+        <details>
+            <summary><b>02</b><span>伏魔洞 · 摩天顶<small>八盏灯、护剑神与下山路线</small></span></summary>
+            <p>从百草地向西，经三清坟场到伏魔洞。逐个进灯洞打护灯兽，记下已完成的灯号。<strong>机关门没开时，先核对是否打满八只。</strong></p>
+            <p>前几场用降魔符法，留些药和暗器给护剑神。打不过可以先练出剑气术。取剑后避开落石，回无机阁交剑，再从步云桥下山。</p>
+            <p>到摩天顶可先往西去观星亭拿督化笛，装备后吉运加 18。经过歇息台子时留意青铜铠、双手剑和八仙石。出三清山往忘忧村走，岔路附近还有青仙果和霸王花。</p>
+        </details>
+        <details>
+            <summary><b>03</b><span>忘忧村<small>蔡婆婆不开门？先找这两户人家</small></span></summary>
+            <p><strong>救人支线</strong>　先去村东北角找东东，再到杂货店下方找阿霞，最后去西北角蔡婆家，答应救小画家。去石梦城前办妥这一步。三户人家分别藏着披风、香袋和战狂石。</p>
+            <p><strong>送信支线</strong>　武器店东边是老孟家。带走「老孟情书」，后面能换到三把万能钥匙。</p>
+            <p>到村南村长家让慕容小梅入队。从村西南出发，先到毒瘴林入口触发瘴气提示，再向北找猎户问路。他会告诉你避毒的芦藤甲在谁手里。</p>
+        </details>
+        <details>
+            <summary><b>04</b><span>石梦城 · 毒瘴林<small>金色钥匙、七星灯与蛇妖</small></span></summary>
+            <p>从忘忧村往东到石梦城。先找李府北边的鲁斧，再进客厅打李虎，取回芦藤雄甲和芦藤雌甲。<strong>两人各穿一件</strong>，护甲能避毒。</p>
+            <p>接过蔡婆婆的委托，战后就能拿金色钥匙开东厢房，救出小画家。放走下人房的老王，再去他家能听到密道的线索。回村向蔡婆婆报平安，拿七星灯，每回合回 30 生命，身法减 3。</p>
+            <p>重返瘴气林，穿过森林道路进人蛇窟。蛇妖封洞后沿通道找出口，彻底解决它再回山复命。缺钱备药时可试试灵芝草，1.3 版买价 222，卖价 444。</p>
+        </details>
+        <details>
+            <summary><b>05</b><span>建业城 · 钟山<small>情书换钥匙、钱袋与霸王钟</small></span></summary>
+            <p><strong>上钟山前先送信。</strong>在建业城找门朝西的民宅，和外号「万锁开」的阿军对话。交出老孟情书换三把万能钥匙，每把只能开一次锁。</p>
+            <p>想集齐卡片，三把钥匙分别留给白水镇、酆都城和鹤鸣山洞。途经南北村时，跳过东南角的紫瞳魔灯。</p>
+            <p><strong>练级和赚钱</strong>　调查灯柱捡到钱袋，先交给来讨钱的三人，再去建业客栈找他们。上钟山前可出店再进，重复挑战。战利品富贵珠能卖 30000，也能留着加 99 吉运。离城前可在武器店补些弯月刀。</p>
+            <p>在钟山入口接上袁萍芷，到道院解围，找冲虚道人，去后山守霸王钟。赤血夺钟后回建业客栈向掌柜打听同伴的去向。</p>
+        </details>
+        <details>
+            <summary><b>06</b><span>白水镇 · 枯井迷宫<small>虫子卡片与摄魂阵</small></span></summary>
+            <p>到镇子西北角，调查镇长屋后，用第一把万能钥匙拿<strong>虫子卡片</strong>。跟街上游人和客栈掌柜打听消息，去镇南老宅找守卫，受阻后再请镇长带路。</p>
+            <p>先检查老宅南屋的异物，再去院子东北角下井。摄魂阵的八个方位各有一块石头，逐一调查并打完遭遇战。救回袁萍芷、击败赤血后，用引路石回到迷宫起点。</p>
+        </details>
+        <details>
+            <summary><b>07</b><span>南北村 · 北海<small>找白虎、战苍龙，取得周处的书</small></span></summary>
+            <p>向村民打听周公显灵的事，再进周处庙。去南山虎穴找不到白虎时，<strong>检查草堆</strong>。拿到白虎之精后用引路石折返。</p>
+            <p>先看庙口的两名村民，再向周处求药。下一站是北海迷宫，进入龙潭击败苍龙，取得苍龙之精。回庙领取《周处除三害》，可给袁萍芷装备，为后面学妙手空空做准备。</p>
+        </details>
+        <details>
+            <summary><b>08</b><span>酆都城 · 鹤鸣山<small>小鬼卡片、移魂刀与山顶连战</small></span></summary>
+            <p>进客栈前先查城里的井，取移魂刀给袁萍芷。街上问过路人后，进小客栈调查柜台边的酒缸，用第二把万能钥匙拿<strong>小鬼卡片</strong>。</p>
+            <p>问掌柜，出门找白无常，再到城南城隍庙打鬼王，追查霸王钟的下落。往西上鹤鸣山，登顶前另存一档，备好回复药和投掷武器应付天道与袁萍芷的连续战斗。</p>
+            <p>山顶剧情后检查背包里的朱雀之精。上山途中捡到的嗜血剑虽有 250 攻击，装备却会扣 50 生命上限、30 防御、40 灵力和 30 吉运，适合留作投掷。</p>
+        </details>
+        <details>
+            <summary><b>09</b><span>鹤鸣山洞 · 天师陵墓<small>不点卡片与四字机关</small></span></summary>
+            <p>沿洞内西路往北，到尽头向东找两个宝箱。左箱用最后一把万能钥匙拿<strong>不点卡片</strong>，右箱取玄冰玉如意，每回合回 30 真气。</p>
+            <p><strong>按字没反应时，先开右箱。</strong>看到检查文字的提示，再对着墙上的「替天行道」从左到右逐字确认。听到叮、当、咚、呛后迎战玄武，拿玄武之精。</p>
+            <p>从机关东侧进陵墓迷宫，到天师陵墓最北边的八卦阵找张道陵的精魄。战后拿到<strong>天心灯</strong>，随后会回到忘忧村南面的愚人居。</p>
+        </details>
+        <details>
+            <summary><b>10</b><span>愚人居<small>三张神秘卡片怎么换</small></span></summary>
+            <p><strong>先另存一档。</strong>三张卡片在当铺各值 8000，出售后会错过对应的异域人。想学恢复法术，先找南方小鬼。</p>
+            <p><strong>南方小鬼</strong>　带着小鬼卡片去见他，选择「奉还」。注意，1.3 版实际扣的是不点卡片。缺少这张卡会损失 8000 钱。学到的泽伟补命术能全队回复 1000 生命，并解除毒、乱、封、眠。</p>
+            <p><strong>不点点</strong>　想买稀有武器，可以先把不点卡片交给她。这样就不能用同一张卡学补命术了。</p>
+            <p><strong>通宵虫</strong>　归还虫子卡片能学百虫欺天，吸取每名敌人 300 生命。选「不给」则可用身上全部的钱换潮海衣。</p>
+        </details>
+        <details>
+            <summary><b>11</b><span>重返三清山<small>四象诛仙阵、无机洞与最后的封印</small></span></summary>
+            <p>从忘忧村回摩天顶。<strong>先装备天心灯</strong>，再按下图把四枚精魄交给对应阵门。天心灯每回合各回 30 生命和真气，身法加 5。</p>
+            <div class="formation" role="group" aria-label="四象诛仙阵方位">
+                <span>北 · 玄武</span>
+                <span>西 · 白虎</span><span>混元金斗</span><span>东 · 苍龙</span>
+                <span>南 · 朱雀</span>
+            </div>
+            <p>四门归位后取阵心的混元金斗，击败诛仙。回三清宫无机阁，调查太上老君像旁的洞口，在无机洞中央找无机子。</p>
+            <p>回到伏魔洞，在先天伏魔阵中央对准最初拔剑的位置按「确认」。护剑神邀战时可以选「免战」或再比一次。让混元金斗归位，完成封印。</p>
+        </details>
+        <details>
+            <summary><b>附</b><span>武器投掷速查<small>1.3 版买价与单个目标受到的伤害</small></span></summary>
+            <p>投掷会消耗武器。预算有限时，先看买价和投掷伤害。玄铁剑比砍刀贵 480，投出去只多打 22 点。</p>
+            <p><strong>砍刀</strong>　买价 320，伤害 1034。<br>
+               <strong>玄铁剑</strong>　买价 800，伤害 1056。<br>
+               <strong>弯月刀</strong>　买价 1500，伤害 5169。<br>
+               <strong>嗜血剑</strong>　非卖品，伤害 6650。<br>
+               <strong>七星剑</strong>　买价 13000，伤害 15608。</p>
+        </details>
+
+        <p class="source">路线参考 <a href="https://www.taptap.cn/moment/146574585226071405" target="_blank" rel="noopener noreferrer">蔓荆子在 TapTap 发布的《游戏攻略》 ↗</a>。机关、物品和投掷数据取自本站《伏魔记》1.3，其他版本的剧情和数值可能不同。</p>
+        <footer class="device-footer">
+            <a class="footer-link" href="rpg/index.html">进入 RPG 合集 ›</a>
+            <a class="footer-link" href="eebbk/index.html">进入电子词典模拟器 ›</a>
+        </footer>
+    </main>
+    <script>
+        const chapters = Array.from(document.querySelectorAll("details"));
+        const query = document.getElementById("query");
+        const toggle = document.getElementById("toggle");
+        const result = document.getElementById("result");
+        let beforeSearch;
+
+        function updateTools() {
+            const visible = chapters.filter(chapter => !chapter.hidden);
+            const allOpen = visible.every(chapter => chapter.open);
+            result.textContent = !visible.length ? "没有匹配的章节" :
+                beforeSearch ? "找到 " + visible.length + " 节" : (chapters.length - 1) + " 章 · 1 篇附录";
+            toggle.textContent = beforeSearch ? "清除搜索" : allOpen ? "全部收起" : "全部展开";
+        }
+
+        function filterChapters() {
+            const term = query.value.trim();
+            if (term && !beforeSearch) beforeSearch = chapters.map(chapter => chapter.open);
+            chapters.forEach((chapter, i) => {
+                chapter.hidden = !!term && !chapter.textContent.includes(term);
+                if (term) chapter.open = !chapter.hidden;
+                else if (beforeSearch) chapter.open = beforeSearch[i];
+            });
+            if (!term) beforeSearch = null;
+            updateTools();
+            window.scrollTo(0, 0);
+        }
+
+        query.addEventListener("input", filterChapters);
+        // 焦点在内嵌攻略时，键盘事件不会冒泡到模拟器的 dialog。
+        document.addEventListener("keydown", event => {
+            if (event.key !== "Escape" || event.isComposing || event.repeat) return;
+            if (event.target === query && query.value) return;
+            const dialog = window.frameElement?.closest(".fmj-guide-dialog");
+            if (dialog) {
+                event.preventDefault();
+                dialog.close();
+            }
+        });
+        toggle.addEventListener("click", () => {
+            if (beforeSearch) {
+                query.value = "";
+                filterChapters();
+                return;
+            }
+            const expand = chapters.some(chapter => !chapter.open);
+            chapters.forEach(chapter => { chapter.open = expand; });
+        });
+        chapters.forEach(chapter => chapter.addEventListener("toggle", updateTools));
+        updateTools();
+        document.querySelector(".search").hidden = false;
+    </script>
+</body>
+</html>

@@ -238,6 +238,21 @@ class MobileGameMarkupTests(unittest.TestCase):
         self.assertIn("scrollbar-width: none", css)
 
 
+class FmjGuideTests(unittest.TestCase):
+    def test_portal_and_simulators_share_the_guide(self):
+        for page in ("index.html", "about.html"):
+            self.assertIn("fmj-guide.html", parse(page).links)
+        for page in ("rpg/index.html", "eebbk/index.html"):
+            parser = parse(page)
+            self.assertIn("../fmj-guide.html", parser.links)
+            self.assertIn("fmj-guide-open", parser.ids)
+            self.assertIn("../js/fmj-guide.js?v=1", parser.scripts)
+        guide = parse("fmj-guide.html")
+        self.assertIn("https://www.taptap.cn/moment/146574585226071405", guide.links)
+        self.assertIn("query", guide.ids)
+        self.assertEqual(guide.h1_count, 1)
+
+
 class SimulatorMarkupTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -247,16 +262,17 @@ class SimulatorMarkupTests(unittest.TestCase):
         self.assertEqual(self.parser.h1_count, 1)
         self.assertEqual(
             self.parser.stylesheets,
-            ["../css/portal.css?v=2", "app.css?v=11"],
+            ["../css/portal.css?v=4", "app.css?v=11"],
         )
         self.assertEqual(
             self.parser.scripts,
             [
                 "/js/pwa.js",
                 "../js/game-page.js?v=2",
+                "../js/fmj-guide.js?v=1",
                 "srs-anchor.js?v=2",
                 "rom-store.js?v=2",
-                "app.js?v=25",
+                "app.js?v=26",
             ],
         )
         self.assertIn("../index.html", self.parser.links)
