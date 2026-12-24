@@ -953,7 +953,7 @@ class ScriptVM(override val parent: GameNode): Control {
 
             return makeCommand(6, desc) {
                 cmdPrint("cmd_learmagic")
-                val magic = DatLib.getMrs(type, index)
+                val magic = DatLib.getMrsOrNull(type, index) ?: return@makeCommand null
                 val player = game.mainScene.getPlayer(actorId)
                 player?.learnMagic(magic)
                 val playerName = player?.name ?: "E"

@@ -4,7 +4,6 @@ import fmj.lib.DatLib
 import fmj.lib.ResBase
 import kotlin.math.min
 import java.sysGetMagicReverse
-import kotlin.math.max
 
 /**
  * 魔法链资源
@@ -18,7 +17,7 @@ class ResMagicChain : ResBase() {
      */
     private var magicSum: Int = 0
 
-    private var mMagics: List<BaseMagic> = listOf()
+    private var mMagics: List<BaseMagic?> = listOf()
 
     /**
      * 返回已经学会的魔法数量
@@ -31,25 +30,15 @@ class ResMagicChain : ResBase() {
         index = buf[offset + 1].toInt() and 0xff
         magicSum = buf[offset + 2].toInt() and 0xff
 
-        var index = offset + 3
-        mMagics = List(magicSum) {
-            val magicType = buf[index++].toInt()
-            val magicIndex = buf[index++].toInt()
-            DatLib.getMrsOrNull(magicType, magicIndex) ?: run {
-                println("Warning: Failed to load magic in chain for type=$magicType, index=$magicIndex")
-                // 返回一个默认的魔法对象以防止崩溃
-                DatLib.getMrs(1, 1) // 使用基础攻击魔法作为默认值
-            }
+        // 保留缺失的槽位，不能让后续技能提前学会或改变怪物选招的取模范围。
+        mMagics = List(magicSum) { slot ->
+            val pos = offset + 3 + slot * 2
+            if (pos + 1 >= buf.size) null
+            else DatLib.getMrsOrNull(buf[pos].toInt() and 255, buf[pos + 1].toInt() and 255)
         }
     }
 
-    fun getMagic(index: Int): BaseMagic {
-        if (index < 0 || index >= mMagics.size) {
-            println("Warning: Magic index $index out of bounds (size: ${mMagics.size})")
-            return DatLib.getMrs(1, 1)
-        }
-        return mMagics[index]
-    }
+    fun getMagic(index: Int): BaseMagic? = mMagics.getOrNull(index)
 
     fun getMagicCount(): Int {
         return mMagics.size
@@ -79,7 +68,7 @@ class ResMagicChain : ResBase() {
             return emptyList()
         }
         
-        val magicss = mMagics.slice(0 until actualLearnNum)
+        val magicss = mMagics.take(actualLearnNum).filterNotNull()
         val magicReverse = sysGetMagicReverse()
         if (magicReverse) {
             return magicss.reversed()

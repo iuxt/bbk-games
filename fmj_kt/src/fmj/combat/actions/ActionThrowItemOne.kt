@@ -8,14 +8,12 @@ import fmj.lib.ResSrs
 
 import graphics.Canvas
 
-class ActionThrowItemOne(attacker: FightingCharacter, target: FightingCharacter, internal var weapon: Throwable) : ActionSingleTarget(attacker, target) {
+class ActionThrowItemOne(attacker: FightingCharacter, target: FightingCharacter, internal var weapon: Throwable,
+                         private val opponents: List<FightingCharacter> = listOf(target)) : ActionSingleTarget(attacker, target) {
 
     private var mState = 1
 
     private var mAni: ResSrs = ResSrs()
-
-    private var mAniX: Int = 0
-    private var mAniY: Int = 0
 
     private var ox: Int = 0
     private var oy: Int = 0
@@ -29,11 +27,8 @@ class ActionThrowItemOne(attacker: FightingCharacter, target: FightingCharacter,
         ox = attacker.combatX
         oy = attacker.combatY
         mAni = weapon.ani
-        mAni.start()
-        mAni.setIteratorNum(2)
-        mAniX = mTarget.combatX
-        // 特效锚定目标顶部中心（与攻击/法术类行动一致），不再贴脚显示。
-        mAniY = mTarget.combatY - (mTarget.fightingSprite?.height ?: 16) / 2
+        // GAM $409aa 总是查询敌方阵位，即使暗器特效编号大于 200。
+        mAni.startSpell(castByPlayer = false, targetsPlayers = false, slot = opponents.indexOf(target))
         if (weapon.affectHp < 0) attacker.backupStatus()
         weapon.attack(attacker, target)
 
@@ -71,7 +66,7 @@ class ActionThrowItemOne(attacker: FightingCharacter, target: FightingCharacter,
 
     override fun draw(canvas: Canvas) {
         if (mState == STATE_ANI) {
-            mAni.drawAbsolutely(canvas, mAniX, mAniY)
+            mAni.drawNativeSpell(canvas)
         } else if (mState == STATE_AFT) {
             drawRaiseAnimation(canvas)
         }

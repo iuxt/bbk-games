@@ -80,15 +80,18 @@
                     // 只有内置游戏需要等目录。旧版离线目录仍按存档 ID 查找缓存。
                     var games = await catalog || [];
                     var game = games.find(function (item) { return item.id === catalogId; });
-                    var file = game && game.file || catalogId + ".lib";
-                    var response = await options.fetch("roms/" + encodeURIComponent(file));
+                    if (game && game.unsupported) throw new Error(game.unsupported);
+                    var gam = game && game.gam;
+                    var file = gam || (game && game.file) || catalogId + ".lib";
+                    var response = await options.fetch((gam ? "../eebbk/roms/" : "roms/") + encodeURIComponent(file));
                     if (!response.ok) throw new Error("ROM 下载失败，请检查网络后重试。");
                     var bytes = await response.arrayBuffer();
+                    if (gam) bytes = options.extractLibFromGam(bytes).buffer;
                     try { storage.removeItem("gameRom"); } catch (_) {}
                     return bytes;
                 } catch (error) {
                     // 老用户首次离线升级时仍可使用尚未进入 HTTP/离线缓存的 ROM。
-                    if (legacy) return decodeLegacy(legacy);
+                    if (legacy && !(game && (game.unsupported || game.gam))) return decodeLegacy(legacy);
                     throw error;
                 }
             }

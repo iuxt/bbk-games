@@ -1,7 +1,6 @@
 package fmj.lib
 
 import fmj.Global
-import fmj.graphics.TextRender
 
 import graphics.Bitmap
 import graphics.Canvas
@@ -60,7 +59,9 @@ class ResImage(private val vertical: Boolean = false) : ResBase() {
     val bytesCount: Int
         get() = mData!!.size + 6
 
-    override fun setData(buf: ByteArray, offset: Int) {
+    override fun setData(buf: ByteArray, offset: Int) = readImage(buf, offset, buf.size)
+
+    internal fun readImage(buf: ByteArray, offset: Int, end: Int) {
         type = buf[offset].toInt() and 0xFF
         index = (buf[offset + 1].toInt() and 0xFF)
         width = buf[offset + 2].toInt() and 0xFF
@@ -68,84 +69,20 @@ class ResImage(private val vertical: Boolean = false) : ResBase() {
         number = buf[offset + 4].toInt() and 0xFF
         mTransparent = buf[offset + 5].toInt() == 2
 
-        // 检查多种数据损坏模式
-        val isCorrupted = when {
-            // 所有值都是0（另一种损坏模式，但number=0是合法的空图像）
-            type == 0 && index == 0 && width == 0 && height == 0 && number == 0 -> false // 这是合法的空图像
-            // 异常大的尺寸值（可能导致内存溢出）
-            width > 250 && height > 250 && number > 250 -> true // BBK屏幕只有160x96，超过200明显异常
-            else -> false
-        }
-        
-        if (isCorrupted) {
-            // 创建空占位符资源，避免游戏崩溃
-            this.type = 0
-            this.index = 0
-            this.width = 0
-            this.height = 0
-            this.number = 0
-            this.mTransparent = false
-            this.mData = ByteArray(0)
-            createBitmaps()
+        val planes = buf[offset + 5].toInt() and 255
+        val stride = if (vertical) width * ((height + 7) / 8) else height * ((width + 7) / 8)
+        // 原图只有单色和带掩码两种。论坛风云录的一个头像位置实际存放了脚本。
+        // 先检查记录边界和格式，再分配像素，不能按错误头部展开数百万像素。
+        val len = number * stride * planes
+        if (planes !in 1..2 || len <= 0 || len > end - offset - 6) {
+            width = 0
+            height = 0
+            number = 0
+            mData = ByteArray(0)
+            mBitmaps = emptyArray()
             return
         }
 
-        // 防护性检查输入参数 - 允许0值但不允许负值
-        if (width < 0 || height < 0 || number < 0) {
-            throw Error("ResImage.setData: negative dimensions width=$width, height=$height, number=$number")
-        }
-        
-        // 检查合理的尺寸限制
-        if (width > 255 || height > 255 || number > 255) {
-            throw Error("ResImage.setData: dimensions exceed reasonable limits")
-        }
-        
-        // 如果任何维度为0，创建一个空的图像
-        if (width == 0 || height == 0 || number == 0) {
-            mData = ByteArray(0)
-            createBitmaps()
-            return
-        }
-        
-        val bytesPerPlane = if (vertical) width * ((height + 7) / 8) else height * ((width + 7) / 8)
-        val typeMultiplier = buf[offset + 5].toInt() and 0xFF
-        
-        // typeMultiplier可能为0，这是合法的（表示空图像数据）
-        if (typeMultiplier == 0) {
-            mData = ByteArray(0)
-            createBitmaps()
-            return
-        }
-        
-        // 使用长整型计算，防止溢出
-        val lenLong = number.toLong() * bytesPerPlane.toLong() * typeMultiplier.toLong()
-        
-        // 检查计算结果
-        if (lenLong < 0 || lenLong > Int.MAX_VALUE) {
-            throw Error("ResImage.setData: data length overflow - width=$width, height=$height, number=$number, typeMultiplier=$typeMultiplier, calculated length=$lenLong")
-        }
-        
-        // 添加内存使用限制（10MB）
-        val maxReasonableSize = 10 * 1024 * 1024
-        if (lenLong > maxReasonableSize) {
-            throw Error("ResImage.setData: calculated data length too large: ${lenLong} bytes")
-        }
-        
-        val len = lenLong.toInt()
-        
-        // 允许长度为0的情况（空图像），但仍然要创建一个空数组
-        if (len < 0) {
-            throw Error("ResImage.setData: negative data length len=$len")
-        }
-        
-        // 检查数据边界
-        if (len > 0) {
-            val requiredBufSize = offset + 6 + len
-            if (requiredBufSize > buf.size) {
-                throw Error("ResImage.setData: buffer overflow - required $requiredBufSize bytes but buffer size is ${buf.size}")
-            }
-        }
-        
         mData = ByteArray(len)
         if (len > 0) {
             System.arraycopy(buf, offset + 6, mData!!, 0, len)
@@ -264,8 +201,6 @@ class ResImage(private val vertical: Boolean = false) : ResBase() {
     fun draw(canvas: Canvas, num: Int, left: Int, top: Int) {
         // 检查是否有有效的位图数组
         if (mBitmaps == null || mBitmaps!!.isEmpty()) {
-            // 如果没有位图，显示占位符
-            TextRender.drawText(canvas, "烫", left, top)
             return
         }
 
@@ -278,8 +213,6 @@ class ResImage(private val vertical: Boolean = false) : ResBase() {
         } else {
             if (number > 0) {
                 canvas.drawBitmap(mBitmaps!![0], left, top)
-            } else {
-                TextRender.drawText(canvas, "烫", left, top)
             }
         }
     }
@@ -290,6 +223,10 @@ class ResImage(private val vertical: Boolean = false) : ResBase() {
         val bitmap = mBitmaps?.firstOrNull() ?: return
         if (!mTransparent) {
             drawOpaqueBattleSprite(canvas, bitmap, left, top)
+            return
+        }
+        if (vertical) {
+            drawVerticalSpell(canvas, left, top)
             return
         }
         val target = canvas.buffer
@@ -305,13 +242,53 @@ class ResImage(private val vertical: Boolean = false) : ResBase() {
         }
     }
 
+    // 纵向版 GAM $18000：每字节四个带掩码的像素，屏幕每八行占 159 字节。
+    // 顶端以四行一组跳过，右边缘越界则进入下一组屏幕行。
+    private fun drawVerticalSpell(canvas: Canvas, left: Int, top: Int) {
+        val data = mData ?: return
+        val skipped = maxOf(0, -top)
+        if (skipped >= height) return
+        val y0 = maxOf(0, top)
+        val first = skipped / 4
+        for (group in first until (height + 3) / 4) {
+            val y = y0 + (group - first) * 4
+            if (y >= canvas.height) break
+            for (col in 0 until width) {
+                var bits = data[group * width + col].toInt()
+                val x = (left + col) % 159
+                val row = y + (left + col) / 159 * 8
+                for (dy in 0..3) {
+                    if (row + dy >= canvas.height) break
+                    if (bits and 2 == 0) {
+                        canvas.buffer[(row + dy) * canvas.width + x] =
+                            if (bits and 1 != 0) Global.COLOR_BLACK else Global.COLOR_WHITE
+                    }
+                    bits = bits shr 2
+                }
+            }
+        }
+    }
+
     // The firmware's opaque blitter clips the height before copying from
     // source row zero. Its single-byte branch ORs the row's padding bits.
     private fun drawOpaqueBattleSprite(canvas: Canvas, bitmap: Bitmap, left: Int, top: Int) {
-        val right = left + bitmap.width - 1
-        if (right >= canvas.width) return
+        // 固件 $5b18 先按单字节计算右端，再交换逆序端点（气剑指）。
+        val right = (left + bitmap.width - 1) and 255
+        if (right >= canvas.width || left >= canvas.width) return
         val y = maxOf(0, top)
         val height = minOf(top + bitmap.height, canvas.height) - y
+        if (right < left) {
+            val data = mData ?: return
+            val stride = (left - right + 8) / 8
+            for (row in 0 until height) {
+                for (col in 0..left - right) {
+                    val value = data.getOrNull(row * stride + (col shr 3)) ?: return
+                    canvas.buffer[(y + row) * canvas.width + right + col] =
+                        if (value.toInt() and (128 shr (col and 7)) != 0) Global.COLOR_BLACK else Global.COLOR_WHITE
+                }
+            }
+            return
+        }
         val rowBytes = (bitmap.width + 7) / 8
         val singleByte = (left shr 3) == (right shr 3) && !vertical
         for (row in 0 until height) {

@@ -83,7 +83,11 @@ class ActionCoopMagic private constructor(
         }
 
         mAni = if (magic == null) {
-            val aniRes = DatLib.getRes(DatLib.ResType.SRS, 2, 240, false)
+            // GAM $26e07 按发起人的角色编号分配相邻两张单体和群体特效。
+            val pair = ((initiator.index.coerceAtLeast(1) - 1) * 2) and 255
+            val offset = if (DatLib.instance.combatVersion.legacy) pair else pair % 15
+            val effect = (240 + offset + (if (isSingleTarget) 0 else 1)) and 255
+            val aniRes = DatLib.getRes(DatLib.ResType.SRS, 2, effect, false)
             if (aniRes is ResSrs) aniRes else {
                 println("Warning: Failed to load SRS animation for ActionCoopMagic")
                 ResSrs() // 使用空的 ResSrs
@@ -125,12 +129,9 @@ class ActionCoopMagic private constructor(
         }
         mMonsters.forEach { mRaiseAnimations.add(it.diffToAnimation()) }
         mActors.forEach { mRaiseAnimations.add(it.diffToAnimation()) }
-        if (magic != null) {
-            mAni.startSpell(castByPlayer = true, targetsPlayers = false,
-                slot = if (isSingleTarget) opponents.indexOf(mMonster) else null)
-        } else {
-            mAni.start()
-        }
+        // 普通合击先查阵位，只有饰品施法走大编号全屏特效分支。
+        mAni.startSpell(castByPlayer = magic != null, targetsPlayers = false,
+            slot = if (isSingleTarget) opponents.indexOf(mMonster) else null)
         if (!mAni.isNativeSpell && isSingleTarget) {
             mAniX = mMonster.combatX
             mAniY = mMonster.combatY - mMonster.fightingSprite!!.height / 2

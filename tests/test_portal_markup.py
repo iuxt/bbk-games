@@ -271,8 +271,8 @@ class SimulatorMarkupTests(unittest.TestCase):
                 "../js/game-page.js?v=2",
                 "../js/fmj-guide.js?v=1",
                 "srs-anchor.js?v=2",
-                "rom-store.js?v=2",
-                "app.js?v=26",
+                "rom-store.js?v=3",
+                "app.js?v=27",
             ],
         )
         self.assertIn("../index.html", self.parser.links)

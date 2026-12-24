@@ -423,6 +423,7 @@ test("脚本读写异常回合、免疫、合击和每回合回复，读档后�
         assert.equal(run(58,type,value-1),2);
     }
     run(60,9,-1);
+    ctx.settings.extendedStats = true;
     run(59,3,150);
     const team = roundTripV8(ctx, p);
     const q = team.get_za3lpa$(0);

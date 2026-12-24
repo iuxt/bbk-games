@@ -56,8 +56,9 @@ class CombatSuccess(private val parent: GameNode, exp: Int, money: Int, private 
                 val newNum = p.levelupChain.getLearnMagicNum(p.level)
                 val oldNum = p.levelupChain.getLearnMagicNum(change.level)
                 val maxMagicCount = magicChain.getMagicCount()
-                (oldNum until kotlin.math.min(newNum, maxMagicCount)).mapTo(mLvupList) {
-                    LearnMagicScreen(parent, p.name, magicChain.getMagic(it).magicName)
+                for (slot in oldNum until minOf(newNum, maxMagicCount)) {
+                    val magic = magicChain.getMagic(slot) ?: continue
+                    mLvupList.add(LearnMagicScreen(parent, p.name, magic.magicName))
                 }
             }
         }

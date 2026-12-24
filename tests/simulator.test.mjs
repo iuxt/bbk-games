@@ -322,16 +322,16 @@ test("all-target magic anchors its fallback effect on the target formation", () 
     assert.doesNotMatch(draw, /draw_2g4tob\$\(canvas, 0, 0\)/);
 });
 
-test("single-target help fallback, throw and use-item effects render at the target anchor", () => {
+test("single-target help fallback and use-item effects render at the target anchor", () => {
     // Invalid SRS ranges retain the older help effect. Valid spells are
     // checked against the native player in test_rpg_spell_animation.test.mjs.
     const source = readFileSync(new URL("../rpg/core.js", import.meta.url), "utf8");
 
-    // All single-target effects must anchor frame 0 at the target top-centre,
+    // These fallback effects anchor frame 0 at the target top-centre,
     // not at the target centre, so the effect settles at the character's feet
     // instead of floating above their head. The fresh compile emits two
     // shapes: HelpOne uses fightingSprite!! (ensureNotNull), while
-    // ThrowItem/UseItem use the elvis fallback (fightingSprite?.height ?: 16).
+    // UseItem uses the elvis fallback (fightingSprite?.height ?: 16).
     const yAnchorEnsure =
         /combatY\s*-\s*\(ensureNotNull\(this\.mTarget\.fightingSprite\)\.height\s*\/\s*2\s*\|\s*0\)\s*\|\s*0/;
     const yAnchorElvis =
@@ -346,15 +346,6 @@ test("single-target help fallback, throw and use-item effects render at the targ
             drawEnd: "ActionMagicHelpOne.prototype.rollbackToPhysical",
             yAnchor: yAnchorEnsure,
             drawCall: /drawAbsolutely_2g4tob\$\(canvas, this\.mAnix_8be2vx\$, this\.mAniy_8be2vx\$\)/,
-        },
-        {
-            name: "ActionThrowItemOne",
-            preproccessStart: "ActionThrowItemOne.prototype.preproccess",
-            preproccessEnd: "ActionThrowItemOne.prototype.update_s8cxhz$",
-            drawStart: "ActionThrowItemOne.prototype.draw_9in0vv$",
-            drawEnd: "ActionThrowItemOne.prototype.cancel",
-            yAnchor: yAnchorElvis,
-            drawCall: /drawAbsolutely_2g4tob\$\(canvas, this\.mAniX_0, this\.mAniY_0\)/,
         },
         {
             name: "ActionUseItemOne",

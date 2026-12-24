@@ -39,7 +39,7 @@ object CombatRules {
         val chain = monster.magicChain ?: return null
         val count = minOf(chain.learnNum, chain.getMagicCount())
         if (count <= 0) return null
-        return chain.getMagic(choice % count).takeIf { it.costMp <= monster.mp }
+        return chain.getMagic(choice % count)?.takeIf { it.costMp <= monster.mp }
     }
 
     // GAM $3d033：同一个随机数分别按双方的幸运、身法取模。平手逃跑失败。

@@ -4,6 +4,7 @@ import { battle, readRpgLib } from "./fmj-fixtures.mjs";
 
 function setup() {
     const ctx = battle();
+    ctx.settings.extendedStats = true;
     const save = ctx.fmj.scene.SaveLoadGame;
     save.loadPlayers();
     const D = ctx.fmj.lib.DatLib;
@@ -25,13 +26,29 @@ function roundTrip(ctx, p, version) {
     return q;
 }
 
+test("新设置与重置使用原版上限，已保存的 255 选项保留", () => {
+    const { settings, fighter, Player } = battle();
+    const p = fighter(Player);
+    assert.equal(settings.extendedStats, false);
+    p.lingli = 150;
+    assert.equal(p.lingli, 99);
+    settings.extendedStats = true;
+    settings.initialize();
+    assert.equal(settings.extendedStats, true);
+    p.lingli = 150;
+    assert.equal(p.lingli, 150);
+    settings.resetToDefaults();
+    settings.initialize();
+    assert.equal(settings.extendedStats, false);
+});
+
 const fields = [3, 7, 8];
 const stats = p => [p.speed, p.lingli, p.luck];
 function setStats(p, ...values) {
     fields.forEach((type, i) => p.writeScriptAttribute_ydzd23$(type, values[i], false));
 }
 
-test("乾坤游步的三项加成默认突破 99，旧档恢复总值，超过 255 仍可逆", () => {
+test("乾坤游步的三项加成开启 255 后突破 99，旧档恢复总值，超过 255 仍可逆", () => {
     const ctx = setup();
     const { p, goods, settings } = ctx;
     assert.equal(settings.extendedStats, true);
@@ -103,7 +120,8 @@ test("高身法的行动优先级、闪避和吉运逃跑分值不截断为低�
 
 test("高灵力不会把已抵消的法术伤害变成数万点，施法加成仍然生效", () => {
     for (const id of ["fmj_zsb", "fmj_rpg"]) {
-        const { fighter, Player, fmj } = battle(readRpgLib(id));
+        const { fighter, Player, fmj, settings } = battle(readRpgLib(id));
+        settings.extendedStats = true;
         const p = fighter(Player), m = fighter();
         const calc = fmj.combat.actions.CalcDamage;
         p.lingli = 200;

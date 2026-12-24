@@ -45,6 +45,7 @@
         if (!romStore) romStore = global.BBKRomStore.create({
             storage: global.localStorage,
             indexedDB: global.indexedDB,
+            extractLibFromGam: extractLibFromGam,
             fetch: function (url) { return global.fetch(url); }
         });
         return romStore;
@@ -252,6 +253,21 @@
         }));
     }
 
+    // 原 LIB 的存档继续使用原 ID。4988 版直接读取站内 GAM，不重复存放资源库。
+    function playableCatalog(entries) {
+        var games = [];
+        entries.forEach(function (entry) {
+            if (entry.unsupported) return;
+            if (entry.nativeGam) {
+                games.push({ id: entry.id + "-4988", name: entry.name + "（4988版）", gam: entry.nativeGam });
+                games.push({ id: entry.id, name: entry.name + "（旧版）", file: entry.file });
+            } else {
+                games.push(entry);
+            }
+        });
+        return games;
+    }
+
     function loadCatalog() {
         return global.fetch("roms/catalog.json")
             .then(function (response) {
@@ -260,12 +276,15 @@
                 }
                 return response.json();
             })
-            .then(function (games) {
+            .then(function (entries) {
+                var games = playableCatalog(entries);
                 state.games = games;
-                state.selectedId = readStorage("gameRomId");
+                var selected = readStorage("gameRomId");
+                state.selectedId = games.some(function (game) { return game.id === selected; }) ? selected : "";
                 byId("game-count").textContent = games.length + " GAMES / 点击卡片后选择使用";
                 renderGames(games);
-                return games;
+                // 旧浏览器仍可能选中非 FMJ 条目。加载时显示原因，不改写选取或存档。
+                return games.concat(entries.filter(function (entry) { return entry.unsupported; }));
             })
             .catch(function () {
                 byId("game-list").innerHTML = '<p class="loading-card">游戏目录读取失败，请刷新后重试</p>';
@@ -546,7 +565,11 @@
         var u = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
         var looksLikeGam = (fileName && /\.gam$/i.test(fileName)) ||
             (u.length >= 4 && u[0] === 0x47 && u[1] === 0x41 && u[2] === 0x4d && u[3] === 0x00);
-        return looksLikeGam ? extractLibFromGam(u) : buffer;
+        if (looksLikeGam) return extractLibFromGam(u);
+        if (u[0] !== 0x4c || u[1] !== 0x49 || u[2] !== 0x42 || !validateEmbeddedLib(u, 0)) {
+            throw new Error("该文件不是有效的 FMJ 资源库，请选择兼容的 .lib 或 .gam。");
+        }
+        return buffer;
     }
 
     function importRom(file) {
@@ -759,6 +782,7 @@
     global.BBKSimulator = {
         arrayBufferToHex: arrayBufferToHex,
         romStorageId: romStorageId,
+        playableCatalog: playableCatalog,
         isMappedGameKey: isMappedGameKey,
         saveStorageKey: saveStorageKey,
         buildSavePayload: buildSavePayload,

@@ -53,6 +53,11 @@ class DatLib(buffer: ByteArray) {
     private val mDataOffset = HashMap<Int, Int>(2048)
 
     data class Res(val type: Int, val index: Int)
+    // 部分改版的 SRS 帧表后没有图片，紧接着就是下一个资源。
+    private val offsets by lazy { mDataOffset.values.distinct().sorted() }
+    private fun nextResource(offset: Int): Int =
+        offsets.getOrNull(offsets.binarySearch(offset) + 1) ?: mBuffer.size
+
     private val guts = arrayListOf<Res>()
 
     init {
@@ -71,7 +76,7 @@ class DatLib(buffer: ByteArray) {
         var i = 0x10
         var j = 0x2000
 
-        while (i < mBuffer.size && mBuffer[i].toInt() != -1) {
+        while (i + 2 < minOf(0x2000, mBuffer.size) && j + 2 < mBuffer.size && mBuffer[i].toInt() != -1) {
             val resType = mBuffer[i++].toInt()
             val type = mBuffer[i++].toInt() and 0xFF
             val index = mBuffer[i++].toInt() and 0xFF
@@ -79,10 +84,10 @@ class DatLib(buffer: ByteArray) {
             val block = mBuffer[j++].toInt() and 0xFF
             val low = mBuffer[j++].toInt() and 0xFF
             val high = mBuffer[j++].toInt() and 0xFF
-            val value = block * 0x4000 or (high shl 8 or low)
+            val value = block * 0x4000 + (high shl 8 or low)
             
             // 防护性检查：确保计算出的偏移量在有效范围内
-            if (value < 0 || value >= mBuffer.size - 6) {
+            if (value < 0 || value > mBuffer.size - 6) {
                 continue
             }
             
@@ -160,7 +165,8 @@ class DatLib(buffer: ByteArray) {
                             else -> null
                         }
                     }
-            res?.setData(mBuffer, offset)
+            if (res is ResSrs) res.readSrs(mBuffer, offset, nextResource(offset))
+            else res?.setData(mBuffer, offset)
             res
         } else {
             // 资源不存在
@@ -332,24 +338,6 @@ class DatLib(buffer: ByteArray) {
         fun getMrsOrNull(type: Int, index: Int): BaseMagic? {
             val res = getRes(ResType.MRS, type, index, true)
             return if (res is BaseMagic) res else null
-        }
-
-        fun getMrs(type: Int, index: Int): BaseMagic {
-            val res = getRes(ResType.MRS, type, index, false)
-            return when {
-                res is BaseMagic -> res
-                else -> {
-                    // 创建一个默认的魔法对象以防止崩溃
-                    println("Warning: getMrs failed for type=$type, index=$index, returning default magic")
-                    val defaultMagic = getMrsOrNull(1, 1) // 尝试获取基础攻击魔法
-                    if (defaultMagic != null) {
-                        defaultMagic
-                    } else {
-                        // 最后的保护措施
-                        throw IllegalStateException("Cannot create default magic for type=$type, index=$index")
-                    }
-                }
-            }
         }
 
         val missBitmap: Bitmap by lazy {

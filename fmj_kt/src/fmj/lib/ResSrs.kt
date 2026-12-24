@@ -25,7 +25,7 @@ class ResSrs(private val vertical: Boolean = false) : ResBase() {
     private var mFrameHeader: Array<IntArray>? = null
 
     private var mImage: Array<ResImage>? = null
-    private var trailingFrame: IntArray? = null
+    private var spellHeaders = emptyArray<IntArray>()
 
     private class SpellFrame(val header: IntArray, val start: Int, val end: Int)
     private var spellFrames = emptyList<SpellFrame>()
@@ -43,7 +43,9 @@ class ResSrs(private val vertical: Boolean = false) : ResBase() {
     private var mImpactAnchorX = 0
     private var mImpactAnchorY = 0
 
-    override fun setData(buf: ByteArray, offset: Int) {
+    override fun setData(buf: ByteArray, offset: Int) = readSrs(buf, offset, buf.size)
+
+    internal fun readSrs(buf: ByteArray, offset: Int, end: Int) {
         type = buf[offset].toInt()
         index = buf[offset + 1].toInt() and 0xFF
         mFrameNum = buf[offset + 2].toInt() and 0xFF
@@ -52,6 +54,11 @@ class ResSrs(private val vertical: Boolean = false) : ResBase() {
         mEndFrame = buf[offset + 5].toInt() and 0xFF
 
         var ptr = offset + 6
+        if (ptr + 5 * mFrameNum > end) {
+            mFrameNum = 0
+            mImageNum = 0
+            return
+        }
         mFrameHeader = Array(mFrameNum) { IntArray(5) }
         for (i in 0 until mFrameNum) {
             mFrameHeader!![i][0] = buf[ptr++].toInt() and 0xFF // x
@@ -61,16 +68,23 @@ class ResSrs(private val vertical: Boolean = false) : ResBase() {
             mFrameHeader!![i][4] = buf[ptr++].toInt() and 0xFF // 图号
         }
 
-        // Some original SRS files (e.g. 飞剑斩) end one record past their
-        // frame table. The 6502 reads the first image header as that record.
-        trailingFrame = if (mEndFrame == mFrameNum && mImageNum > 0 && ptr + 5 <= buf.size)
-            IntArray(5) { buf[ptr + it].toInt() and 255 } else null
+        // 原生按结束索引取帧，飞剑斩包含第一张图片头，摆尾袭多取四帧。
+        // 仅供法术时间线使用，图片仍从原始帧表之后开始解码。
+        val count = minOf(mEndFrame + 1, (end - offset - 6) / 5)
+        spellHeaders = Array(count) { i ->
+            mFrameHeader!!.getOrNull(i) ?: IntArray(5) { j ->
+                buf[offset + 6 + 5 * i + j].toInt() and 255
+            }
+        }
 
         // 读入mImageNum个ResImage
         mImage = Array(mImageNum) {
             val img = ResImage(vertical)
-            img.setData(buf, ptr)
-            ptr += img.bytesCount
+            if (ptr + 6 <= end) {
+                img.readImage(buf, ptr, end)
+                // 坏图没有可信的长度，不要继续把图片内容当作下一张图的头部。
+                ptr = if (img.number > 0) ptr + img.bytesCount else end
+            }
             img
         }
 
@@ -118,8 +132,8 @@ class ResSrs(private val vertical: Boolean = false) : ResBase() {
 
     // 各版的阵位表相同。只有帧范围损坏的资源才退回旧的首帧播放逻辑。
     internal fun startSpell(castByPlayer: Boolean, targetsPlayers: Boolean, slot: Int?) {
-        val frames = mFrameHeader
-        if (frames == null || mStartFrame !in frames.indices || mEndFrame !in mStartFrame..frames.size) {
+        val frames = spellHeaders
+        if (mStartFrame !in frames.indices) {
             start()
             setIteratorNum(2)
             return
@@ -141,12 +155,12 @@ class ResSrs(private val vertical: Boolean = false) : ResBase() {
         spellEnd = 0
         var start = 0
         spellFrames = buildList {
-            val end = minOf(mEndFrame, if (trailingFrame != null) frames.size else frames.lastIndex)
-            for (i in mStartFrame..end) {
-                val header = frames.getOrNull(i) ?: trailingFrame ?: break
+            for (i in mStartFrame..frames.lastIndex) {
+                val header = frames[i]
                 val duration = (header[2] - 1).coerceAtLeast(0)
                 add(SpellFrame(header, start, start + duration))
-                spellEnd = maxOf(spellEnd, start + maxOf(1, duration))
+                // 雷电术等以全零帧填充，计数为零不会延长播放。
+                spellEnd = maxOf(spellEnd, start + if (header[2] == 0) 0 else maxOf(1, duration))
                 // $0e654 starts the next frame at count 1. Subsequent
                 // records of count 0 or 1 can join the same tick.
                 start += maxOf(if (i == mStartFrame) 1 else 0, header[3] - 1)

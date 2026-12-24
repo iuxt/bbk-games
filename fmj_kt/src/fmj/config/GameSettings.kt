@@ -15,7 +15,7 @@ object GameSettings {
     // 默认按原生 GAM 结算，保留用户显式保存的简化模式。
     private var _useOriginalDamageFormula = true
     private var _enableEnhancedLimits = false
-    private var _extendedStats = true
+    private var _extendedStats = false
     private var _showCoordinates = true
     private var _allowWallWalking = false
     private var _allowMiss = false
@@ -139,7 +139,7 @@ object GameSettings {
             // 重置内部变量为默认值
             _useOriginalDamageFormula = true
             _enableEnhancedLimits = false
-            _extendedStats = true
+            _extendedStats = false
             _showCoordinates = true
             _allowWallWalking = false
             _allowMiss = false
@@ -160,7 +160,7 @@ object GameSettings {
 
             // 从localStorage加载所有设置
             _useOriginalDamageFormula = loadSetting("useOriginalDamageFormula", "true") != "false"
-            _extendedStats = loadSetting("extendedStats", "true") != "false"
+            _extendedStats = loadSetting("extendedStats", "false").toBoolean()
             _enableEnhancedLimits = loadSetting("enableEnhancedLimits", "false").toBoolean()
             _showCoordinates = loadSetting("showCoordinates", "true").toBoolean()
             _allowWallWalking = loadSetting("allowWallWalking", "false").toBoolean()

@@ -230,8 +230,9 @@ test("monster decides on its own turn, using current MP and the slower player's 
     }
 });
 
-test("九个内置异版 LIB 和对应 GAM 一样固定判定闪避", () => {
+test("十一个内置异版 LIB 和对应 GAM 一样固定判定闪避", () => {
     const variants = {
+        xj_lxfj: "仙剑奇侠传二之虎啸飞剑", tm_xzb: "屠魔",
         hazx: "黑暗之心", hlsg: "混战三国", jmfy: "将门风云", mrcs: "末日传说",
         qj: "七剑", rxcq: "热血传奇", wd: "问道", yskyj: "异时空游记",
         yskyj2: "异时空游记2-纵横之旅",

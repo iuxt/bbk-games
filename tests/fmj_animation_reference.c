@@ -3,7 +3,7 @@
 #include "fmj_cpu.h"
 #include <stdlib.h>
 
-enum { ARGS = 0x3f00, LCD = 0x4000, IMAGE_TABLE = 0x4800, SRS = 0x9000 };
+enum { ARGS = 0x3f00, LCD = 0x3200, IMAGE_TABLE = 0x4800, SRS = 0x9000 };
 static uint8_t commands[0x4000], player_code[0x4000], blitter[0x4000], opaque_blitter[0x4000], formation[0x4000];
 
 static s6502_t cpu_at(int address, int a) {
@@ -14,6 +14,8 @@ static s6502_t cpu_at(int address, int a) {
 }
 
 static uint32_t visible_pixels(int sp) {
+    // 纵向版 $1802e 的跳转跨过 0x48 字节。每 8 行占 159 字节，低位在上。
+    const int vertical = blitter[0x2f] == 0x48;
     uint8_t scratch[0x200];
     memcpy(scratch, ram, sizeof scratch);
     memset(ram + LCD, 0, 160 * 96 / 8);
@@ -28,6 +30,8 @@ static uint32_t visible_pixels(int sp) {
         const int x = (uint8_t)(ram[frame] + ram[sp + 0x30]);
         int y = (int8_t)(ram[frame + 1] + ram[sp + 0x31]);
         int height = ram[header + 3], width = ram[header + 2];
+        // 离屏数据不应改写隔离测试的图片地址表。
+        if (y >= 96) continue;
         put_word(0x28, 0x4e00);
         put_word(0x4e03, header + 6);
         int routine;
@@ -50,14 +54,14 @@ static uint32_t visible_pixels(int sp) {
         ram[0x4e00] = y;
         put_word(0x1fe, 0x03ff);
         s6502_t cpu = {.pc = routine, .sp = 0xfd, .ac = x};
-        s6502_exec(&cpu, 500000);
+        s6502_exec(&cpu, 5000000);
         if (cpu.pc == 0xd2f7 && word(0x26) == 0xeaec) {
             // Firmware helper for computing the row address.
             int offset = ram[0x2085] * ram[0x2087];
             ram[0x2089] = offset;
             ram[0x2085] = offset >> 8;
             cpu.pc = 0x4ff0;
-            s6502_exec(&cpu, 500000);
+            s6502_exec(&cpu, 5000000);
         }
         if (cpu.pc != 0x401) {
             fprintf(stderr, "blitter stopped at %04x for SRS %d\n", cpu.pc, ram[SRS + 1]);
@@ -67,7 +71,19 @@ static uint32_t visible_pixels(int sp) {
     memcpy(ram, scratch, sizeof scratch);
     memcpy(ram + 0x5000, player_code, sizeof player_code);
     uint32_t hash = 2166136261u;
-    for (int j = 0; j < 1920; j++) hash = (hash ^ ram[LCD + j]) * 16777619u;
+    for (int j = 0; j < 1920; j++) {
+        uint8_t bits = ram[LCD + j];
+        if (vertical) {
+            int y = j / 20;
+            bits = 0;
+            for (int i = 0; i < 8; i++) {
+                int x = j % 20 * 8 + i;
+                bits <<= 1;
+                if (x < 159) bits |= ram[LCD + y / 8 * 159 + x] >> (y % 8) & 1;
+            }
+        }
+        hash = (hash ^ bits) * 16777619u;
+    }
     return hash;
 }
 
@@ -93,13 +109,13 @@ int main(void) {
 
     uint8_t input[3];
     while (fread(input, sizeof input, 1, stdin) == 1) {
-        if (fread(ram + SRS, 0x3000, 1, stdin) != 1) return 2;
+        if (fread(ram + SRS, 0x4000, 1, stdin) != 1) return 2;
         memset(ram, 0, 0x5000);
         ram[0x4ff0] = 0x60;
         put_word(lcd_pointer, LCD);
         s6502_t cpu;
         int x = 0, y = 0, use_formation = 1;
-        if (input[2]) {
+        if (input[2] == 1) {
             // Run the player's actual offset decision up to its first far
             // call. This may invoke the SRS player directly, skipping $7e7b.
             memcpy(ram + 0x5000, commands, sizeof commands);
@@ -130,6 +146,26 @@ int main(void) {
             if (cpu.pc != 0x401) return 3;
             x = ram[0x2500];
             y = ram[0x2501];
+        }
+        // An action code above 1 requests the actual physical joint attack
+        // selector. Supply the formation result and check what it sends to SRS.
+        if (input[2] > 1) {
+            memcpy(ram + 0x5000, commands, sizeof commands);
+            int start = legacy ? 0x8013 : commands[0x25b4] == 0xad ? 0x7e07 : 0x7dff;
+            ram[0x1900 + ram[start + 0x25] + 1] = input[2] - 1;
+            ram[ARGS + 15] = 0;
+            ram[ARGS + 7] = input[1];
+            ram[ARGS + 8] = y;
+            ram[ARGS + 9] = x;
+            cpu = cpu_at(start, 0);
+            s6502_exec(&cpu, 500000);
+            int sp = word(0x28);
+            if (cpu.pc != 0xd2f7 || word(word(0x26)) != 0x60c5 ||
+                ram[sp] != ram[SRS+1] || ram[sp+1] != 2 || ram[sp+2] != x || ram[sp+3] != y) {
+                fprintf(stderr, "unexpected joint effect %d at %04x (expected %d)\n",
+                        ram[sp], cpu.pc, ram[SRS+1]);
+                return 9;
+            }
         }
         ram[ARGS] = ram[SRS + 1];
         ram[ARGS + 1] = 2;

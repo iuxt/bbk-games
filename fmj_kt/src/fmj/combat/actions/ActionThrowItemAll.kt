@@ -16,35 +16,18 @@ class ActionThrowItemAll(attacker: FightingCharacter,
 
     private var mAni: ResSrs = ResSrs()
     
-    // 动画显示位置
-    private var mAnix: Int = 0
-    private var mAniy: Int = 0
-
     private var ox: Int = 0
     private var oy: Int = 0
 
     override fun preproccess() {
         val attacker = mAttacker?:return
-        println("ActionThrowItemAll: 准备投掷物品，投掷者: ${attacker.name}, 目标数量: ${mTargets.size}")
-        mTargets.forEach { 
-            println("  目标: ${it.name} at (${it.combatX}, ${it.combatY}), isPlayer=${it is Player}")
-            it.backupStatus() 
-        }
+        mTargets.forEach { it.backupStatus() }
 
         ox = attacker.combatX
         oy = attacker.combatY
         mAni = weapon.ani
-        mAni.start()
-        mAni.setIteratorNum(2)
-        
-        // 动画显示在第一个目标的位置
-        if (mTargets.isNotEmpty()) {
-            val firstTarget = mTargets[0]
-            mAnix = firstTarget.combatX
-            mAniy = firstTarget.combatY - (firstTarget.fightingSprite?.height ?: 16) / 2
-            println("ActionThrowItemAll: 动画位置计算完成（第一个目标位置） -> ($mAnix, $mAniy)")
-        }
-        
+        // GAM $409aa 总是查询敌方阵位，即使暗器特效编号大于 200。
+        mAni.startSpell(castByPlayer = false, targetsPlayers = false, slot = null)
         if (weapon.affectHp < 0) attacker.backupStatus()
         // $40f2e 有附加状态时遍历三槽，缺位或已倒下的目标只消耗判定。
         val rollStatus = GameSettings.useOriginalDamageFormula && (weapon.buff.mask() and 15) != 0
@@ -90,8 +73,7 @@ class ActionThrowItemAll(attacker: FightingCharacter,
 
     override fun draw(canvas: Canvas) {
         if (mState == STATE_ANI) {
-            println("ActionThrowItemAll: 绘制动画 at ($mAnix, $mAniy)")
-            mAni.drawAbsolutely(canvas, mAnix, mAniy)
+            mAni.drawNativeSpell(canvas)
         } else if (mState == STATE_AFT) {
             drawRaiseAnimation(canvas)
         }

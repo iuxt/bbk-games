@@ -936,7 +936,7 @@ class Combat private constructor(override val parent: GameNode) : BaseScreen, Co
                 val action = if (command.thrown) {
                     if (item !is Throwable || (item.type == 7 && !fmj.scene.SaveLoadGame.allowTossArm)) return null
                     if (command.target == null) ActionThrowItemAll(player, mMonsterList, item)
-                    else ActionThrowItemOne(player, repeatEnemy(command.target, fallback), item)
+                    else ActionThrowItemOne(player, repeatEnemy(command.target, fallback), item, mMonsterList)
                 } else {
                     if (command.target == null) ActionUseItemAll(player, mPlayerList, item)
                     else ActionUseItemOne(player, repeatAlly(command.target, item.type == 10) ?: return null, item)
@@ -1160,6 +1160,11 @@ class Combat private constructor(override val parent: GameNode) : BaseScreen, Co
                 }
             }
 
+            // 洛特传奇等改版有填充为 FF 的空怪物记录。不要进入空战斗或重抽随机数。
+            if (instance.mMonsterList.isEmpty()) {
+                sIsFighting = false
+                return false
+            }
             instance.mRoundCnt = 0
             instance.mMaxRound = 0 // 回合不限
 

@@ -35,7 +35,7 @@ abstract class ResBase {
          */
         fun getString(buf: ByteArray, start: Int): String {
             var i = 0
-            while (buf[start + i].toInt() != 0)
+            while (start + i < buf.size && buf[start + i].toInt() != 0)
                 ++i
             return buf.gbkString(start, i)
         }

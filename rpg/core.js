@@ -68401,22 +68401,23 @@ window["game.core"] = function(_, Typescript) {
   var L1500 = Typescript.Long.fromInt(1500);
   var abs = Typescript.typescript.math.abs_za3lpa$;
   var get_indices_1 = Typescript.typescript.text.get_indices_gw00vp$;
-  var IllegalStateException_init = Typescript.typescript.IllegalStateException_init_pdl1vj$;
+  var binarySearch = Typescript.typescript.collections.binarySearch_jhx6be$;
   var HashMap_init = Typescript.typescript.collections.HashMap_init_bwtc7$;
+  var distinct = Typescript.typescript.collections.distinct_7wnvza$;
+  var sorted = Typescript.typescript.collections.sorted_exjks8$;
   var toShort = Typescript.toShort;
   var firstOrNull_0 = Typescript.typescript.collections.firstOrNull_us0mfu$;
   var getOrNull_0 = Typescript.typescript.collections.getOrNull_mrm5p$;
-  var get_indices_2 = Typescript.typescript.collections.get_indices_m7z4lg$;
   var getOrNull_1 = Typescript.typescript.collections.getOrNull_8ujjk8$;
+  var get_indices_2 = Typescript.typescript.collections.get_indices_m7z4lg$;
   var step = Typescript.typescript.ranges.step_xsgg7u$;
   var copyOfRange = Typescript.typescript.collections.copyOfRange_ietg8x$;
   var singleOrNull = Typescript.typescript.collections.singleOrNull_2p1efm$;
-  var slice = Typescript.typescript.collections.slice_6bjbi1$;
+  var filterNotNull_0 = Typescript.typescript.collections.filterNotNull_m3lr2h$;
   var round = Typescript.typescript.math.round_14dthe$;
-  var filterNotNull_0 = Typescript.typescript.sequences.filterNotNull_q2m9h7$;
+  var filterNotNull_1 = Typescript.typescript.sequences.filterNotNull_q2m9h7$;
   var toMutableList_2 = Typescript.typescript.sequences.toMutableList_veqyi0$;
   var toList_0 = Typescript.typescript.sequences.toList_veqyi0$;
-  var filterNotNull_1 = Typescript.typescript.collections.filterNotNull_m3lr2h$;
   var Pair = Typescript.typescript.Pair;
   var replace = Typescript.typescript.text.replace_680rmw$;
   var printStackTrace = Typescript.typescript.printStackTrace_dbl4o4$;
@@ -68439,7 +68440,7 @@ window["game.core"] = function(_, Typescript) {
   var sliceArray_0 = Typescript.typescript.collections.sliceArray_dww5cs$;
   var toTypedArray = Typescript.typescript.collections.toTypedArray_964n91$;
   var indexOf_0 = Typescript.typescript.collections.indexOf_jlnu8a$;
-  var slice_0 = Typescript.typescript.collections.slice_dww5cs$;
+  var slice = Typescript.typescript.collections.slice_dww5cs$;
   var toByteArray_0 = Typescript.typescript.collections.toByteArray_vn5r1x$;
   var MutableList = Typescript.typescript.collections.MutableList;
   var CharRange = Typescript.typescript.ranges.CharRange;
@@ -74219,7 +74220,7 @@ window["game.core"] = function(_, Typescript) {
       if (command.thrown) {
         if (!Typescript.isType(item, Throwable_0) || (item.type === 7 && !SaveLoadGame_getInstance().allowTossArm))
           return null;
-        tmp$_5 = command.target == null ? new ActionThrowItemAll(player, this.mMonsterList_0, item) : new ActionThrowItemOne(player, this.repeatEnemy_0(command.target, fallback), item);
+        tmp$_5 = command.target == null ? new ActionThrowItemAll(player, this.mMonsterList_0, item) : new ActionThrowItemOne(player, this.repeatEnemy_0(command.target, fallback), item, this.mMonsterList_0);
       } else {
         if (command.target == null)
           tmp$_5 = new ActionUseItemAll(player, this.mPlayerList_0, item);
@@ -74465,6 +74466,10 @@ window["game.core"] = function(_, Typescript) {
         println('Warning: Random combat monster type mismatch - expected Monster but got ' + toString(res != null ? Typescript.getKClassFromExpression(res).simpleName : null));
       }
     }
+    if (instance.mMonsterList_0.isEmpty()) {
+      this.sIsFighting_0 = false;
+      return false;
+    }
     instance.mRoundCnt_0 = 0;
     instance.mMaxRound_0 = 0;
     this.prepareForNewCombat_0(instance);
@@ -74634,7 +74639,7 @@ window["game.core"] = function(_, Typescript) {
     return roll % 90 > JsMath.min(luck, 60);
   };
   CombatRules.prototype.monsterMagic_x0u6i5$ = function (monster, choice) {
-    var tmp$;
+    var tmp$, tmp$_0;
     if (monster.isSealed || choice < (100 - monster.mIQ & 255))
       return null;
     tmp$ = monster.magicChain;
@@ -74647,8 +74652,7 @@ window["game.core"] = function(_, Typescript) {
     var count = JsMath.min(a, b);
     if (count <= 0)
       return null;
-    var $receiver = chain.getMagic_za3lpa$(choice % count);
-    return $receiver.costMp <= monster.mp ? $receiver : null;
+    return (tmp$_0 = chain.getMagic_za3lpa$(choice % count)) != null ? tmp$_0.costMp <= monster.mp ? tmp$_0 : null : null;
   };
   function CombatRules$canEscape$score(closure$roll) {
     return function (actor) {
@@ -75090,7 +75094,10 @@ window["game.core"] = function(_, Typescript) {
       ensureNotNull(this.dxy_0)[i_2][1] = ensureNotNull(this.dxy_0)[i_2][1] / ActionCoopMagic$Companion_getInstance().MOV_FRAME_0;
     }
     if (this.magic_8be2vx$ == null) {
-      var aniRes = DatLib$Companion_getInstance().getRes_2et8c9$(DatLib$ResType$SRS_getInstance(), 2, 240, false);
+      var pair = ((coerceAtLeast(this.initiator.index, 1) - 1 | 0) * 2 | 0) & 255;
+      var offset = DatLib$Companion_getInstance().instance.combatVersion.legacy ? pair : pair % 15;
+      var effect = 240 + offset + (this.isSingleTarget ? 0 : 1) & 255;
+      var aniRes = DatLib$Companion_getInstance().getRes_2et8c9$(DatLib$ResType$SRS_getInstance(), 2, effect, false);
       if (Typescript.isType(aniRes, ResSrs))
         tmp$_2 = aniRes;
       else {
@@ -75151,11 +75158,7 @@ window["game.core"] = function(_, Typescript) {
       var element_4 = tmp$_11.next();
       this.mRaiseAnimations.add_11rb$(element_4.diffToAnimation_6taknv$());
     }
-    if (this.magic_8be2vx$ != null) {
-      this.mAni_0.startSpell_zpk5c$(true, false, this.isSingleTarget ? this.opponents_0.indexOf_11rb$(this.mMonster_8be2vx$) : null);
-    } else {
-      this.mAni_0.start();
-    }
+    this.mAni_0.startSpell_zpk5c$(this.magic_8be2vx$ != null, false, this.isSingleTarget ? this.opponents_0.indexOf_11rb$(this.mMonster_8be2vx$) : null);
     if (!this.mAni_0.isNativeSpell_8be2vx$ && this.isSingleTarget) {
       this.mAniX_0 = this.mMonster_8be2vx$.combatX;
       this.mAniY_0 = this.mMonster_8be2vx$.combatY - (ensureNotNull(this.mMonster_8be2vx$.fightingSprite).height / 2 | 0) | 0;
@@ -76470,44 +76473,33 @@ window["game.core"] = function(_, Typescript) {
     this.weapon_8be2vx$ = weapon;
     this.mState_0 = 1;
     this.mAni_0 = new ResSrs();
-    this.mAnix_0 = 0;
-    this.mAniy_0 = 0;
     this.ox_0 = 0;
     this.oy_0 = 0;
   }
   ActionThrowItemAll.prototype.preproccess = function () {
-    var tmp$, tmp$_0, tmp$_1;
+    var tmp$;
     tmp$ = this.mAttacker;
     if (tmp$ == null) {
       return;
     }
     var attacker = tmp$;
-    println('ActionThrowItemAll: \u51C6\u5907\u6295\u63B7\u7269\u54C1\uFF0C\u6295\u63B7\u8005: ' + attacker.name + ', \u76EE\u6807\u6570\u91CF: ' + this.mTargets.size);
-    var tmp$_2;
-    tmp$_2 = this.mTargets.iterator();
-    while (tmp$_2.hasNext()) {
-      var element = tmp$_2.next();
-      println('  \u76EE\u6807: ' + element.name + ' at (' + element.combatX + ', ' + element.combatY + '), isPlayer=' + Typescript.isType(element, Player));
+    var tmp$_0;
+    tmp$_0 = this.mTargets.iterator();
+    while (tmp$_0.hasNext()) {
+      var element = tmp$_0.next();
       element.backupStatus();
     }
     this.ox_0 = attacker.combatX;
     this.oy_0 = attacker.combatY;
     this.mAni_0 = this.weapon_8be2vx$.ani;
-    this.mAni_0.start();
-    this.mAni_0.setIteratorNum_za3lpa$(2);
-    if (!this.mTargets.isEmpty()) {
-      var firstTarget = this.mTargets.get_za3lpa$(0);
-      this.mAnix_0 = firstTarget.combatX;
-      this.mAniy_0 = firstTarget.combatY - (((tmp$_1 = (tmp$_0 = firstTarget.fightingSprite) != null ? tmp$_0.height : null) != null ? tmp$_1 : 16) / 2 | 0) | 0;
-      println('ActionThrowItemAll: \u52A8\u753B\u4F4D\u7F6E\u8BA1\u7B97\u5B8C\u6210\uFF08\u7B2C\u4E00\u4E2A\u76EE\u6807\u4F4D\u7F6E\uFF09 -> (' + this.mAnix_0 + ', ' + this.mAniy_0 + ')');
-    }
+    this.mAni_0.startSpell_zpk5c$(false, false, null);
     if (this.weapon_8be2vx$.affectHp < 0)
       attacker.backupStatus();
     var rollStatus = GameSettings_getInstance().useOriginalDamageFormula && (this.weapon_8be2vx$.buff.mask() & 15) !== 0;
-    var tmp$_3;
-    tmp$_3 = this.mTargets.iterator();
-    while (tmp$_3.hasNext()) {
-      var element_0 = tmp$_3.next();
+    var tmp$_1;
+    tmp$_1 = this.mTargets.iterator();
+    while (tmp$_1.hasNext()) {
+      var element_0 = tmp$_1.next();
       if (element_0.isAlive) {
         this.weapon_8be2vx$.attack_qwqr58$(attacker, element_0);
       } else if (rollStatus) {
@@ -76518,16 +76510,16 @@ window["game.core"] = function(_, Typescript) {
       for (var i = this.mTargets.size; i < 3; i++)
         CalcDamage_getInstance().roll();
     }
-    var tmp$_4 = this.mRaiseAnimations;
+    var tmp$_2 = this.mRaiseAnimations;
     var $receiver = this.mTargets;
     var destination = ArrayList_init_0(collectionSizeOrDefault($receiver, 10));
-    var tmp$_5;
-    tmp$_5 = $receiver.iterator();
-    while (tmp$_5.hasNext()) {
-      var item = tmp$_5.next();
+    var tmp$_3;
+    tmp$_3 = $receiver.iterator();
+    while (tmp$_3.hasNext()) {
+      var item = tmp$_3.next();
       destination.add_11rb$(item.diffToAnimation_6taknv$());
     }
-    tmp$_4.addAll_brywnq$(destination);
+    tmp$_2.addAll_brywnq$(destination);
     if (this.weapon_8be2vx$.affectHp < 0)
       this.mRaiseAnimations.add_11rb$(attacker.diffToAnimation_6taknv$());
   };
@@ -76566,8 +76558,7 @@ window["game.core"] = function(_, Typescript) {
   };
   ActionThrowItemAll.prototype.draw_9in0vv$ = function (canvas) {
     if (this.mState_0 === ActionThrowItemAll$Companion_getInstance().STATE_ANI_0) {
-      println('ActionThrowItemAll: \u7ED8\u5236\u52A8\u753B at (' + this.mAnix_0 + ', ' + this.mAniy_0 + ')');
-      this.mAni_0.drawAbsolutely_2g4tob$(canvas, this.mAnix_0, this.mAniy_0);
+      this.mAni_0.drawNativeSpell_v7cv3y$(canvas);
     } else if (this.mState_0 === ActionThrowItemAll$Companion_getInstance().STATE_AFT_0) {
       this.drawRaiseAnimation_9in0vv$(canvas);
     }
@@ -76599,19 +76590,20 @@ window["game.core"] = function(_, Typescript) {
     simpleName: 'ActionThrowItemAll',
     interfaces: [ActionMultiTarget]
   };
-  function ActionThrowItemOne(attacker, target, weapon) {
+  function ActionThrowItemOne(attacker, target, weapon, opponents) {
     ActionThrowItemOne$Companion_getInstance();
+    if (opponents === void 0)
+      opponents = listOf(target);
     ActionSingleTarget.call(this, attacker, target);
     this.weapon_8be2vx$ = weapon;
+    this.opponents_0 = opponents;
     this.mState_0 = 1;
     this.mAni_0 = new ResSrs();
-    this.mAniX_0 = 0;
-    this.mAniY_0 = 0;
     this.ox_0 = 0;
     this.oy_0 = 0;
   }
   ActionThrowItemOne.prototype.preproccess = function () {
-    var tmp$, tmp$_0, tmp$_1;
+    var tmp$;
     tmp$ = this.mAttacker;
     if (tmp$ == null) {
       return;
@@ -76622,10 +76614,7 @@ window["game.core"] = function(_, Typescript) {
     this.ox_0 = attacker.combatX;
     this.oy_0 = attacker.combatY;
     this.mAni_0 = this.weapon_8be2vx$.ani;
-    this.mAni_0.start();
-    this.mAni_0.setIteratorNum_za3lpa$(2);
-    this.mAniX_0 = this.mTarget.combatX;
-    this.mAniY_0 = this.mTarget.combatY - (((tmp$_1 = (tmp$_0 = this.mTarget.fightingSprite) != null ? tmp$_0.height : null) != null ? tmp$_1 : 16) / 2 | 0) | 0;
+    this.mAni_0.startSpell_zpk5c$(false, false, this.opponents_0.indexOf_11rb$(target));
     if (this.weapon_8be2vx$.affectHp < 0)
       attacker.backupStatus();
     this.weapon_8be2vx$.attack_qwqr58$(attacker, target);
@@ -76668,7 +76657,7 @@ window["game.core"] = function(_, Typescript) {
   };
   ActionThrowItemOne.prototype.draw_9in0vv$ = function (canvas) {
     if (this.mState_0 === ActionThrowItemOne$Companion_getInstance().STATE_ANI_0) {
-      this.mAni_0.drawAbsolutely_2g4tob$(canvas, this.mAniX_0, this.mAniY_0);
+      this.mAni_0.drawNativeSpell_v7cv3y$(canvas);
     } else if (this.mState_0 === ActionThrowItemOne$Companion_getInstance().STATE_AFT_0) {
       this.drawRaiseAnimation_9in0vv$(canvas);
     }
@@ -77414,19 +77403,19 @@ window["game.core"] = function(_, Typescript) {
     this.mLvupList_0 = null;
     this.mCnt_0 = L0;
     this.mIsAnyKeyPressed_0 = false;
-    var tmp$;
+    var tmp$, tmp$_0, tmp$_1;
     var e = exp.toString();
-    var tmp$_0 = this.mMsgList_0;
-    var tmp$_1 = this.parent_0;
-    var $receiver = '\u83B7\u5F97\u7ECF\u9A8C     ';
-    var endIndex = 9 - e.length | 0;
-    tmp$_0.add_11rb$(new MsgScreen(tmp$_1, 18, $receiver.substring(0, endIndex) + e));
-    var m = money.toString();
     var tmp$_2 = this.mMsgList_0;
     var tmp$_3 = this.parent_0;
+    var $receiver = '\u83B7\u5F97\u7ECF\u9A8C     ';
+    var endIndex = 9 - e.length | 0;
+    tmp$_2.add_11rb$(new MsgScreen(tmp$_3, 18, $receiver.substring(0, endIndex) + e));
+    var m = money.toString();
+    var tmp$_4 = this.mMsgList_0;
+    var tmp$_5 = this.parent_0;
     var $receiver_0 = '\u6218\u6597\u83B7\u5F97        ';
     var endIndex_0 = 10 - m.length | 0;
-    tmp$_2.add_11rb$(new MsgScreen(tmp$_3, 46, $receiver_0.substring(0, endIndex_0) + m + '\u94B1'));
+    tmp$_4.add_11rb$(new MsgScreen(tmp$_5, 46, $receiver_0.substring(0, endIndex_0) + m + '\u94B1'));
     this.mLvupList_0 = ArrayList_init();
     tmp$ = lvuplist.iterator();
     while (tmp$.hasNext()) {
@@ -77439,12 +77428,14 @@ window["game.core"] = function(_, Typescript) {
         var newNum = p.levelupChain.getLearnMagicNum_za3lpa$(p.level);
         var oldNum = p.levelupChain.getLearnMagicNum_za3lpa$(change.level);
         var maxMagicCount = magicChain.getMagicCount();
-        var destination = this.mLvupList_0;
-        var tmp$_4;
-        tmp$_4 = until(oldNum, JsMath.min(newNum, maxMagicCount)).iterator();
-        while (tmp$_4.hasNext()) {
-          var item = tmp$_4.next();
-          destination.add_11rb$(new LearnMagicScreen(this.parent_0, p.name, magicChain.getMagic_za3lpa$(item).magicName));
+        tmp$_0 = JsMath.min(newNum, maxMagicCount);
+        for (var slot = oldNum; slot < tmp$_0; slot++) {
+          tmp$_1 = magicChain.getMagic_za3lpa$(slot);
+          if (tmp$_1 == null) {
+            continue;
+          }
+          var magic = tmp$_1;
+          this.mLvupList_0.add_11rb$(new LearnMagicScreen(this.parent_0, p.name, magic.magicName));
         }
       }
     }
@@ -78333,7 +78324,7 @@ window["game.core"] = function(_, Typescript) {
   CombatUI$MenuGoods$onKeyUp$ObjectLiteral$onItemSelected$ObjectLiteral.prototype.onCharacterSelected_qpjxya$ = function (fc) {
     var tmp$, tmp$_0;
     this.this$MenuGoods.game.bag.useGoodsNum_qt1dr2$(this.closure$goods.type, this.closure$goods.index, 1);
-    tmp$_0 = new ActionThrowItemOne(this.closure$player, fc, Typescript.isType(tmp$ = this.closure$goods, Throwable_0) ? tmp$ : throwCCE());
+    tmp$_0 = new ActionThrowItemOne(this.closure$player, fc, Typescript.isType(tmp$ = this.closure$goods, Throwable_0) ? tmp$ : throwCCE(), this.this$CombatUI.mMonsterList_0);
     this.this$CombatUI.onActionSelected_0(tmp$_0);
   };
   CombatUI$MenuGoods$onKeyUp$ObjectLiteral$onItemSelected$ObjectLiteral.$metadata$ = {
@@ -78618,7 +78609,7 @@ window["game.core"] = function(_, Typescript) {
     this.STORAGE_KEY_PREFIX_0 = 'sav/fmj_settings_';
     this._useOriginalDamageFormula_0 = true;
     this._enableEnhancedLimits_0 = false;
-    this._extendedStats_0 = true;
+    this._extendedStats_0 = false;
     this._showCoordinates_0 = true;
     this._allowWallWalking_0 = false;
     this._allowMiss_0 = false;
@@ -78732,7 +78723,7 @@ window["game.core"] = function(_, Typescript) {
       }
       this._useOriginalDamageFormula_0 = true;
       this._enableEnhancedLimits_0 = false;
-      this._extendedStats_0 = true;
+      this._extendedStats_0 = false;
       this._showCoordinates_0 = true;
       this._allowWallWalking_0 = false;
       this._allowMiss_0 = false;
@@ -78749,7 +78740,7 @@ window["game.core"] = function(_, Typescript) {
     try {
       println('GameSettings: \u6B63\u5728\u4ECE localStorage \u52A0\u8F7D\u8BBE\u7F6E...');
       this._useOriginalDamageFormula_0 = !equals(this.loadSetting_0('useOriginalDamageFormula', 'true'), 'false');
-      this._extendedStats_0 = !equals(this.loadSetting_0('extendedStats', 'true'), 'false');
+      this._extendedStats_0 = toBoolean(this.loadSetting_0('extendedStats', 'false'));
       this._enableEnhancedLimits_0 = toBoolean(this.loadSetting_0('enableEnhancedLimits', 'false'));
       this._showCoordinates_0 = toBoolean(this.loadSetting_0('showCoordinates', 'true'));
       this._allowWallWalking_0 = toBoolean(this.loadSetting_0('allowWallWalking', 'false'));
@@ -82356,6 +82347,10 @@ window["game.core"] = function(_, Typescript) {
       case -366638877:
         tmp$ = CombatVersion$FIXED_MISS_getInstance();
         break;
+      case -1803258553:
+      case -567077707:
+        tmp$ = CombatVersion$FIXED_MISS_getInstance();
+        break;
       case 898366990:
       case -2047169096:
       case 1311482474:
@@ -82484,6 +82479,7 @@ window["game.core"] = function(_, Typescript) {
     this.combatVersion_of8neq$_0 = lazy(DatLib$combatVersion$lambda(this));
     this.verticalImages_bvkmxs$_0 = lazy(DatLib$verticalImages$lambda(this));
     this.mDataOffset_0 = HashMap_init(2048);
+    this.offsets_o1irk6$_0 = lazy(DatLib$offsets$lambda(this));
     this.guts_0 = ArrayList_init();
     this.getAllResOffset_0();
   }
@@ -82541,6 +82537,16 @@ window["game.core"] = function(_, Typescript) {
   DatLib$Res.prototype.equals = function (other) {
     return this === other || (other !== null && (typeof other === 'object' && (Object.getPrototypeOf(this) === Object.getPrototypeOf(other) && (Typescript.equals(this.type, other.type) && Typescript.equals(this.index, other.index)))));
   };
+  Object.defineProperty(DatLib.prototype, 'offsets_0', {
+    configurable: true,
+    get: function () {
+      return this.offsets_o1irk6$_0.value;
+    }
+  });
+  DatLib.prototype.nextResource_0 = function (offset) {
+    var tmp$;
+    return (tmp$ = getOrNull(this.offsets_0, binarySearch(this.offsets_0, offset) + 1 | 0)) != null ? tmp$ : this.mBuffer_0.length;
+  };
   DatLib.prototype.tryCompileScripts_3eoda2$ = function (vm) {
     println('Trying to compile all guts');
     var tmp$;
@@ -82555,7 +82561,11 @@ window["game.core"] = function(_, Typescript) {
     var tmp$, tmp$_0, tmp$_1, tmp$_2, tmp$_3, tmp$_4, tmp$_5;
     var i = 16;
     var j = 8192;
-    while (i < this.mBuffer_0.length && this.mBuffer_0[i] !== -1) {
+    while (true) {
+      var tmp$_6 = i + 2 | 0;
+      var b = this.mBuffer_0.length;
+      if (!(tmp$_6 < JsMath.min(8192, b) && (j + 2 | 0) < this.mBuffer_0.length && this.mBuffer_0[i] !== -1))
+        break;
       var resType = this.mBuffer_0[tmp$ = i, i = tmp$ + 1 | 0, tmp$];
       var type = this.mBuffer_0[tmp$_0 = i, i = tmp$_0 + 1 | 0, tmp$_0] & 255;
       var index = this.mBuffer_0[tmp$_1 = i, i = tmp$_1 + 1 | 0, tmp$_1] & 255;
@@ -82563,8 +82573,8 @@ window["game.core"] = function(_, Typescript) {
       var block = this.mBuffer_0[tmp$_2 = j, j = tmp$_2 + 1 | 0, tmp$_2] & 255;
       var low = this.mBuffer_0[tmp$_3 = j, j = tmp$_3 + 1 | 0, tmp$_3] & 255;
       var high = this.mBuffer_0[tmp$_4 = j, j = tmp$_4 + 1 | 0, tmp$_4] & 255;
-      var value = block * 16384 | 0 | (high << 8 | low);
-      if (value < 0 || value >= (this.mBuffer_0.length - 6 | 0)) {
+      var value = (block * 16384 | 0) + (high << 8 | low) | 0;
+      if (value < 0 || value > (this.mBuffer_0.length - 6 | 0)) {
         continue;
       }
       if ((value + 6 | 0) <= this.mBuffer_0.length) {
@@ -82654,7 +82664,10 @@ window["game.core"] = function(_, Typescript) {
           break;
       }
       var res = tmp$;
-      res != null ? (res.setData_ir89t6$(this.mBuffer_0, offset), Unit) : null;
+      if (Typescript.isType(res, ResSrs))
+        res.readSrs_qibw1t$(this.mBuffer_0, offset, this.nextResource_0(offset));
+      else
+        res != null ? (res.setData_ir89t6$(this.mBuffer_0, offset), Unit) : null;
       tmp$_0 = res;
     } else {
       tmp$_0 = null;
@@ -82964,22 +82977,6 @@ window["game.core"] = function(_, Typescript) {
     var res = this.getRes_2et8c9$(DatLib$ResType$MRS_getInstance(), type, index, true);
     return Typescript.isType(res, BaseMagic) ? res : null;
   };
-  DatLib$Companion.prototype.getMrs_vux9f0$ = function (type, index) {
-    var tmp$;
-    var res = this.getRes_2et8c9$(DatLib$ResType$MRS_getInstance(), type, index, false);
-    if (Typescript.isType(res, BaseMagic))
-      tmp$ = res;
-    else {
-      println('Warning: getMrs failed for type=' + type + ', index=' + index + ', returning default magic');
-      var defaultMagic = this.getMrsOrNull_vux9f0$(1, 1);
-      if (defaultMagic != null) {
-        tmp$ = defaultMagic;
-      } else {
-        throw IllegalStateException_init('Cannot create default magic for type=' + type + ', index=' + index);
-      }
-    }
-    return tmp$;
-  };
   Object.defineProperty(DatLib$Companion.prototype, 'missBitmap', {
     configurable: true,
     get: function () {
@@ -83042,6 +83039,11 @@ window["game.core"] = function(_, Typescript) {
       }
     };
   }
+  function DatLib$offsets$lambda(this$DatLib) {
+    return function () {
+      return sorted(distinct(this$DatLib.mDataOffset_0.values));
+    };
+  }
   DatLib.$metadata$ = {
     kind: Kind_CLASS,
     simpleName: 'DatLib',
@@ -83075,7 +83077,7 @@ window["game.core"] = function(_, Typescript) {
   }
   ResBase$Companion.prototype.getString_ir89t6$ = function (buf, start) {
     var i = 0;
-    while (buf[start + i | 0] !== 0)
+    while ((start + i | 0) < buf.length && buf[start + i | 0] !== 0)
       i = i + 1 | 0;
     return gbkString(buf, start, i);
   };
@@ -83214,66 +83216,25 @@ window["game.core"] = function(_, Typescript) {
     }
   });
   ResImage.prototype.setData_ir89t6$ = function (buf, offset) {
-    var tmp$;
+    this.readImage_qibw1t$(buf, offset, buf.length);
+  };
+  ResImage.prototype.readImage_qibw1t$ = function (buf, offset, end) {
     this.type = buf[offset] & 255;
     this.index = buf[offset + 1 | 0] & 255;
     this.width = buf[offset + 2 | 0] & 255;
     this.height = buf[offset + 3 | 0] & 255;
     this.number = buf[offset + 4 | 0] & 255;
     this.mTransparent_0 = buf[offset + 5 | 0] === 2;
-    if (this.type === 0 && this.index === 0 && this.width === 0 && this.height === 0 && this.number === 0)
-      tmp$ = false;
-    else if (this.width > 250 && this.height > 250 && this.number > 250)
-      tmp$ = true;
-    else
-      tmp$ = false;
-    var isCorrupted = tmp$;
-    if (isCorrupted) {
-      this.type = 0;
-      this.index = 0;
+    var planes = buf[offset + 5 | 0] & 255;
+    var stride = this.vertical_0 ? Typescript.imul(this.width, (this.height + 7 | 0) / 8 | 0) : Typescript.imul(this.height, (this.width + 7 | 0) / 8 | 0);
+    var len = Typescript.imul(Typescript.imul(this.number, stride), planes);
+    if (!(1 <= planes && planes <= 2) || len <= 0 || len > (end - offset - 6 | 0)) {
       this.width = 0;
       this.height = 0;
       this.number = 0;
-      this.mTransparent_0 = false;
       this.mData_0 = new Int8Array(0);
-      this.createBitmaps_0();
+      this.mBitmaps_0 = [];
       return;
-    }
-    if (this.width < 0 || this.height < 0 || this.number < 0) {
-      throw Error_init('ResImage.setData: negative dimensions width=' + this.width + ', height=' + this.height + ', number=' + this.number);
-    }
-    if (this.width > 255 || this.height > 255 || this.number > 255) {
-      throw Error_init('ResImage.setData: dimensions exceed reasonable limits');
-    }
-    if (this.width === 0 || this.height === 0 || this.number === 0) {
-      this.mData_0 = new Int8Array(0);
-      this.createBitmaps_0();
-      return;
-    }
-    var bytesPerPlane = this.vertical_0 ? Typescript.imul(this.width, (this.height + 7 | 0) / 8 | 0) : Typescript.imul(this.height, (this.width + 7 | 0) / 8 | 0);
-    var typeMultiplier = buf[offset + 5 | 0] & 255;
-    if (typeMultiplier === 0) {
-      this.mData_0 = new Int8Array(0);
-      this.createBitmaps_0();
-      return;
-    }
-    var lenLong = Typescript.Long.fromInt(this.number).multiply(Typescript.Long.fromInt(bytesPerPlane)).multiply(Typescript.Long.fromInt(typeMultiplier));
-    if (lenLong.toNumber() < 0 || lenLong.toNumber() > 2147483647) {
-      throw Error_init('ResImage.setData: data length overflow - width=' + this.width + ', height=' + this.height + ', number=' + this.number + ', typeMultiplier=' + typeMultiplier + ', calculated length=' + lenLong.toString());
-    }
-    var maxReasonableSize = 10485760;
-    if (lenLong.toNumber() > maxReasonableSize) {
-      throw Error_init('ResImage.setData: calculated data length too large: ' + lenLong.toString() + ' bytes');
-    }
-    var len = lenLong.toInt();
-    if (len < 0) {
-      throw Error_init('ResImage.setData: negative data length len=' + len);
-    }
-    if (len > 0) {
-      var requiredBufSize = offset + 6 + len | 0;
-      if (requiredBufSize > buf.length) {
-        throw Error_init('ResImage.setData: buffer overflow - required ' + requiredBufSize + ' bytes but buffer size is ' + buf.length);
-      }
     }
     this.mData_0 = new Int8Array(len);
     if (len > 0) {
@@ -83392,7 +83353,6 @@ window["game.core"] = function(_, Typescript) {
       tmp$ = ensureNotNull(this.mBitmaps_0).length === 0;
     }
     if (tmp$) {
-      TextRender_getInstance().drawText_kkuqvh$(canvas, '\u70EB', left, top);
       return;
     }
     if (num <= this.number && num > 0 && num <= ensureNotNull(this.mBitmaps_0).length) {
@@ -83403,8 +83363,6 @@ window["game.core"] = function(_, Typescript) {
     } else {
       if (this.number > 0) {
         canvas.drawBitmap_t8cslu$(ensureNotNull(this.mBitmaps_0)[0], left, top);
-      } else {
-        TextRender_getInstance().drawText_kkuqvh$(canvas, '\u70EB', left, top);
       }
     }
   };
@@ -83417,6 +83375,10 @@ window["game.core"] = function(_, Typescript) {
     var bitmap = tmp$_0;
     if (!this.mTransparent_0) {
       this.drawOpaqueBattleSprite_0(canvas, bitmap, left, top);
+      return;
+    }
+    if (this.vertical_0) {
+      this.drawVerticalSpell_0(canvas, left, top);
       return;
     }
     var target = canvas.buffer;
@@ -83437,30 +83399,84 @@ window["game.core"] = function(_, Typescript) {
       }
     }
   };
+  ResImage.prototype.drawVerticalSpell_0 = function (canvas, left, top) {
+    var tmp$, tmp$_0, tmp$_1;
+    tmp$ = this.mData_0;
+    if (tmp$ == null) {
+      return;
+    }
+    var data = tmp$;
+    var b = -top | 0;
+    var skipped = JsMath.max(0, b);
+    if (skipped >= this.height)
+      return;
+    var y0 = JsMath.max(0, top);
+    var first = skipped / 4 | 0;
+    tmp$_0 = (this.height + 3 | 0) / 4 | 0;
+    for (var group = first; group < tmp$_0; group++) {
+      var y = y0 + ((group - first | 0) * 4 | 0) | 0;
+      if (y >= canvas.height)
+        break;
+      tmp$_1 = this.width;
+      for (var col = 0; col < tmp$_1; col++) {
+        var bits = data[Typescript.imul(group, this.width) + col | 0];
+        var x = (left + col | 0) % 159;
+        var row = y + (((left + col | 0) / 159 | 0) * 8 | 0) | 0;
+        for (var dy = 0; dy <= 3; dy++) {
+          if ((row + dy | 0) >= canvas.height)
+            break;
+          if ((bits & 2) === 0) {
+            canvas.buffer[Typescript.imul(row + dy | 0, canvas.width) + x | 0] = (bits & 1) !== 0 ? Global_getInstance().COLOR_BLACK : Global_getInstance().COLOR_WHITE;
+          }
+          bits = bits >> 2;
+        }
+      }
+    }
+  };
   ResImage.prototype.drawOpaqueBattleSprite_0 = function (canvas, bitmap, left, top) {
-    var tmp$, tmp$_0, tmp$_1, tmp$_2, tmp$_3, tmp$_4;
-    var right = left + bitmap.width - 1 | 0;
-    if (right >= canvas.width)
+    var tmp$, tmp$_0, tmp$_1, tmp$_2, tmp$_3, tmp$_4, tmp$_5, tmp$_6, tmp$_7;
+    var right = left + bitmap.width - 1 & 255;
+    if (right >= canvas.width || left >= canvas.width)
       return;
     var y = JsMath.max(0, top);
     var a = top + bitmap.height | 0;
     var b = canvas.height;
     var height = JsMath.min(a, b) - y | 0;
+    if (right < left) {
+      tmp$ = this.mData_0;
+      if (tmp$ == null) {
+        return;
+      }
+      var data = tmp$;
+      var stride = (left - right + 8 | 0) / 8 | 0;
+      for (var row = 0; row < height; row++) {
+        tmp$_0 = left - right | 0;
+        for (var col = 0; col <= tmp$_0; col++) {
+          tmp$_1 = getOrNull_0(data, Typescript.imul(row, stride) + (col >> 3) | 0);
+          if (tmp$_1 == null) {
+            return;
+          }
+          var value = tmp$_1;
+          canvas.buffer[Typescript.imul(y + row | 0, canvas.width) + right + col | 0] = (value & 128 >> (col & 7)) !== 0 ? Global_getInstance().COLOR_BLACK : Global_getInstance().COLOR_WHITE;
+        }
+      }
+      return;
+    }
     var rowBytes = (bitmap.width + 7 | 0) / 8 | 0;
     var singleByte = left >> 3 === right >> 3 && !this.vertical_0;
-    for (var row = 0; row < height; row++) {
-      var offset = Typescript.imul(y + row | 0, canvas.width) + left | 0;
-      tmp$ = bitmap.width;
-      for (var col = 0; col < tmp$; col++) {
-        canvas.buffer[offset + col | 0] = bitmap.buffer[Typescript.imul(row, bitmap.width) + col | 0];
+    for (var row_0 = 0; row_0 < height; row_0++) {
+      var offset = Typescript.imul(y + row_0 | 0, canvas.width) + left | 0;
+      tmp$_2 = bitmap.width;
+      for (var col_0 = 0; col_0 < tmp$_2; col_0++) {
+        canvas.buffer[offset + col_0 | 0] = bitmap.buffer[Typescript.imul(row_0, bitmap.width) + col_0 | 0];
       }
       if (singleByte) {
-        var source = (tmp$_2 = (tmp$_1 = (tmp$_0 = this.mData_0) != null ? getOrNull_0(tmp$_0, Typescript.imul(row, rowBytes)) : null) != null ? tmp$_1 : null) != null ? tmp$_2 : 0;
-        tmp$_3 = bitmap.width;
-        tmp$_4 = 8 - (left & 7) | 0;
-        for (var col_0 = tmp$_3; col_0 < tmp$_4; col_0++) {
-          if ((source & 128 >> col_0) !== 0)
-            canvas.buffer[offset + col_0 | 0] = Global_getInstance().COLOR_BLACK;
+        var source = (tmp$_5 = (tmp$_4 = (tmp$_3 = this.mData_0) != null ? getOrNull_0(tmp$_3, Typescript.imul(row_0, rowBytes)) : null) != null ? tmp$_4 : null) != null ? tmp$_5 : 0;
+        tmp$_6 = bitmap.width;
+        tmp$_7 = 8 - (left & 7) | 0;
+        for (var col_1 = tmp$_6; col_1 < tmp$_7; col_1++) {
+          if ((source & 128 >> col_1) !== 0)
+            canvas.buffer[offset + col_1 | 0] = Global_getInstance().COLOR_BLACK;
         }
       }
     }
@@ -83764,7 +83780,7 @@ window["game.core"] = function(_, Typescript) {
     this.mEndFrame_0 = 0;
     this.mFrameHeader_0 = null;
     this.mImage_0 = null;
-    this.trailingFrame_0 = null;
+    this.spellHeaders_0 = [];
     this.spellFrames_0 = emptyList();
     this.spellTick_0 = 0;
     this.spellEnd_0 = 0;
@@ -83793,6 +83809,9 @@ window["game.core"] = function(_, Typescript) {
     }
   });
   ResSrs.prototype.setData_ir89t6$ = function (buf, offset) {
+    this.readSrs_qibw1t$(buf, offset, buf.length);
+  };
+  ResSrs.prototype.readSrs_qibw1t$ = function (buf, offset, end) {
     var tmp$, tmp$_0, tmp$_1, tmp$_2, tmp$_3, tmp$_4, tmp$_5, tmp$_6, tmp$_7, tmp$_8, tmp$_9;
     this.type = buf[offset];
     this.index = buf[offset + 1 | 0] & 255;
@@ -83801,6 +83820,11 @@ window["game.core"] = function(_, Typescript) {
     this.mStartFrame_0 = buf[offset + 4 | 0] & 255;
     this.mEndFrame_0 = buf[offset + 5 | 0] & 255;
     var ptr = {v: offset + 6 | 0};
+    if ((ptr.v + (5 * this.mFrameNum_0 | 0) | 0) > end) {
+      this.mFrameNum_0 = 0;
+      this.mImageNum_0 = 0;
+      return;
+    }
     var array = Array_0(this.mFrameNum_0);
     var tmp$_10;
     tmp$_10 = array.length - 1 | 0;
@@ -83821,28 +83845,41 @@ window["game.core"] = function(_, Typescript) {
       tmp$_9 = (tmp$_8 = ptr.v, ptr.v = tmp$_8 + 1 | 0, tmp$_8);
       ensureNotNull(this.mFrameHeader_0)[i_0][4] = buf[tmp$_9] & 255;
     }
+    var a = this.mEndFrame_0 + 1 | 0;
+    var b = (end - offset - 6 | 0) / 5 | 0;
+    var count = JsMath.min(a, b);
+    var array_0 = Array_0(count);
     var tmp$_11;
-    if (this.mEndFrame_0 === this.mFrameNum_0 && this.mImageNum_0 > 0 && (ptr.v + 5 | 0) <= buf.length) {
-      var array_0 = new Int32Array(5);
+    tmp$_11 = array_0.length - 1 | 0;
+    for (var i_1 = 0; i_1 <= tmp$_11; i_1++) {
       var tmp$_12;
-      tmp$_12 = array_0.length - 1 | 0;
-      for (var i_1 = 0; i_1 <= tmp$_12; i_1++) {
-        array_0[i_1] = buf[ptr.v + i_1 | 0] & 255;
+      var tmp$_13;
+      if ((tmp$_12 = getOrNull_1(ensureNotNull(this.mFrameHeader_0), i_1)) != null)
+        tmp$_13 = tmp$_12;
+      else {
+        var array_1 = new Int32Array(5);
+        var tmp$_14;
+        tmp$_14 = array_1.length - 1 | 0;
+        for (var i_2 = 0; i_2 <= tmp$_14; i_2++) {
+          array_1[i_2] = buf[offset + 6 + (5 * i_1 | 0) + i_2 | 0] & 255;
+        }
+        tmp$_13 = array_1;
       }
-      tmp$_11 = array_0;
-    } else
-      tmp$_11 = null;
-    this.trailingFrame_0 = tmp$_11;
-    var array_1 = Array_0(this.mImageNum_0);
-    var tmp$_13;
-    tmp$_13 = array_1.length - 1 | 0;
-    for (var i_2 = 0; i_2 <= tmp$_13; i_2++) {
-      var img = new ResImage(this.vertical_0);
-      img.setData_ir89t6$(buf, ptr.v);
-      ptr.v = ptr.v + img.bytesCount | 0;
-      array_1[i_2] = img;
+      array_0[i_1] = tmp$_13;
     }
-    this.mImage_0 = array_1;
+    this.spellHeaders_0 = array_0;
+    var array_2 = Array_0(this.mImageNum_0);
+    var tmp$_15;
+    tmp$_15 = array_2.length - 1 | 0;
+    for (var i_3 = 0; i_3 <= tmp$_15; i_3++) {
+      var img = new ResImage(this.vertical_0);
+      if ((ptr.v + 6 | 0) <= end) {
+        img.readImage_qibw1t$(buf, ptr.v, end);
+        ptr.v = img.number > 0 ? ptr.v + img.bytesCount | 0 : end;
+      }
+      array_2[i_3] = img;
+    }
+    this.mImage_0 = array_2;
     this.updateImpactAnchor_0();
   };
   ResSrs.prototype.updateImpactAnchor_0 = function () {
@@ -83892,14 +83929,9 @@ window["game.core"] = function(_, Typescript) {
     this.mShowList_0.add_11rb$(new ResSrs$Key(this, 0));
   };
   ResSrs.prototype.startSpell_zpk5c$ = function (castByPlayer, targetsPlayers, slot) {
-    var tmp$, tmp$_0, tmp$_1;
-    var frames = this.mFrameHeader_0;
-    if (!(frames == null || !get_indices_2(frames).contains_mef7kx$(this.mStartFrame_0))) {
-      tmp$ = this.mEndFrame_0;
-      tmp$_0 = !(this.mStartFrame_0 <= tmp$ && tmp$ <= frames.length);
-    } else
-      tmp$_0 = true;
-    if (tmp$_0) {
+    var tmp$;
+    var frames = this.spellHeaders_0;
+    if (!get_indices_2(frames).contains_mef7kx$(this.mStartFrame_0)) {
       this.start();
       this.setIteratorNum_za3lpa$(2);
       return;
@@ -83909,7 +83941,7 @@ window["game.core"] = function(_, Typescript) {
       this.spellY_0 = 0;
     } else {
       var positions = targetsPlayers ? ResSrs$Companion_getInstance().playerSpellPositions : ResSrs$Companion_getInstance().monsterSpellPositions;
-      var position = positions[(tmp$_1 = slot != null ? coerceIn(slot, 0, 2) : null) != null ? tmp$_1 : 3];
+      var position = positions[(tmp$ = slot != null ? coerceIn(slot, 0, 2) : null) != null ? tmp$ : 3];
       this.spellX_0 = position[0] - 60 | 0;
       this.spellY_0 = position[1] - 50 | 0;
     }
@@ -83918,25 +83950,20 @@ window["game.core"] = function(_, Typescript) {
     this.spellEnd_0 = 0;
     var start = {v: 0};
     var $receiver = ArrayList_init();
-    var tmp$_2, tmp$_3;
-    var a = this.mEndFrame_0;
-    var b = this.trailingFrame_0 != null ? frames.length : get_lastIndex(frames);
-    var end = JsMath.min(a, b);
-    for (var i = this.mStartFrame_0; i <= end; i++) {
-      tmp$_3 = (tmp$_2 = getOrNull_1(frames, i)) != null ? tmp$_2 : this.trailingFrame_0;
-      if (tmp$_3 == null) {
-        break;
-      }
-      var header = tmp$_3;
+    var tmp$_0, tmp$_1;
+    tmp$_0 = this.mStartFrame_0;
+    tmp$_1 = get_lastIndex(frames);
+    for (var i = tmp$_0; i <= tmp$_1; i++) {
+      var header = frames[i];
       var duration = coerceAtLeast(header[2] - 1 | 0, 0);
       $receiver.add_11rb$(new ResSrs$SpellFrame(header, start.v, start.v + duration | 0));
-      var tmp$_4 = this.spellEnd_0;
-      var b_0 = start.v + JsMath.max(1, duration) | 0;
-      this.spellEnd_0 = JsMath.max(tmp$_4, b_0);
-      var tmp$_5 = start.v;
-      var a_0 = i === this.mStartFrame_0 ? 1 : 0;
-      var b_1 = header[3] - 1 | 0;
-      start.v = tmp$_5 + JsMath.max(a_0, b_1) | 0;
+      var tmp$_2 = this.spellEnd_0;
+      var b = start.v + (header[2] === 0 ? 0 : JsMath.max(1, duration)) | 0;
+      this.spellEnd_0 = JsMath.max(tmp$_2, b);
+      var tmp$_3 = start.v;
+      var a = i === this.mStartFrame_0 ? 1 : 0;
+      var b_0 = header[3] - 1 | 0;
+      start.v = tmp$_3 + JsMath.max(a, b_0) | 0;
     }
     this.spellFrames_0 = $receiver.build();
   };
@@ -84586,31 +84613,16 @@ window["game.core"] = function(_, Typescript) {
     this.type = buf[offset] & 255;
     this.index = buf[offset + 1 | 0] & 255;
     this.magicSum_0 = buf[offset + 2 | 0] & 255;
-    var index = {v: offset + 3 | 0};
     var size = this.magicSum_0;
     var list = ArrayList_init_0(size);
-    for (var index_0 = 0; index_0 < size; index_0++) {
-      var tmp$ = list.add_11rb$;
-      var tmp$_0, tmp$_1, tmp$_2;
-      var magicType = buf[tmp$_0 = index.v, index.v = tmp$_0 + 1 | 0, tmp$_0];
-      var magicIndex = buf[tmp$_1 = index.v, index.v = tmp$_1 + 1 | 0, tmp$_1];
-      var tmp$_3;
-      if ((tmp$_2 = DatLib$Companion_getInstance().getMrsOrNull_vux9f0$(magicType, magicIndex)) != null)
-        tmp$_3 = tmp$_2;
-      else {
-        println('Warning: Failed to load magic in chain for type=' + magicType + ', index=' + magicIndex);
-        tmp$_3 = DatLib$Companion_getInstance().getMrs_vux9f0$(1, 1);
-      }
-      tmp$.call(list, tmp$_3);
+    for (var index = 0; index < size; index++) {
+      var pos = offset + 3 + (index * 2 | 0) | 0;
+      list.add_11rb$((pos + 1 | 0) >= buf.length ? null : DatLib$Companion_getInstance().getMrsOrNull_vux9f0$(buf[pos] & 255, buf[pos + 1 | 0] & 255));
     }
     this.mMagics_0 = list;
   };
   ResMagicChain.prototype.getMagic_za3lpa$ = function (index) {
-    if (index < 0 || index >= this.mMagics_0.size) {
-      println('Warning: Magic index ' + index + ' out of bounds (size: ' + this.mMagics_0.size + ')');
-      return DatLib$Companion_getInstance().getMrs_vux9f0$(1, 1);
-    }
-    return this.mMagics_0.get_za3lpa$(index);
+    return getOrNull(this.mMagics_0, index);
   };
   ResMagicChain.prototype.getMagicCount = function () {
     return this.mMagics_0.size;
@@ -84637,7 +84649,7 @@ window["game.core"] = function(_, Typescript) {
     if (actualLearnNum <= 0) {
       return emptyList();
     }
-    var magicss = slice(this.mMagics_0, until(0, actualLearnNum));
+    var magicss = filterNotNull_0(take(this.mMagics_0, actualLearnNum));
     var magicReverse = sysGetMagicReverse();
     if (magicReverse) {
       return reversed_0(magicss);
@@ -84889,7 +84901,7 @@ window["game.core"] = function(_, Typescript) {
       return instance.doResume(null);
   }
   SaveLoadGame.prototype.loadPlayers = function () {
-    this.playerDb = toMutableList_2(filterNotNull_0(sequence(SaveLoadGame$loadPlayers$lambda)));
+    this.playerDb = toMutableList_2(filterNotNull_1(sequence(SaveLoadGame$loadPlayers$lambda)));
   };
   SaveLoadGame.prototype.getPlayerByIndex_za3lpa$ = function (index) {
     var tmp$;
@@ -85125,7 +85137,7 @@ window["game.core"] = function(_, Typescript) {
       var item = tmp$_7.next();
       destination.add_11rb$(this.getPlayerByIndex_za3lpa$(item));
     }
-    tmp$_6.addAll_brywnq$(filterNotNull_1(destination));
+    tmp$_6.addAll_brywnq$(filterNotNull_0(destination));
     tmp$_3 = Player$Companion_getInstance();
     if (coder.version >= 5) {
       tmp$_2 = coder.readLong().toInt();
@@ -88646,12 +88658,16 @@ window["game.core"] = function(_, Typescript) {
   };
   function ScriptVM_init$cmd_learnmagic$lambda(closure$type, closure$index, this$ScriptVM, closure$actorId) {
     return function (it) {
-      var tmp$;
+      var tmp$, tmp$_0;
       ScriptVM$Companion_getInstance().cmdPrint_61zpoe$('cmd_learmagic');
-      var magic = DatLib$Companion_getInstance().getMrs_vux9f0$(closure$type, closure$index);
+      tmp$ = DatLib$Companion_getInstance().getMrsOrNull_vux9f0$(closure$type, closure$index);
+      if (tmp$ == null) {
+        return null;
+      }
+      var magic = tmp$;
       var player = this$ScriptVM.game.mainScene.getPlayer_za3lpa$(closure$actorId);
       player != null ? (player.learnMagic_3fncnk$(magic), Unit) : null;
-      var playerName = (tmp$ = player != null ? player.name : null) != null ? tmp$ : 'E';
+      var playerName = (tmp$_0 = player != null ? player.name : null) != null ? tmp$_0 : 'E';
       var tip = new LearnMagicScreen(this$ScriptVM, playerName, magic.magicName);
       return new ScriptVM_init$cmd_learnmagic$lambda$ObjectLiteral(tip);
     };
@@ -90909,7 +90925,7 @@ window["game.core"] = function(_, Typescript) {
     if (ind === -1) {
       tmp$ = src;
     } else {
-      tmp$ = toByteArray(slice_0(src, until(0, ind)));
+      tmp$ = toByteArray(slice(src, until(0, ind)));
     }
     return tmp$;
   }

@@ -659,7 +659,7 @@ class CombatUI(override val parent: GameNode,
                                                         game.bag.useGoodsNum(goods.type, goods.index, 1)
                                                         // add throw action
                                                         onActionSelected(ActionThrowItemOne(player,
-                                                                fc, goods as Throwable))
+                                                                fc, goods as Throwable, mMonsterList))
                                                     }
                                                 }, true))
                                     }

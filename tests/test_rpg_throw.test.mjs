@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { nativeLibraries } from "../scripts/fmj-combat-versions.mjs";
 import { compileReference, editions, extractLibFromGam, loadEngine, matchedGames, readRpgLib } from "./fmj-fixtures.mjs";
 
 function loadGame(lib) {
@@ -64,10 +65,13 @@ test("compare RPG actions with the original 6502 throw routine", t => {
     if (!exe) return;
     const firmware = readFileSync("eebbk/gam4988.data.0").subarray(0x888000, 0x889000);
     let games = 0, total = 0;
-    for (const [id, name] of matchedGames()) {
+    const native = process.env.FMJ_COMPARE_ALL === "1" ? nativeLibraries() : new Map();
+    const pairs = new Map(Array.from(matchedGames(native), ([id, name]) => [name, id]));
+    for (const name of native.keys()) if (!pairs.has(name)) pairs.set(name, null);
+    for (const [name, id] of pairs) {
         const gam = readFileSync("eebbk/roms/" + name + ".gam");
         const lib = extractLibFromGam(gam);
-        const web = readRpgLib(id);
+        const web = id ? readRpgLib(id) : lib;
         // 伏魔记-1.2.lib has one trailing zero after the embedded library.
         if (id === "fmj_rpg") assert.equal(web.at(-1), 0);
         assert.ok(lib.equals(id === "fmj_rpg" ? web.subarray(0, -1) : web), name);
