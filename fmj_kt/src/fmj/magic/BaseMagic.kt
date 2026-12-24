@@ -5,9 +5,11 @@ import fmj.lib.DatLib
 import fmj.lib.ResBase
 import fmj.lib.ResSrs
 
-import java.gbkString
-
 abstract class BaseMagic : ResBase() {
+
+    // 部分改版的 MRS 记录头与索引表不符。回放使用索引表，原始字段仍供战斗计算使用。
+    internal var resourceId: DatLib.Res? = null
+        private set
 
     /**
      * 获取魔法的持续回合
@@ -45,7 +47,10 @@ abstract class BaseMagic : ResBase() {
 
     protected abstract fun setOtherData(buf: ByteArray, offset: Int)
 
-    override fun setData(buf: ByteArray, offset: Int) {
+    override fun setData(buf: ByteArray, offset: Int) = readMagic(buf, offset, buf.size)
+
+    internal fun readMagic(buf: ByteArray, offset: Int, end: Int, id: DatLib.Res? = null) {
+        resourceId = id
         type = buf[offset].toInt() and 0xFF
         index = buf[offset + 1].toInt() and 0xFF
         roundNum = buf[offset + 3].toInt() and 0x7f
@@ -56,18 +61,10 @@ abstract class BaseMagic : ResBase() {
             println("Warning: Failed to load magic animation SRS for magic ${buf[offset + 5].toInt() and 0xFF}")
             ResSrs() // 使用空的 ResSrs
         }
-        magicName = Companion.getString(buf, offset + 6)
+        magicName = getFieldString(buf, offset + 6, minOf(offset + 0x12, end))
+        // 不同版本的说明长度不一，按 MRS 长度和下一资源位置取较小边界。
         val len = buf[offset + 2].toInt() and 0xff
-        val descriptionStart = offset + 0x1a
-        val descriptionLength = minOf(len - 0x1a, 0x70 - 0x1a)
-        magicDescription = if (descriptionLength > 0) {
-            val descriptionBytes = buf.copyOfRange(descriptionStart, descriptionStart + descriptionLength)
-            val nulIndex = descriptionBytes.indexOfFirst { it == 0.toByte() }
-            val boundedLength = if (nulIndex >= 0) nulIndex else descriptionLength
-            buf.gbkString(descriptionStart, boundedLength)
-        } else {
-            ""
-        }
+        magicDescription = getFieldString(buf, offset + 0x1a, minOf(offset + len, end))
         setOtherData(buf, offset)
     }
 

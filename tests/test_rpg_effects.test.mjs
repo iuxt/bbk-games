@@ -294,7 +294,7 @@ test("双饰品按装备顺序决定合击，7 版存档保留法术号，6 版�
         // This party has no wrapped thresholds. Remove the 32-bit RNG state
         // and the three v8 bytes per player, retaining the v7 co-op fields.
         const current = write();
-        assert.equal(current[8], 9);
+        assert.equal(current[8], 10);
         const bytes = current.slice(0, -4 - 3 * save.playerDb.size);
         bytes[8] = 7;
         return bytes;

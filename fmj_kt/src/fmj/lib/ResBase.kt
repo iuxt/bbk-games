@@ -40,6 +40,17 @@ abstract class ResBase {
             return buf.gbkString(start, i)
         }
 
+        // 定长字段允许刚好写满，也可能由 FF 填充。不可把下一字段当作字符串的一部分。
+        // 残缺的 GBK 字符解码成 U+FFFD 后不能写回 GBK 存档或点阵字体。
+        fun getFieldString(buf: ByteArray, start: Int, end: Int): String {
+            val limit = minOf(buf.size, end)
+            if (start >= limit) return ""
+            var stop = start
+            while (stop < limit && buf[stop].toInt() != 0) stop++
+            while (stop > start && buf[stop - 1].toInt() == -1) stop--
+            return buf.gbkString(start, stop - start).replace('\uFFFD', '?')
+        }
+
         /**
          * 两字节无符号整型
          * @param buf

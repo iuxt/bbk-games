@@ -1,9 +1,10 @@
 "use strict";
 
-const CACHE_VERSION = "bbk-games-v6";
+const CACHE_VERSION = "bbk-games-v7";
 const SHELL_CACHE = CACHE_VERSION + "-shell";
 const RUNTIME_CACHE = CACHE_VERSION + "-runtime";
 const CACHE_NAMES = new Set([SHELL_CACHE, RUNTIME_CACHE]);
+const GAME_ROOTS = ["/rpg/", "/sanguobaye/", "/mota/", "/eebbk/"];
 
 // 只预缓存轻量应用外壳。大型引擎、固件和 ROM 在真正使用后缓存，
 // 避免用户只看首页就下载一百多 MB 的游戏数据。
@@ -23,10 +24,7 @@ const APP_SHELL = [
     "/css/portal.css?v=4",
     "/js/pwa.js",
     "/js/game-page.js",
-    "/rpg/index.html",
-    "/sanguobaye/index.html",
-    "/mota/index.html",
-    "/eebbk/index.html"
+    ...GAME_ROOTS.map(function (root) { return root + "index.html"; })
 ];
 
 self.addEventListener("install", function (event) {
@@ -89,7 +87,16 @@ function networkFirst(request) {
         .catch(function () {
             return matchCached(request).then(function (cached) {
                 if (cached) return cached;
-                if (request.mode === "navigate") return matchCached("/index.html");
+                if (request.mode === "navigate") {
+                    // manifest 快捷方式使用目录 URL，预缓存使用明确的 index.html。
+                    var path = new URL(request.url).pathname;
+                    if (GAME_ROOTS.includes(path)) {
+                        return matchCached(path + "index.html").then(function (entry) {
+                            return entry || matchCached("/index.html");
+                        });
+                    }
+                    return matchCached("/index.html");
+                }
                 return Response.error();
             });
         });

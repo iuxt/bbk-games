@@ -15,9 +15,9 @@ object ScriptResources {
     var globalEvents = BooleanArray(2401)
 
     /**
-     * 全局变量0-199,局部变量200-239,扩展变量240-799
+     * 全局变量0-199,局部变量200-239,脚本用无符号 16 位寻址（如《牛妞历险记》的 999）
      */
-    var variables = IntArray(800)
+    val variables = IntArray(1 shl 16)
     
     /**
      * 宝箱位置到事件ID的映射表
@@ -86,9 +86,7 @@ object ScriptResources {
             variables[i] = 0
         }
         // 初始化扩展变量区域
-        for (i in 240..799) {
-            variables[i] = 0
-        }
+        variables.fill(0, 240)
     }
 
     /**
@@ -166,10 +164,23 @@ object ScriptResources {
         for (i in 0..239) {
             out.writeInt(variables[i])
         }
+        // v10 追加非零扩展变量。保留带符号值，不为每个空地址写入数据。
+        var count = 0
+        for (i in 240 until variables.size) if (variables[i] != 0) ++count
+        out.writeInt(count)
+        for (i in 240 until variables.size) if (variables[i] != 0) {
+            out.writeInt(i)
+            out.writeLong(variables[i].toLong())
+        }
     }
-    
 
     fun read(coder: ObjectInput) {
+        readInto(coder, globalEvents, variables)
+        boxEventMapping.clear()
+        initBoxMappingFromJS()
+    }
+
+    internal fun readInto(coder: ObjectInput, globalEvents: BooleanArray, variables: IntArray) {
         // 读全局事件
         for (i in 1..2400) {
             globalEvents[i] = coder.readBoolean()
@@ -180,13 +191,17 @@ object ScriptResources {
             variables[i] = coder.readInt()
         }
         // 扩展变量区域初始化为0
-        for (i in 240..799) {
-            variables[i] = 0
+        variables.fill(0, 240)
+
+        if (coder.version >= 10) {
+            var previous = 239
+            repeat(coder.readInt()) {
+                val address = coder.readInt()
+                require(address > previous && address < variables.size) { "无效的剧情变量地址" }
+                variables[address] = coder.readLong().toInt()
+                previous = address
+            }
         }
-        
-        // 清空宝箱映射，然后从JS加载
-        boxEventMapping.clear()
-        initBoxMappingFromJS()
     }
     
     /**

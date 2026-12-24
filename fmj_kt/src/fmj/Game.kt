@@ -50,6 +50,7 @@ class MainGame: Game {
         // 4988 模拟器冷启动直接载入 GAM 时，RTC 秒寄存器 $0234 初始为零。
         CombatRandom.restore(0)
 
+        sysSetSaveValidator { hex -> SaveLoadGame.validate(this, hex) }
         listenUIEvents()
         val scr = ScreenAnimation(this, 247)
         screenStack.pushScreen(scr)

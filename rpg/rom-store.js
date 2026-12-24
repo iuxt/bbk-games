@@ -71,48 +71,63 @@
             return bytes.buffer;
         }
 
-        async function load(catalog) {
+        // 所有共享选择项都在第一次 await 之前读取。运行中的页面只使用这个会话。
+        async function loadSession(catalog) {
             var catalogId = read("gameRomId");
-            var id = read("gameRomStorageId") || catalogId;
+            var storedId = read("gameRomStorageId");
             var legacy = read("gameRom");
+            var name = read("gameRomName");
+            var id = catalogId || storedId || (legacy && String(legacy.length));
+            function stillSelected() {
+                return read("gameRomId") === catalogId && read("gameRomStorageId") === storedId &&
+                    read("gameRom") === legacy;
+            }
+            function session(bytes) {
+                return { id: id, name: name || id, bytes: bytes };
+            }
             if (catalogId) {
                 try {
                     // 只有内置游戏需要等目录。旧版离线目录仍按存档 ID 查找缓存。
                     var games = await catalog || [];
                     var game = games.find(function (item) { return item.id === catalogId; });
                     if (game && game.unsupported) throw new Error(game.unsupported);
+                    if (game) name = game.name;
                     var gam = game && game.gam;
                     var file = gam || (game && game.file) || catalogId + ".lib";
                     var response = await options.fetch((gam ? "../eebbk/roms/" : "roms/") + encodeURIComponent(file));
                     if (!response.ok) throw new Error("ROM 下载失败，请检查网络后重试。");
                     var bytes = await response.arrayBuffer();
                     if (gam) bytes = options.extractLibFromGam(bytes).buffer;
-                    try { storage.removeItem("gameRom"); } catch (_) {}
-                    return bytes;
+                    try { if (legacy && stillSelected()) storage.removeItem("gameRom"); } catch (_) {}
+                    return session(bytes);
                 } catch (error) {
                     // 老用户首次离线升级时仍可使用尚未进入 HTTP/离线缓存的 ROM。
-                    if (legacy && !(game && (game.unsupported || game.gam))) return decodeLegacy(legacy);
+                    if (legacy && !(game && (game.unsupported || game.gam))) return session(decodeLegacy(legacy));
                     throw error;
                 }
             }
             if (!id && !legacy) return null;
             try {
-                if (id) {
+                if (storedId) {
                     var saved = await localRom(id);
-                    if (saved) return saved;
+                    if (saved) return session(saved);
                 }
                 if (!legacy) throw new Error("本地 ROM 不存在，请重新导入文件。");
                 var migrated = decodeLegacy(legacy);
                 // 最早版本按 hex 长度隔离存档，迁移时沿用该标识。
-                id = id || String(legacy.length);
                 await localRom(id, migrated);
-                select(id, "", read("gameRomName"));
-                return migrated;
+                if (stillSelected()) select(id, "", name);
+                return session(migrated);
             } catch (error) {
                 if (!legacy) throw error;
                 console.warn("旧版 ROM 暂未迁移，保留原数据:", error);
-                return decodeLegacy(legacy);
+                return session(decodeLegacy(legacy));
             }
+        }
+
+        async function load(catalog) {
+            var session = await loadSession(catalog);
+            return session && session.bytes;
         }
 
         async function save(buffer, id, catalogId, name) {
@@ -120,7 +135,7 @@
             select(id, catalogId, name);
         }
 
-        return { load: load, save: save };
+        return { load: load, loadSession: loadSession, save: save };
     }
 
     global.BBKRomStore = { create: create };

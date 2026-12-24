@@ -257,7 +257,7 @@ class Player : FightingCharacter(), Coder {
         val magicChainId = buf[offset + 0x17].toInt() and 0xff
         magicChain = DatLib.getMlr(1, magicChainId, true)
         magicChain?.learnNum = buf[offset + 9].toInt() and 0xff
-        name = getString(buf, offset + 0x0a)
+        name = getFieldString(buf, offset + 0x0a, offset + 0x16)
         level = buf[offset + 0x20].toInt() and 0xff
         coopMagicIndex = buf[offset + 0x23].toInt() and 255
         maxHP = get2BytesInt(buf, offset + 0x26)

@@ -3,7 +3,7 @@ package fmj.scene
 import fmj.characters.NPC
 import fmj.characters.Player
 import fmj.characters.SceneObj
-import fmj.characters.WalkingSprite
+import fmj.goods.GoodsManage
 import fmj.combat.Combat
 import fmj.combat.CombatRandom
 import fmj.lib.DatLib
@@ -11,7 +11,9 @@ import fmj.script.ScriptProcess
 import fmj.views.Game
 import fmj.DebugLogger
 import fmj.config.GameSettings
-import graphics.Point
+import fmj.script.ScriptResources
+import java.ObjectInputStream
+import java.hexDecode
 import java.ObjectInput
 import java.ObjectOutput
 import java.readArray
@@ -19,8 +21,9 @@ import java.writeArray
 import kotlin.sequences.sequence
 
 object SaveLoadGame {
-    const val magicNum = 0x67736176
-    const val version = 9
+    // 旧版写入 0x67736176，但 writeInt 始终只保留低 16 位。
+    const val magicNum = 0x6176
+    const val version = 10
 
     /**
      * 是否开始新游戏
@@ -161,122 +164,95 @@ object SaveLoadGame {
         out.writeLong(CombatRandom.state.toLong())
     }
 
-    fun read(game: Game, coder: ObjectInput): Boolean {
-        DebugLogger.SaveLoad.loadStarted(-1)
-        
-        SceneName = coder.readString()
-        DebugLogger.info(DebugLogger.Tags.SAVE_LOAD, "LoadOperation", 
-            "开始读取存档场景: $SceneName")
-            
-        var actorNum = coder.readInt()
-        val playerIds = sequence {
-            while (actorNum-- > 0)
-                yield(coder.readInt())
-        }.toList()
+    // 在临时角色、背包和剧情变量上完整试读。导入和槽位预览不修改运行中的游戏。
+    fun validate(game: Game, hex: String): Boolean {
+        if (hex.isEmpty() || hex.length % 2 != 0 || !hex.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) return false
+        return try {
+            val input = ObjectInputStream(null, hexDecode(hex))
+            if (!readData(game, input, false)) return false
+            ScriptResources.readInto(input, BooleanArray(ScriptResources.globalEvents.size),
+                    IntArray(ScriptResources.variables.size))
+            input.remaining == 0
+        } catch (error: Throwable) {
+            println("存档校验失败: $error")
+            false
+        }
+    }
 
-        val m = coder.readInt()
-        val version = if (m == magicNum) {
-            0
-        } else {
-            coder.readInt()
-        }
-        if (version < 4) {
-            DebugLogger.error(DebugLogger.Tags.SAVE_LOAD, "LoadError", 
-                "不兼容的存档版本: $version")
-            game.showMessage("不兼容的存档版本")
-            return false
-        }
+    fun read(game: Game, coder: ObjectInput): Boolean = readData(game, coder, true)
+
+    private fun readData(game: Game, coder: ObjectInput, apply: Boolean): Boolean {
+        val name = coder.readString()
+        val actorNum = coder.readInt()
+        if (actorNum > 26) return false
+        val playerIds = List(actorNum) { coder.readInt() }
+        if (coder.readInt() != magicNum) return false
+        val version = coder.readInt()
+        if (version !in 4..SaveLoadGame.version) return false
         coder.version = version
-        MapType = if (version == 0) {
-            m
-        } else {
-            coder.readInt()
-        }
-        MapIndex = coder.readInt()
-        MapScreenX = coder.readInt()
-        MapScreenY = coder.readInt()
-        ScriptType = coder.readInt()
-        ScriptIndex = coder.readInt()
-        
-        // 🔧 检查并修正异常的屏幕位置坐标
-        val originalScreenX = MapScreenX
-        val originalScreenY = MapScreenY
-        
-        // 修正负数或过大的屏幕坐标（回退到 9×6 视口的玩家锚点 (4,3)，
-        // 与存档侧的修正一致；上游 H5 曾用 19×12 视口的"中心"(9,5)）
-        if (MapScreenX < 0 || MapScreenX > 1000) {
-            MapScreenX = 4  // 使用默认的安全位置
-            DebugLogger.warn(DebugLogger.Tags.SAVE_LOAD, "FixScreenPos",
-                "修正异常的MapScreenX: $originalScreenX -> $MapScreenX")
-        }
 
-        if (MapScreenY < 0 || MapScreenY > 1000) {
-            MapScreenY = 3  // 使用默认的安全位置
-            DebugLogger.warn(DebugLogger.Tags.SAVE_LOAD, "FixScreenPos",
-                "修正异常的MapScreenY: $originalScreenY -> $MapScreenY")
-        }
-        
-        DebugLogger.debug(DebugLogger.Tags.SAVE_LOAD, "LoadMapInfo", 
-            "地图信息 - 类型: $MapType, 索引: $MapIndex, 屏幕位置: ($MapScreenX, $MapScreenY)")
-            
-        if (version >= 2) {
-            GameSettings.allowMiss = coder.readBoolean()
-            allowTossArm = coder.readBoolean()
-        } else {
-            GameSettings.allowMiss = false
-            allowTossArm = true
-        }
-        scriptProcess = game.vm.loadScript(SaveLoadGame.ScriptType, SaveLoadGame.ScriptIndex)
-        scriptProcess?.decode(coder)
+        val mapType = coder.readInt()
+        val mapIndex = coder.readInt()
+        val screenX = coder.readInt()
+        val screenY = coder.readInt()
+        val scriptType = coder.readInt()
+        val scriptIndex = coder.readInt()
+        val miss = coder.readBoolean()
+        val toss = coder.readBoolean()
+        val process = game.vm.loadScript(scriptType, scriptIndex)
+        if (!apply && (process.getCommandsSize() == 0 ||
+            DatLib.getRes(DatLib.ResType.MAP, mapType, mapIndex, true) == null)) return false
+        process?.decode(coder)
 
         val size = coder.readInt()
-        playerDb.clear()
-        for (i in 0 until size) {
-            val p = Player()
-            p.decode(coder)
-            playerDb.add(p)
-        }
-
-        game.playerList.clear()
-        game.playerList.addAll(
-                playerIds.map {
-                    getPlayerByIndex(it)
-                }.filterNotNull()
-        )
-
-        Player.sMoney = if (coder.version >= 5) {
-            coder.readLong().toInt()
-        } else {
-            coder.readInt()
-        }
-        Player.sGoodsList.read(coder)
-
-        // 读取NPC数据前记录
-        DebugLogger.info(DebugLogger.Tags.SAVE_LOAD, "LoadNPCs", 
-            "开始恢复NPC数据...")
-            
-        NpcObjs = readArray(coder) {
-            val type = it.readByte()
-            val npc =
-                    when (type.toInt()) {
-                        0, 1 -> NPC()
-                        2 -> SceneObj()
-                        else -> throw Error("Bad obj type: $type")
-                    }
-            if (type.toInt() != 0) {
-                npc.decode(it)
+        if (size > 26) return false
+        val players = MutableList(size) { Player().apply { decode(coder) } }
+        val party = playerIds.map { id -> players.find { it.index == id } ?: return false }
+        val money = if (version >= 5) coder.readLong().toInt() else coder.readInt()
+        val bag = GoodsManage()
+        bag.read(coder)
+        val npcs = readArray(coder) {
+            val type = it.readByte().toInt()
+            val npc = when (type) {
+                0, 1 -> NPC()
+                2 -> SceneObj()
+                else -> throw Error("Bad obj type: $type")
             }
+            if (type != 0) npc.decode(it)
             npc
         }
+        if (npcs.size > 41) return false
+        if (apply) {
+            SceneName = name
+            MapType = mapType
+            MapIndex = mapIndex
+            MapScreenX = if (screenX <= 1000) screenX else 4
+            MapScreenY = if (screenY <= 1000) screenY else 3
+            ScriptType = scriptType
+            ScriptIndex = scriptIndex
+            GameSettings.allowMiss = miss
+            allowTossArm = toss
+            scriptProcess = process
+            playerDb = players
+            game.playerList.clear()
+            game.playerList.addAll(party)
+            Player.sMoney = money
+            Player.sGoodsList.mEquipList = bag.mEquipList
+            Player.sGoodsList.mGoodsList = bag.mGoodsList
+            NpcObjs = npcs
+        }
 
-        Combat.read(game, coder)
-        if (version >= 7) for (p in playerDb) p.coopMagicIndex = coder.readInt()
-        if (version >= 8) for (p in playerDb) {
+        Combat.read(game, coder, apply)
+        if (version >= 7) for (p in players) p.coopMagicIndex = coder.readInt()
+        if (version >= 8) for (p in players) {
             p.wrappedNextExp = if (coder.readBoolean()) coder.readInt() else null
             p.turnHpAdjustment = coder.readByte().toInt() and 255
             p.turnMpAdjustment = coder.readByte().toInt() and 255
         }
-        if (version >= 9) CombatRandom.restore(coder.readLong().toInt())
+        if (version >= 9) {
+            val randomState = coder.readLong().toInt()
+            if (apply) CombatRandom.restore(randomState)
+        }
         return true
     }
 }

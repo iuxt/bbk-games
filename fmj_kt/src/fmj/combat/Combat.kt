@@ -689,7 +689,7 @@ class Combat private constructor(override val parent: GameNode) : BaseScreen, Co
         
         // 安全获取魔法列表
         val magics = try {
-            monster.magicChain?.getAllLearntMagics(true)?.filter {
+            monster.magicChain?.getAllLearntMagics()?.filter {
                 try {
                     it.costMp <= monster.mp
                 } catch (e: Exception) {
@@ -867,7 +867,12 @@ class Combat private constructor(override val parent: GameNode) : BaseScreen, Co
         object Defend : Command()
         class Coop(val leaderId: Int, val target: Int) : Command()
         class Attack(val target: Int) : Command()
-        class Spell(val magic: BaseMagic, val offensive: Boolean, val target: Int?) : Command()
+        class Spell(magic: BaseMagic, val offensive: Boolean, val target: Int?) : Command() {
+            private val id = magic.resourceId
+            // 手动构造的法术没有索引，只有仍在已学列表中的原对象可以重放。
+            private val unindexed = magic.takeIf { id == null }
+            fun matches(other: BaseMagic) = if (id != null) other.resourceId == id else other === unindexed
+        }
         class Item(goods: BaseGoods, val thrown: Boolean, val target: Int?) : Command() {
             val type = goods.type
             val index = goods.index
@@ -921,7 +926,8 @@ class Combat private constructor(override val parent: GameNode) : BaseScreen, Co
         when (command) {
             Command.Defend -> return ActionDefend(player)
             is Command.Spell -> {
-                val magic = command.magic
+                // 跨战斗保留阵位指令，但离队、换人后须按当前队员已学法术重新查找。
+                val magic = player.getAllMagics().firstOrNull(command::matches) ?: return null
                 if (player.isSealed || player.mp < magic.costMp) return null
                 if (command.offensive) {
                     return if (command.target == null) ActionMagicAttackAll(player, mMonsterList, magic as MagicAttack)
@@ -1056,14 +1062,15 @@ class Combat private constructor(override val parent: GameNode) : BaseScreen, Co
             }
         }
 
-        fun read(parent: GameNode, coder: ObjectInput) {
-            sIsEnable = coder.readBoolean()
-            if (sIsEnable) {
+        fun read(parent: GameNode, coder: ObjectInput, apply: Boolean) {
+            val enabled = coder.readBoolean()
+            if (apply) sIsEnable = enabled
+            if (enabled) {
                 val monsterType = coder.readIntArray()
                 val scrb = coder.readInt()
                 val scrl = coder.readInt()
                 val scrr = coder.readInt()
-                InitFight(parent, monsterType, scrb, scrl, scrr)
+                if (apply) InitFight(parent, monsterType, scrb, scrl, scrr)
             }
         }
 
@@ -1110,6 +1117,12 @@ class Combat private constructor(override val parent: GameNode) : BaseScreen, Co
 
             instance.mLossAddr = lossto
             instance.mWinAddr = winto
+            // 脚本将在 EnterFight 返回后暂停，下一帧借助正常退出流程恢复脚本。
+            // 缺失全部怪物资源走失败分支，确有怪物但均为零血走胜利分支，均不发奖励。
+            if (instance.isAllMonsterDead) {
+                instance.mIsWin = instance.mMonsterList.isNotEmpty()
+                instance.mCombatState = CombatState.Exit
+            }
         }
 
         private fun prepareForNewCombat(combat: Combat) {
@@ -1161,7 +1174,7 @@ class Combat private constructor(override val parent: GameNode) : BaseScreen, Co
             }
 
             // 洛特传奇等改版有填充为 FF 的空怪物记录。不要进入空战斗或重抽随机数。
-            if (instance.mMonsterList.isEmpty()) {
+            if (instance.mMonsterList.none { it.maxHP > 0 }) {
                 sIsFighting = false
                 return false
             }

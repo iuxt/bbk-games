@@ -68116,8 +68116,10 @@
       return game.rom;
     }
   }
-  var gameRom = global.BBKRomHex || localStorage.getItem("gameRom");
-  var gameRomId = localStorage.getItem("gameRomStorageId") || localStorage.getItem("gameRomId");
+  var gameRom = global.BBKRomHex ?? localStorage.getItem("gameRom");
+  var gameRomId = global.BBKRomSession === undefined
+    ? localStorage.getItem("gameRomStorageId") || localStorage.getItem("gameRomId")
+    : global.BBKRomSession && global.BBKRomSession.id;
   var gameRomLength = gameRomId || (gameRom ? gameRom.length : 1114112);
   localStorage.setItem("gameRomKey", gameRomLength);
   function getRomKey(path) {
@@ -68130,11 +68132,14 @@
   for (var key in [ 0, 1, 2 ]) {
     var currentKey = "sav/gamesave" + key;
     var sav = localStorage.getItem(currentKey);
-    if (sav) {
+    if (gameRom && sav && !localStorage.getItem(getRomKey(currentKey))) {
       localStorage[getRomKey(currentKey)] = sav;
       localStorage.removeItem(currentKey);
     }
   }
+  global.sysSetSaveValidator = function(validate) {
+    global.BBKValidateSave = validate;
+  };
   global.sysStorageGet = function(path) {
     return getStorage(path)[getRomKey(path)];
   };
@@ -68171,6 +68176,7 @@
   global.sysAddKeyDownListener = function(callback, suppressArrowRepeat) {
     game.toggleAutoWalk = function() { call(callback, KEY_SPACE); };
     document.body.onkeydown = function(e) {
+      if (global.BBKSimulator && !global.BBKSimulator.acceptsGameKey(e)) return;
       if (dialogPaused || (e.repeat && e.keyCode === 27 && !pressedGameKeys.has(e.keyCode))) return;
       pressedGameKeys.add(e.keyCode);
       var key = transCode(e.keyCode);
@@ -68290,7 +68296,7 @@
   game.rom["GAME.ROM"] = "";
 })(window);
 
-var gameRom = window.BBKRomHex || window.localStorage.getItem("gameRom");
+var gameRom = window.BBKRomHex ?? window.localStorage.getItem("gameRom");
 
 if (gameRom) {
   game.rom["GAME.ROM"] = gameRom;
@@ -68387,11 +68393,12 @@ window["game.core"] = function(_, Typescript) {
   var toBoolean = Typescript.typescript.text.toBoolean_5cw0du$;
   var trimIndent = Typescript.typescript.text.trimIndent_pdl1vz$;
   var last = Typescript.typescript.collections.last_us0mfu$;
+  var unboxChar = Typescript.unboxChar;
   var maxOrNull = Typescript.typescript.collections.maxOrNull_exjks8$;
   var toMutableList_1 = Typescript.typescript.collections.toMutableList_964n91$;
   var toByteArray = Typescript.typescript.collections.toByteArray_kdx1v$;
+  var toBoxedChar = Typescript.toBoxedChar;
   var iterator = Typescript.typescript.text.iterator_gw00vp$;
-  var unboxChar = Typescript.unboxChar;
   var Throwable = Error;
   var minOrNull = Typescript.typescript.collections.minOrNull_exjks8$;
   var reversed_0 = Typescript.typescript.collections.reversed_7wnvza$;
@@ -68405,37 +68412,37 @@ window["game.core"] = function(_, Typescript) {
   var HashMap_init = Typescript.typescript.collections.HashMap_init_bwtc7$;
   var distinct = Typescript.typescript.collections.distinct_7wnvza$;
   var sorted = Typescript.typescript.collections.sorted_exjks8$;
+  var replace = Typescript.typescript.text.replace_r2fvfm$;
   var toShort = Typescript.toShort;
+  var IllegalArgumentException_init = Typescript.typescript.IllegalArgumentException_init_pdl1vj$;
   var firstOrNull_0 = Typescript.typescript.collections.firstOrNull_us0mfu$;
   var getOrNull_0 = Typescript.typescript.collections.getOrNull_mrm5p$;
   var getOrNull_1 = Typescript.typescript.collections.getOrNull_8ujjk8$;
   var get_indices_2 = Typescript.typescript.collections.get_indices_m7z4lg$;
   var step = Typescript.typescript.ranges.step_xsgg7u$;
-  var copyOfRange = Typescript.typescript.collections.copyOfRange_ietg8x$;
   var singleOrNull = Typescript.typescript.collections.singleOrNull_2p1efm$;
   var filterNotNull_0 = Typescript.typescript.collections.filterNotNull_m3lr2h$;
   var round = Typescript.typescript.math.round_14dthe$;
   var filterNotNull_1 = Typescript.typescript.sequences.filterNotNull_q2m9h7$;
   var toMutableList_2 = Typescript.typescript.sequences.toMutableList_veqyi0$;
-  var toList_0 = Typescript.typescript.sequences.toList_veqyi0$;
+  var CharRange = Typescript.typescript.ranges.CharRange;
   var Pair = Typescript.typescript.Pair;
-  var replace = Typescript.typescript.text.replace_680rmw$;
+  var replace_0 = Typescript.typescript.text.replace_680rmw$;
   var printStackTrace = Typescript.typescript.printStackTrace_dbl4o4$;
   var startsWith = Typescript.typescript.text.startsWith_7epoxm$;
   var sortedWith = Typescript.typescript.collections.sortedWith_eknfly$;
   var eachCount = Typescript.typescript.collections.eachCount_kji7v9$;
   var Grouping = Typescript.typescript.collections.Grouping;
+  var fill = Typescript.typescript.collections.fill_tpuxuu$;
   var defineInlineFunction = Typescript.defineInlineFunction;
   var HashMap_init_0 = Typescript.typescript.collections.HashMap_init_q3lmfv$;
   var L400 = Typescript.Long.fromInt(400);
   var L300 = Typescript.Long.fromInt(300);
-  var toBoxedChar = Typescript.toBoxedChar;
   var NotImplementedError = Typescript.typescript.NotImplementedError;
   var L50 = Typescript.Long.fromInt(50);
   var L20 = Typescript.Long.fromInt(20);
   var split_0 = Typescript.typescript.text.split_o64adg$;
   var trim = Typescript.typescript.text.trim_gw00vp$;
-  var IllegalArgumentException_init = Typescript.typescript.IllegalArgumentException_init_pdl1vj$;
   var last_0 = Typescript.typescript.collections.last_2p1efm$;
   var sliceArray_0 = Typescript.typescript.collections.sliceArray_dww5cs$;
   var toTypedArray = Typescript.typescript.collections.toTypedArray_964n91$;
@@ -68443,9 +68450,8 @@ window["game.core"] = function(_, Typescript) {
   var slice = Typescript.typescript.collections.slice_dww5cs$;
   var toByteArray_0 = Typescript.typescript.collections.toByteArray_vn5r1x$;
   var MutableList = Typescript.typescript.collections.MutableList;
-  var CharRange = Typescript.typescript.ranges.CharRange;
   var joinToString_0 = Typescript.typescript.collections.joinToString_s78119$;
-  var toList_1 = Typescript.typescript.collections.toList_964n91$;
+  var toList_0 = Typescript.typescript.collections.toList_964n91$;
   DebugLogger$Level.prototype = Object.create(Enum.prototype);
   DebugLogger$Level.prototype.constructor = DebugLogger$Level;
   ScreenViewType.prototype = Object.create(Enum.prototype);
@@ -69242,10 +69248,16 @@ window["game.core"] = function(_, Typescript) {
       return Combat$Companion_getInstance();
     }
   });
+  function MainGame$start$lambda(this$MainGame) {
+    return function (hex) {
+      return SaveLoadGame_getInstance().validate_8a793l$(this$MainGame, hex);
+    };
+  }
   MainGame.prototype.start = function () {
     this.setupGlobalWindow_0();
     GameSettings_getInstance().initialize();
     CombatRandom_getInstance().restore(0);
+    sysSetSaveValidator(MainGame$start$lambda(this));
     this.listenUIEvents();
     var scr = new ScreenAnimation(this, 247);
     this.screenStack_0.pushScreen_2o7n0o$(scr);
@@ -70421,6 +70433,20 @@ window["game.core"] = function(_, Typescript) {
       this.currentMp_jzq376$_0 = JsMath.max(0, b);
     }
   });
+  FightingCharacter.prototype.adjustEquipmentHp_6xvm5r$ = function (previousMax, previousHp) {
+    if (this.maxHP < previousMax || previousHp <= this.maxHP) {
+      var b = this.maxHP;
+      this.hp = JsMath.min(previousHp, b);
+      return;
+    }
+    var previousMode = this.rawStatWrite;
+    this.rawStatWrite = true;
+    try {
+      this.hp = previousHp;
+    }finally {
+      this.rawStatWrite = previousMode;
+    }
+  };
   FightingCharacter.prototype.adjustEquipmentMp_6xvm5r$ = function (previousMax, previousMp) {
     if (previousMp === void 0)
       previousMp = this.mp;
@@ -71116,7 +71142,7 @@ window["game.core"] = function(_, Typescript) {
     this.addBuff_vux9f0$(buf[offset + 3 | 0] & 255);
     var round = buf[offset + 23 | 0] & 255;
     this.atbuff.addBuff_vux9f0$(buf[offset + 4 | 0] & 255, round);
-    this.name = ResBase$Companion_getInstance().getString_ir89t6$(buf, offset + 6 | 0);
+    this.name = ResBase$Companion_getInstance().getFieldString_mj6st8$(buf, offset + 6 | 0, offset + 18 | 0);
     this.level = buf[offset + 18 | 0] & 255;
     this.maxHP = ResBase$Companion_getInstance().get2BytesInt_ir89t6$(buf, offset + 24 | 0);
     this.hp = ResBase$Companion_getInstance().get2BytesInt_ir89t6$(buf, offset + 26 | 0);
@@ -71604,7 +71630,7 @@ window["game.core"] = function(_, Typescript) {
     var magicChainId = buf[offset + 23 | 0] & 255;
     this.magicChain = DatLib$Companion_getInstance().getMlr_ydzd23$(1, magicChainId, true);
     (tmp$_0 = this.magicChain) != null ? (tmp$_0.learnNum = buf[offset + 9 | 0] & 255) : null;
-    this.name = ResBase$Companion_getInstance().getString_ir89t6$(buf, offset + 10 | 0);
+    this.name = ResBase$Companion_getInstance().getFieldString_mj6st8$(buf, offset + 10 | 0, offset + 22 | 0);
     this.level = buf[offset + 32 | 0] & 255;
     this.coopMagicIndex = buf[offset + 35 | 0] & 255;
     this.maxHP = ResBase$Companion_getInstance().get2BytesInt_ir89t6$(buf, offset + 38 | 0);
@@ -73656,7 +73682,7 @@ window["game.core"] = function(_, Typescript) {
     var iq = monster.mIQ / 100.0;
     try {
       var tmp$_3;
-      if ((tmp$_0 = (tmp$ = monster.magicChain) != null ? tmp$.getAllLearntMagics_6taknv$(true) : null) != null) {
+      if ((tmp$_0 = (tmp$ = monster.magicChain) != null ? tmp$.getAllLearntMagics() : null) != null) {
         var destination = ArrayList_init();
         var tmp$_4;
         tmp$_4 = tmp$_0.iterator();
@@ -74012,10 +74038,14 @@ window["game.core"] = function(_, Typescript) {
   };
   function Combat$Command$Spell(magic, offensive, target) {
     Combat$Command.call(this);
-    this.magic = magic;
     this.offensive = offensive;
     this.target = target;
+    this.id_0 = magic.resourceId_8be2vx$;
+    this.unindexed_0 = this.id_0 == null ? magic : null;
   }
+  Combat$Command$Spell.prototype.matches_3fncnk$ = function (other) {
+    return this.id_0 != null ? equals(other.resourceId_8be2vx$, this.id_0) : other === this.unindexed_0;
+  };
   Combat$Command$Spell.$metadata$ = {
     kind: Kind_CLASS,
     simpleName: 'Spell',
@@ -74186,53 +74216,75 @@ window["game.core"] = function(_, Typescript) {
     return coop;
   };
   Combat.prototype.repeatAction_0 = function (player, command, fallback) {
-    var tmp$, tmp$_0, tmp$_1, tmp$_2, tmp$_3, tmp$_4, tmp$_5;
+    var tmp$, tmp$_0, tmp$_1, tmp$_2, tmp$_3, tmp$_4, tmp$_5, tmp$_6;
     if (equals(command, Combat$Command$Defend_getInstance()))
       return new ActionDefend(player);
     else if (Typescript.isType(command, Combat$Command$Spell)) {
-      var magic = command.magic;
+      var $receiver = player.getAllMagics();
+      var predicate = getCallableRef('matches', function ($receiver, p1) {
+        return $receiver.matches_3fncnk$(p1);
+      }.bind(null, command));
+      var firstOrNull$result;
+      firstOrNull$break: do {
+        var tmp$_7;
+        tmp$_7 = $receiver.iterator();
+        while (tmp$_7.hasNext()) {
+          var element = tmp$_7.next();
+          if (predicate(element)) {
+            firstOrNull$result = element;
+            break firstOrNull$break;
+          }
+        }
+        firstOrNull$result = null;
+      }
+       while (false);
+      tmp$ = firstOrNull$result;
+      if (tmp$ == null) {
+        return null;
+      }
+      var magic = tmp$;
       if (player.isSealed || player.mp < magic.costMp)
         return null;
       if (command.offensive) {
         if (command.target == null) {
-          tmp$_0 = new ActionMagicAttackAll(player, this.mMonsterList_0, Typescript.isType(tmp$ = magic, MagicAttack) ? tmp$ : throwCCE());
+          tmp$_1 = new ActionMagicAttackAll(player, this.mMonsterList_0, Typescript.isType(tmp$_0 = magic, MagicAttack) ? tmp$_0 : throwCCE());
         } else
-          tmp$_0 = new ActionMagicAttackOne(player, this.repeatEnemy_0(command.target, fallback), magic, this.mMonsterList_0);
-        return tmp$_0;
+          tmp$_1 = new ActionMagicAttackOne(player, this.repeatEnemy_0(command.target, fallback), magic, this.mMonsterList_0);
+        return tmp$_1;
       }
       if (command.target == null)
-        tmp$_2 = new ActionMagicHelpAll(player, this.mPlayerList_0, magic);
+        tmp$_3 = new ActionMagicHelpAll(player, this.mPlayerList_0, magic);
       else {
-        tmp$_1 = this.repeatAlly_0(command.target, Typescript.isType(magic, MagicAuxiliary));
-        if (tmp$_1 == null) {
+        tmp$_2 = this.repeatAlly_0(command.target, Typescript.isType(magic, MagicAuxiliary));
+        if (tmp$_2 == null) {
           return null;
         }
-        tmp$_2 = new ActionMagicHelpOne(player, tmp$_1, magic, this.mPlayerList_0);
+        tmp$_3 = new ActionMagicHelpOne(player, tmp$_2, magic, this.mPlayerList_0);
       }
-      return tmp$_2;
+      return tmp$_3;
     } else if (Typescript.isType(command, Combat$Command$Item)) {
       var bag = Player$Companion_getInstance().sGoodsList;
-      tmp$_3 = bag.getGoods_vux9f0$(command.type, command.index);
-      if (tmp$_3 == null) {
+      tmp$_4 = bag.getGoods_vux9f0$(command.type, command.index);
+      if (tmp$_4 == null) {
         return null;
       }
-      var item = tmp$_3;
+      var item = tmp$_4;
       if (command.thrown) {
         if (!Typescript.isType(item, Throwable_0) || (item.type === 7 && !SaveLoadGame_getInstance().allowTossArm))
           return null;
-        tmp$_5 = command.target == null ? new ActionThrowItemAll(player, this.mMonsterList_0, item) : new ActionThrowItemOne(player, this.repeatEnemy_0(command.target, fallback), item, this.mMonsterList_0);
+        tmp$_6 = command.target == null ? new ActionThrowItemAll(player, this.mMonsterList_0, item) : new ActionThrowItemOne(player, this.repeatEnemy_0(command.target, fallback), item, this.mMonsterList_0);
       } else {
         if (command.target == null)
-          tmp$_5 = new ActionUseItemAll(player, this.mPlayerList_0, item);
+          tmp$_6 = new ActionUseItemAll(player, this.mPlayerList_0, item);
         else {
-          tmp$_4 = this.repeatAlly_0(command.target, item.type === 10);
-          if (tmp$_4 == null) {
+          tmp$_5 = this.repeatAlly_0(command.target, item.type === 10);
+          if (tmp$_5 == null) {
             return null;
           }
-          tmp$_5 = new ActionUseItemOne(player, tmp$_4, item);
+          tmp$_6 = new ActionUseItemOne(player, tmp$_5, item);
         }
       }
-      var action = tmp$_5;
+      var action = tmp$_6;
       return bag.deleteGoods_vux9f0$(item.type, item.index) ? action : null;
     } else
       return null;
@@ -74362,14 +74414,17 @@ window["game.core"] = function(_, Typescript) {
       out.writeInt_za3lpa$(instance.mScrR_0);
     }
   };
-  Combat$Companion.prototype.read_40ut0s$ = function (parent, coder) {
-    this.sIsEnable_0 = coder.readBoolean();
-    if (this.sIsEnable_0) {
+  Combat$Companion.prototype.read_qhu36t$ = function (parent, coder, apply) {
+    var enabled = coder.readBoolean();
+    if (apply)
+      this.sIsEnable_0 = enabled;
+    if (enabled) {
       var monsterType = coder.readIntArray();
       var scrb = coder.readInt();
       var scrl = coder.readInt();
       var scrr = coder.readInt();
-      this.InitFight_qk7mas$(parent, monsterType, scrb, scrl, scrr);
+      if (apply)
+        this.InitFight_qk7mas$(parent, monsterType, scrb, scrl, scrr);
     }
   };
   Combat$Companion.prototype.EnterFight_dnhp7$ = function (parent, roundMax, monstersType, scr, evtRnds, evts, lossto, winto) {
@@ -74419,6 +74474,10 @@ window["game.core"] = function(_, Typescript) {
     instance.mEventNum_0 = evts;
     instance.mLossAddr_0 = lossto;
     instance.mWinAddr_0 = winto;
+    if (instance.isAllMonsterDead_8be2vx$) {
+      instance.mIsWin_0 = !instance.mMonsterList_0.isEmpty();
+      instance.mCombatState_0 = Combat$CombatState$Exit_getInstance();
+    }
   };
   Combat$Companion.prototype.prepareForNewCombat_0 = function (combat) {
     this.sIsEnable_0 = true;
@@ -74466,7 +74525,26 @@ window["game.core"] = function(_, Typescript) {
         println('Warning: Random combat monster type mismatch - expected Monster but got ' + toString(res != null ? Typescript.getKClassFromExpression(res).simpleName : null));
       }
     }
-    if (instance.mMonsterList_0.isEmpty()) {
+    var $receiver = instance.mMonsterList_0;
+    var none$result;
+    none$break: do {
+      var tmp$_1;
+      if (Typescript.isType($receiver, Collection) && $receiver.isEmpty()) {
+        none$result = true;
+        break none$break;
+      }
+      tmp$_1 = $receiver.iterator();
+      while (tmp$_1.hasNext()) {
+        var element_0 = tmp$_1.next();
+        if (element_0.maxHP > 0) {
+          none$result = false;
+          break none$break;
+        }
+      }
+      none$result = true;
+    }
+     while (false);
+    if (none$result) {
       this.sIsFighting_0 = false;
       return false;
     }
@@ -77991,32 +78069,45 @@ window["game.core"] = function(_, Typescript) {
     this.mList_0 = mList;
     this.mOnCharacterSelectedListener_0 = mOnCharacterSelectedListener;
     this.mIgnoreDead_0 = mIgnoreDead;
-    this.mCurSel_0 = 0;
-    this.mPlayerInfoBg_0 = this.$outer.loadSafeResImage_0(2, 2);
-    var tmp$;
-    if (this.mIgnoreDead_0) {
-      tmp$ = this.mList_0.size;
-      for (var i = 0; i < tmp$; i++) {
-        if (this.mList_0.get_za3lpa$(i).isAlive) {
-          this.mCurSel_0 = i;
-          println('MenuCharacterSelect: ignoreDead=true, \u9009\u62E9\u5B58\u6D3B\u89D2\u8272 ' + i + ': ' + this.mList_0.get_za3lpa$(i).name + ' (HP: ' + this.mList_0.get_za3lpa$(i).hp + ')');
-          break;
+    var $receiver = this.mList_0;
+    var predicate = getCallableRef('canSelect', function ($receiver, p1) {
+      return $receiver.canSelect_0(p1);
+    }.bind(null, this));
+    var indexOfFirst$result;
+    indexOfFirst$break: do {
+      var tmp$;
+      var index = 0;
+      tmp$ = $receiver.iterator();
+      while (tmp$.hasNext()) {
+        var item = tmp$.next();
+        if (predicate(item)) {
+          indexOfFirst$result = index;
+          break indexOfFirst$break;
         }
+        index = index + 1 | 0;
       }
-    } else {
-      this.mCurSel_0 = 0;
-      println('MenuCharacterSelect: ignoreDead=false, \u9009\u62E9\u7B2C\u4E00\u4E2A\u89D2\u8272 ' + this.mCurSel_0 + ': ' + this.mList_0.get_za3lpa$(this.mCurSel_0).name + ' (HP: ' + this.mList_0.get_za3lpa$(this.mCurSel_0).hp + ')');
+      indexOfFirst$result = -1;
     }
+     while (false);
+    this.mCurSel_0 = indexOfFirst$result;
+    this.mPlayerInfoBg_0 = this.$outer.loadSafeResImage_0(2, 2);
   }
   Object.defineProperty(CombatUI$MenuCharacterSelect.prototype, 'parent', {
     get: function () {
       return this.parent_rqn4hf$_0;
     }
   });
+  CombatUI$MenuCharacterSelect.prototype.canSelect_0 = function (fc) {
+    return !this.mIgnoreDead_0 || fc.isAlive;
+  };
   CombatUI$MenuCharacterSelect.prototype.update_s8cxhz$ = function (delta) {
+    if (!get_indices(this.mList_0).contains_mef7kx$(this.mCurSel_0))
+      return this.popScreen();
     this.mIndicator_0.update_s8cxhz$(delta);
   };
   CombatUI$MenuCharacterSelect.prototype.draw_9in0vv$ = function (canvas) {
+    if (!get_indices(this.mList_0).contains_mef7kx$(this.mCurSel_0))
+      return;
     this.mIndicator_0.draw_2g4tob$(canvas, this.mIndicatorPos_0[this.mCurSel_0].x, this.mIndicatorPos_0[this.mCurSel_0].y);
     if (this.mIndicator_0 === this.$outer.mTargetIndicator_0 && this.mCurSel_0 < this.$outer.mPlayerList_0.size) {
       var p = this.$outer.mPlayerList_0.get_za3lpa$(this.mCurSel_0);
@@ -78031,37 +78122,33 @@ window["game.core"] = function(_, Typescript) {
       Util_getInstance().drawSmallNum_tj1hu5$(canvas, p.maxMP, 104, 83);
     }
   };
-  CombatUI$MenuCharacterSelect.prototype.selectNextTarget_0 = function () {
-    do {
-      this.mCurSel_0 = this.mCurSel_0 + 1 | 0;
-      this.mCurSel_0 = this.mCurSel_0 % this.mList_0.size;
+  CombatUI$MenuCharacterSelect.prototype.moveSelection_0 = function (step) {
+    var times = this.mList_0.size;
+    for (var index = 0; index < times; index++) {
+      this.mCurSel_0 = (this.mCurSel_0 + step + this.mList_0.size | 0) % this.mList_0.size;
+      if (this.canSelect_0(this.mList_0.get_za3lpa$(this.mCurSel_0)))
+        return;
     }
-     while (this.mIgnoreDead_0 && !this.mList_0.get_za3lpa$(this.mCurSel_0).isAlive);
-    println('MenuCharacterSelect: \u5207\u6362\u5230\u4E0B\u4E00\u4E2A\u76EE\u6807 ' + this.mCurSel_0 + ': ' + this.mList_0.get_za3lpa$(this.mCurSel_0).name + ' (HP: ' + this.mList_0.get_za3lpa$(this.mCurSel_0).hp + ') ignoreDead=' + this.mIgnoreDead_0);
-  };
-  CombatUI$MenuCharacterSelect.prototype.selectPreTarget_0 = function () {
-    do {
-      this.mCurSel_0 = this.mCurSel_0 - 1 | 0;
-      this.mCurSel_0 = (this.mCurSel_0 + this.mList_0.size | 0) % this.mList_0.size;
-    }
-     while (this.mIgnoreDead_0 && !this.mList_0.get_za3lpa$(this.mCurSel_0).isAlive);
-    println('MenuCharacterSelect: \u5207\u6362\u5230\u4E0A\u4E00\u4E2A\u76EE\u6807 ' + this.mCurSel_0 + ': ' + this.mList_0.get_za3lpa$(this.mCurSel_0).name + ' (HP: ' + this.mList_0.get_za3lpa$(this.mCurSel_0).hp + ') ignoreDead=' + this.mIgnoreDead_0);
+    this.popScreen();
   };
   CombatUI$MenuCharacterSelect.prototype.onKeyDown_za3lpa$ = function (key) {
     if (key === Global_getInstance().KEY_RIGHT) {
-      this.selectNextTarget_0();
+      this.moveSelection_0(1);
     } else if (key === Global_getInstance().KEY_LEFT) {
-      this.selectPreTarget_0();
+      this.moveSelection_0(-1);
     }
   };
   CombatUI$MenuCharacterSelect.prototype.onKeyUp_za3lpa$ = function (key) {
-    var tmp$;
+    var tmp$, tmp$_0;
     if (key === Global_getInstance().KEY_CANCEL) {
       this.popScreen();
     } else if (key === Global_getInstance().KEY_ENTER) {
-      println('MenuCharacterSelect: \u786E\u8BA4\u9009\u62E9\u89D2\u8272 ' + this.mCurSel_0 + ': ' + this.mList_0.get_za3lpa$(this.mCurSel_0).name + ' (HP: ' + this.mList_0.get_za3lpa$(this.mCurSel_0).hp + '/' + this.mList_0.get_za3lpa$(this.mCurSel_0).maxHP + ')');
+      var target = (tmp$ = getOrNull(this.mList_0, this.mCurSel_0)) != null ? getCallableRef('canSelect', function ($receiver, p1) {
+        return $receiver.canSelect_0(p1);
+      }.bind(null, this))(tmp$) ? tmp$ : null : null;
       this.popScreen();
-      (tmp$ = this.mOnCharacterSelectedListener_0) != null ? (tmp$.onCharacterSelected_qpjxya$(this.mList_0.get_za3lpa$(this.mCurSel_0)), Unit) : null;
+      if (target != null)
+        (tmp$_0 = this.mOnCharacterSelectedListener_0) != null ? (tmp$_0.onCharacterSelected_qpjxya$(target), Unit) : null;
     }
   };
   CombatUI$MenuCharacterSelect.$metadata$ = {
@@ -79009,6 +79096,8 @@ window["game.core"] = function(_, Typescript) {
     this.mGoods_0 = null;
     this.mSelIndex_0 = 0;
     this.mPage_0 = 0;
+    this.originalMaxHP_0 = this.mActor_0.maxHP;
+    this.originalHP_0 = this.mActor_0.hp;
     this.originalMaxMP_0 = this.mActor_0.maxMP;
     this.originalMP_0 = this.mActor_0.mp;
     this.originalCoopMagic_0 = this.mActor_0.coopMagicIndex;
@@ -79022,7 +79111,7 @@ window["game.core"] = function(_, Typescript) {
       this.mActor_0.takeOff_6sxnot$(goods.type, this.itemIndex_0);
     }
     this.mActor_0.putOn_sp4jd8$(goods, this.itemIndex_0);
-    this.updateMp_0();
+    this.updateResources_0();
   }
   Object.defineProperty(ScreenChgEquipment.prototype, 'parent', {
     get: function () {
@@ -79063,7 +79152,8 @@ window["game.core"] = function(_, Typescript) {
     }
     return ScreenChgEquipment$Companion_instance;
   }
-  ScreenChgEquipment.prototype.updateMp_0 = function () {
+  ScreenChgEquipment.prototype.updateResources_0 = function () {
+    this.mActor_0.adjustEquipmentHp_6xvm5r$(this.originalMaxHP_0, this.originalHP_0);
     this.mActor_0.adjustEquipmentMp_6xvm5r$(this.originalMaxMP_0, this.originalMP_0);
   };
   ScreenChgEquipment.prototype.update_s8cxhz$ = function (delta) {
@@ -79086,7 +79176,7 @@ window["game.core"] = function(_, Typescript) {
       this$ScreenChgEquipment.mActor_0.takeOff_6sxnot$(this$ScreenChgEquipment.mGoods_0[this$ScreenChgEquipment.mSelIndex_0].type, this$ScreenChgEquipment.itemIndex_0);
       this$ScreenChgEquipment.mSelIndex_0 = this$ScreenChgEquipment.mSelIndex_0 + x | 0;
       this$ScreenChgEquipment.mActor_0.putOn_sp4jd8$(this$ScreenChgEquipment.mGoods_0[this$ScreenChgEquipment.mSelIndex_0], this$ScreenChgEquipment.itemIndex_0);
-      this$ScreenChgEquipment.updateMp_0();
+      this$ScreenChgEquipment.updateResources_0();
     };
   }
   ScreenChgEquipment.prototype.onKeyDown_za3lpa$ = function (key) {
@@ -79104,7 +79194,7 @@ window["game.core"] = function(_, Typescript) {
     if (this.mGoods_0.length > 1)
       this.mActor_0.putOn_sp4jd8$(this.mGoods_0[0], this.itemIndex_0);
     this.mActor_0.coopMagicIndex = this.originalCoopMagic_0;
-    this.updateMp_0();
+    this.updateResources_0();
   };
   ScreenChgEquipment.prototype.onKeyUp_za3lpa$ = function (key) {
     if (key === Global_getInstance().KEY_CANCEL) {
@@ -79129,22 +79219,43 @@ window["game.core"] = function(_, Typescript) {
     simpleName: 'ScreenChgEquipment',
     interfaces: [BaseScreen]
   };
+  function fitMenuWidth($receiver, width) {
+    var remaining = {v: width};
+    var takeWhile$result;
+    takeWhile$break: do {
+      var tmp$;
+      tmp$ = $receiver.length;
+      for (var index = 0; index < tmp$; index++) {
+        remaining.v = remaining.v - ((unboxChar(toBoxedChar($receiver.charCodeAt(index))) | 0) < 128 ? 8 : 16) | 0;
+        if (!(remaining.v >= 0)) {
+          takeWhile$result = $receiver.substring(0, index);
+          break takeWhile$break;
+        }
+      }
+      takeWhile$result = $receiver;
+    }
+     while (false);
+    return takeWhile$result;
+  }
   function ScreenCommonMenu(parent, items, callback) {
     this.parent_usi9me$_0 = parent;
     this.callback_0 = callback;
     this.curSel_0 = 0;
+    this.firstVisible_0 = 0;
     this.paddedItems_0 = null;
     this.top_0 = 0;
     this.left_0 = 0;
     this.bg_0 = null;
     this.padx_0 = 3;
     this.pady_0 = 3;
+    var b = (Global_getInstance().SCREEN_HEIGHT - (2 * this.pady_0 | 0) | 0) / 16 | 0;
+    this.visibleRows_0 = JsMath.min(items.length, b);
     var tmp$;
     var destination = ArrayList_init_0(items.length);
     var tmp$_0;
     for (tmp$_0 = 0; tmp$_0 !== items.length; ++tmp$_0) {
       var item = items[tmp$_0];
-      destination.add_11rb$(gbkBytes(item));
+      destination.add_11rb$(gbkBytes(fitMenuWidth(item, Global_getInstance().SCREEN_WIDTH - (2 * this.padx_0 | 0) | 0)));
     }
     var byteItems = destination;
     var destination_0 = ArrayList_init_0(collectionSizeOrDefault(byteItems, 10));
@@ -79156,7 +79267,7 @@ window["game.core"] = function(_, Typescript) {
     }
     var colCount = (tmp$ = maxOrNull(destination_0)) != null ? tmp$ : 2;
     var width = 8 * colCount | 0;
-    var height = 16 * items.length | 0;
+    var height = 16 * this.visibleRows_0 | 0;
     this.bg_0 = Util_getInstance().getFrameBitmap_vux9f0$(width + (this.padx_0 * 2 | 0) | 0, height + (this.pady_0 * 2 | 0) | 0);
     this.left_0 = (Global_getInstance().SCREEN_WIDTH - width | 0) / 2 | 0;
     this.top_0 = (Global_getInstance().SCREEN_HEIGHT - height | 0) / 2 | 0;
@@ -79201,21 +79312,28 @@ window["game.core"] = function(_, Typescript) {
     } else if (key === Global_getInstance().KEY_UP && this.curSel_0 > 0) {
       this.curSel_0 = this.curSel_0 - 1 | 0;
     }
+    if (this.curSel_0 < this.firstVisible_0)
+      this.firstVisible_0 = this.curSel_0;
+    if (this.curSel_0 >= (this.firstVisible_0 + this.visibleRows_0 | 0))
+      this.firstVisible_0 = this.curSel_0 - this.visibleRows_0 + 1 | 0;
   };
   ScreenCommonMenu.prototype.draw_9in0vv$ = function (canvas) {
-    var tmp$;
+    var tmp$, tmp$_0;
     canvas.drawBitmap_t8cslu$(this.bg_0, this.left_0 - this.padx_0 | 0, this.top_0 - this.pady_0 | 0);
-    tmp$ = this.paddedItems_0;
-    for (var i = 0; i !== tmp$.size; ++i) {
+    tmp$ = this.firstVisible_0;
+    tmp$_0 = this.firstVisible_0 + this.visibleRows_0 | 0;
+    for (var i = tmp$; i < tmp$_0; i++) {
+      var y = this.top_0 + (16 * (i - this.firstVisible_0 | 0) | 0) | 0;
       if (i !== this.curSel_0) {
-        TextRender_getInstance().drawText_pbrmiz$(canvas, this.paddedItems_0.get_za3lpa$(i), this.left_0, this.top_0 + (16 * i | 0) | 0);
+        TextRender_getInstance().drawText_pbrmiz$(canvas, this.paddedItems_0.get_za3lpa$(i), this.left_0, y);
       } else {
-        TextRender_getInstance().drawSelText_pbrmiz$(canvas, this.paddedItems_0.get_za3lpa$(i), this.left_0, this.top_0 + (16 * i | 0) | 0);
+        TextRender_getInstance().drawSelText_pbrmiz$(canvas, this.paddedItems_0.get_za3lpa$(i), this.left_0, y);
       }
     }
   };
   ScreenCommonMenu.prototype.reset = function () {
     this.curSel_0 = 0;
+    this.firstVisible_0 = 0;
   };
   ScreenCommonMenu.$metadata$ = {
     kind: Kind_CLASS,
@@ -79933,26 +80051,22 @@ window["game.core"] = function(_, Typescript) {
           case '\u67E5\u627E\u952E\uFF08\u529F\u80FD\u952E1\uFF09':
             println('\uD83D\uDD27 \u6267\u884C\u67E5\u627E\u6307\u4EE4 - \u89E6\u53D1\u5267\u60C5 0-6');
             this.popScreen();
-            this.game.mainScene.callChapter_vux9f0$(0, 6);
-            this.showMessage_4wgjuj$('\u5DF2\u6267\u884C\u67E5\u627E\u6307\u4EE4', L2000);
+            this.showMessage_4wgjuj$(this.game.mainScene.callChapter_vux9f0$(0, 6) ? '\u5DF2\u6267\u884C\u67E5\u627E\u6307\u4EE4' : '\u5F53\u524D\u6E38\u620F\u4E0D\u652F\u6301\u6B64\u952E', L2000);
             break;
           case '\u63D2\u5165\u952E\uFF08\u529F\u80FD\u952E2\uFF09':
             println('\uD83D\uDD27 \u6267\u884C\u63D2\u5165\u6307\u4EE4 - \u89E6\u53D1\u5267\u60C5 0-7');
             this.popScreen();
-            this.game.mainScene.callChapter_vux9f0$(0, 7);
-            this.showMessage_4wgjuj$('\u5DF2\u6267\u884C\u63D2\u5165\u6307\u4EE4', L2000);
+            this.showMessage_4wgjuj$(this.game.mainScene.callChapter_vux9f0$(0, 7) ? '\u5DF2\u6267\u884C\u63D2\u5165\u6307\u4EE4' : '\u5F53\u524D\u6E38\u620F\u4E0D\u652F\u6301\u6B64\u952E', L2000);
             break;
           case '\u4FEE\u6539\u952E\uFF08\u529F\u80FD\u952E3\uFF09':
             println('\uD83D\uDD27 \u6267\u884C\u4FEE\u6539\u6307\u4EE4 - \u89E6\u53D1\u5267\u60C5 0-8');
             this.popScreen();
-            this.game.mainScene.callChapter_vux9f0$(0, 8);
-            this.showMessage_4wgjuj$('\u5DF2\u6267\u884C\u4FEE\u6539\u6307\u4EE4', L2000);
+            this.showMessage_4wgjuj$(this.game.mainScene.callChapter_vux9f0$(0, 8) ? '\u5DF2\u6267\u884C\u4FEE\u6539\u6307\u4EE4' : '\u5F53\u524D\u6E38\u620F\u4E0D\u652F\u6301\u6B64\u952E', L2000);
             break;
           case '\u5220\u9664\u952E\uFF08\u529F\u80FD\u952E4\uFF09':
             println('\uD83D\uDD27 \u6267\u884C\u5220\u9664\u6307\u4EE4 - \u89E6\u53D1\u5267\u60C5 0-9');
             this.popScreen();
-            this.game.mainScene.callChapter_vux9f0$(0, 9);
-            this.showMessage_4wgjuj$('\u5DF2\u6267\u884C\u5220\u9664\u6307\u4EE4', L2000);
+            this.showMessage_4wgjuj$(this.game.mainScene.callChapter_vux9f0$(0, 9) ? '\u5DF2\u6267\u884C\u5220\u9664\u6307\u4EE4' : '\u5F53\u524D\u6E38\u620F\u4E0D\u652F\u6301\u6B64\u952E', L2000);
             break;
           case '\u5BF9\u8BDD\u5386\u53F2':
             this.pushScreen_2o7n0o$(new ScreenDialogueHistory(this));
@@ -80610,13 +80724,10 @@ window["game.core"] = function(_, Typescript) {
   function ScreenPlayerManager(parent) {
     ScreenPlayerManager$Companion_getInstance();
     this.parent_vvhvao$_0 = parent;
-    this.frameWidth_0 = 280;
-    this.frameHeight_0 = 160;
-    this.bmpFrame_0 = Util_getInstance().getFrameBitmap_vux9f0$(this.frameWidth_0, this.frameHeight_0);
-    this.frameX_0 = (320 - this.frameWidth_0 | 0) / 2 | 0;
-    this.frameY_0 = (192 - this.frameHeight_0 | 0) / 2 | 0;
-    this.frameRect_0 = new Rect(this.frameX_0, this.frameY_0, this.frameX_0 + this.frameWidth_0 | 0, this.frameY_0 + this.frameHeight_0 | 0);
-    this.allPlayers_0 = emptyList();
+    this.bmpFrame_0 = Util_getInstance().getFrameBitmap_vux9f0$(Global_getInstance().SCREEN_WIDTH, Global_getInstance().SCREEN_HEIGHT);
+    this.columnWidth_0 = Global_getInstance().SCREEN_WIDTH / 2 | 0;
+    this.visibleRows_0 = ((Global_getInstance().SCREEN_HEIGHT - 12 | 0) / 16 | 0) - 2 | 0;
+    this.firstInactive_0 = 0;
     this.activePlayers_0 = ArrayList_init();
     this.inactivePlayers_0 = ArrayList_init();
     this.cursorPosition_0 = 0;
@@ -80656,11 +80767,10 @@ window["game.core"] = function(_, Typescript) {
     }
   });
   ScreenPlayerManager.prototype.refreshPlayerList_0 = function () {
-    this.allPlayers_0 = this.game.playerList;
     this.activePlayers_0.clear();
     this.inactivePlayers_0.clear();
     var index = 0;
-    for (var tmp$ = this.allPlayers_0.iterator(); tmp$.hasNext(); ++index) {
+    for (var tmp$ = this.game.playerList.iterator(); tmp$.hasNext(); ++index) {
       var player = tmp$.next();
       if (index < 3) {
         this.activePlayers_0.add_11rb$(player);
@@ -80671,39 +80781,48 @@ window["game.core"] = function(_, Typescript) {
   };
   ScreenPlayerManager.prototype.update_s8cxhz$ = function (delta) {
   };
+  function ScreenPlayerManager$draw$drawPlayer(this$ScreenPlayerManager, closure$canvas) {
+    return function (player, index, x, row) {
+      var label = fitMenuWidth(player.name, this$ScreenPlayerManager.columnWidth_0 - 12 | 0);
+      var y = 22 + (16 * row | 0) | 0;
+      if (index === this$ScreenPlayerManager.cursorPosition_0) {
+        TextRender_getInstance().drawSelText_kkuqvh$(closure$canvas, label, x, y);
+        TextRender_getInstance().drawText_kkuqvh$(closure$canvas, fitMenuWidth('\u5F53\u524D ' + player.name, Global_getInstance().SCREEN_WIDTH - 12 | 0), 6, Global_getInstance().SCREEN_HEIGHT - 21 | 0);
+      } else {
+        TextRender_getInstance().drawText_kkuqvh$(closure$canvas, label, x, y);
+      }
+    };
+  }
   ScreenPlayerManager.prototype.draw_9in0vv$ = function (canvas) {
-    canvas.drawBitmap_t8cslu$(this.bmpFrame_0, this.frameRect_0.left, this.frameRect_0.top);
-    TextRender_getInstance().drawText_kkuqvh$(canvas, '\u89D2\u8272\u7BA1\u7406\u5668', this.frameRect_0.left + 100 | 0, this.frameRect_0.top + 8 | 0);
-    TextRender_getInstance().drawText_kkuqvh$(canvas, '\u4E0A\u7EBF\u89D2\u8272(\u53C2\u6218):', this.frameRect_0.left + 8 | 0, this.frameRect_0.top + 25 | 0);
-    TextRender_getInstance().drawText_kkuqvh$(canvas, '\u4E0B\u7EBF\u89D2\u8272(\u5F85\u673A):', this.frameRect_0.left + 145 | 0, this.frameRect_0.top + 25 | 0);
-    var y = this.frameRect_0.top + 40 | 0;
-    var leftColumnX = this.frameRect_0.left + 8 | 0;
-    var rightColumnX = this.frameRect_0.left + 145 | 0;
+    canvas.drawBitmap_t8cslu$(this.bmpFrame_0, 0, 0);
+    TextRender_getInstance().drawText_kkuqvh$(canvas, '\u53C2\u6218', 6, 5);
+    TextRender_getInstance().drawText_kkuqvh$(canvas, '\u5F85\u673A ' + this.inactivePlayers_0.size, this.columnWidth_0 + 6 | 0, 5);
+    canvas.drawLine_x3aj6j$(this.columnWidth_0, 4, this.columnWidth_0, 22 + (16 * this.visibleRows_0 | 0) | 0, Util_getInstance().sBlackPaint);
+    var drawPlayer = ScreenPlayerManager$draw$drawPlayer(this, canvas);
     var index = 0;
     for (var tmp$ = this.activePlayers_0.iterator(); tmp$.hasNext(); ++index) {
       var player = tmp$.next();
-      var isSelected = this.cursorPosition_0 === index;
-      var text = (index + 1 | 0).toString() + '. ' + player.name;
-      if (isSelected) {
-        TextRender_getInstance().drawText_kkuqvh$(canvas, '>', leftColumnX - 8 | 0, y + (index * 15 | 0) | 0);
-        TextRender_getInstance().drawSelText_kkuqvh$(canvas, text, leftColumnX, y + (index * 15 | 0) | 0);
-      } else {
-        TextRender_getInstance().drawText_kkuqvh$(canvas, text, leftColumnX, y + (index * 15 | 0) | 0);
-      }
+      drawPlayer(player, index, 6, index);
     }
-    var index_0 = 0;
-    for (var tmp$_0 = this.inactivePlayers_0.iterator(); tmp$_0.hasNext(); ++index_0) {
-      var player_0 = tmp$_0.next();
-      var globalIndex = this.activePlayers_0.size + index_0 | 0;
-      var isSelected_0 = this.cursorPosition_0 === globalIndex;
-      var text_0 = player_0.name;
-      if (isSelected_0) {
-        TextRender_getInstance().drawText_kkuqvh$(canvas, '>', rightColumnX - 8 | 0, y + (index_0 * 15 | 0) | 0);
-        TextRender_getInstance().drawSelText_kkuqvh$(canvas, text_0, rightColumnX, y + (index_0 * 15 | 0) | 0);
-      } else {
-        TextRender_getInstance().drawText_kkuqvh$(canvas, text_0, rightColumnX, y + (index_0 * 15 | 0) | 0);
-      }
+    var a = this.inactivePlayers_0.size;
+    var b = this.firstInactive_0 + this.visibleRows_0 | 0;
+    var end = JsMath.min(a, b);
+    for (var index_0 = this.firstInactive_0; index_0 < end; index_0++) {
+      drawPlayer(this.inactivePlayers_0.get_za3lpa$(index_0), this.activePlayers_0.size + index_0 | 0, this.columnWidth_0 + 6 | 0, index_0 - this.firstInactive_0 | 0);
     }
+  };
+  ScreenPlayerManager.prototype.scrollToCursor_0 = function () {
+    var tmp$;
+    var row = this.cursorPosition_0 - this.activePlayers_0.size | 0;
+    if (row < 0)
+      tmp$ = 0;
+    else if (row < this.firstInactive_0)
+      tmp$ = row;
+    else if (row >= (this.firstInactive_0 + this.visibleRows_0 | 0))
+      tmp$ = row - this.visibleRows_0 + 1 | 0;
+    else
+      tmp$ = this.firstInactive_0;
+    this.firstInactive_0 = tmp$;
   };
   ScreenPlayerManager.prototype.onKeyDown_za3lpa$ = function (key) {
     switch (key) {
@@ -80727,7 +80846,7 @@ window["game.core"] = function(_, Typescript) {
         }
 
         if (tmp$) {
-          var a = this.cursorPosition_0 - this.activePlayers_0.size | 0;
+          var a = this.cursorPosition_0 - this.activePlayers_0.size - this.firstInactive_0 | 0;
           var b = this.activePlayers_0.size - 1 | 0;
           this.cursorPosition_0 = JsMath.min(a, b);
         }
@@ -80745,6 +80864,7 @@ window["game.core"] = function(_, Typescript) {
 
         break;
     }
+    this.scrollToCursor_0();
   };
   ScreenPlayerManager.prototype.onKeyUp_za3lpa$ = function (key) {
     switch (key) {
@@ -80754,6 +80874,7 @@ window["game.core"] = function(_, Typescript) {
         break;
       case 7:
         this.togglePlayerStatus_0();
+        this.scrollToCursor_0();
         break;
       case 6:
         this.saveChanges_0();
@@ -80765,7 +80886,7 @@ window["game.core"] = function(_, Typescript) {
     if (this.cursorPosition_0 < this.activePlayers_0.size) {
       var player = this.activePlayers_0.get_za3lpa$(this.cursorPosition_0);
       if (this.cursorPosition_0 === 0) {
-        this.showMessage_4wgjuj$('\u7B2C\u4E00\u4E2A\u89D2\u8272\u5FC5\u987B\u4FDD\u6301\u4E0A\u7EBF\uFF01', L1500);
+        this.showMessage_4wgjuj$('\u961F\u9996\u5FC5\u987B\u53C2\u6218', L1500);
         return;
       }
       this.activePlayers_0.removeAt_za3lpa$(this.cursorPosition_0);
@@ -80777,7 +80898,7 @@ window["game.core"] = function(_, Typescript) {
       if (tmp$) {
         this.cursorPosition_0 = this.activePlayers_0.size - 1 | 0;
       }
-      this.showMessage_4wgjuj$(player.name + ' \u5DF2\u4E0B\u7EBF', L1000);
+      this.showMessage_4wgjuj$(player.name + '\u5F85\u673A', L1000);
     } else {
       var inactiveIndex = this.cursorPosition_0 - this.activePlayers_0.size | 0;
       if (inactiveIndex < this.inactivePlayers_0.size) {
@@ -80786,9 +80907,9 @@ window["game.core"] = function(_, Typescript) {
           this.inactivePlayers_0.removeAt_za3lpa$(inactiveIndex);
           this.activePlayers_0.add_11rb$(player_0);
           this.cursorPosition_0 = this.activePlayers_0.size - 1 | 0;
-          this.showMessage_4wgjuj$(player_0.name + ' \u5DF2\u4E0A\u7EBF', L1000);
+          this.showMessage_4wgjuj$(player_0.name + '\u53C2\u6218', L1000);
         } else {
-          this.showMessage_4wgjuj$('\u6700\u591A\u53EA\u80FD\u67093\u4E2A\u89D2\u8272\u540C\u65F6\u4E0A\u7EBF\uFF01', L1500);
+          this.showMessage_4wgjuj$('\u6700\u591A3\u4EBA\u53C2\u6218', L1500);
         }
       }
     }
@@ -81475,7 +81596,11 @@ window["game.core"] = function(_, Typescript) {
         return;
       }
     }
-    var item = Typescript.isType(tmp$ = DatLib$Companion_getInstance().getRes_2et8c9$(DatLib$ResType$GRS_getInstance(), type, index), BaseGoods) ? tmp$ : throwCCE();
+    var item = Typescript.isType(tmp$ = DatLib$Companion_getInstance().getRes_2et8c9$(DatLib$ResType$GRS_getInstance(), type, index, true), BaseGoods) ? tmp$ : null;
+    if (item == null) {
+      println('\u5FFD\u7565\u7F3A\u5931\u7269\u54C1 GRS ' + type + '/' + index);
+      return;
+    }
     item.goodsNum = num;
     list.add_11rb$(item);
   };
@@ -82489,6 +82614,18 @@ window["game.core"] = function(_, Typescript) {
       return this.fingerprint_uwplgi$_0.value;
     }
   });
+  Object.defineProperty(DatLib.prototype, 'isNewMagicTower', {
+    configurable: true,
+    get: function () {
+      return this.fingerprint_0 === -778536746;
+    }
+  });
+  Object.defineProperty(DatLib.prototype, 'isLegacyHeroWarrior', {
+    configurable: true,
+    get: function () {
+      return this.fingerprint_0 === 2127437988;
+    }
+  });
   Object.defineProperty(DatLib.prototype, 'combatVersion', {
     configurable: true,
     get: function () {
@@ -82549,13 +82686,26 @@ window["game.core"] = function(_, Typescript) {
   };
   DatLib.prototype.tryCompileScripts_3eoda2$ = function (vm) {
     println('Trying to compile all guts');
-    var tmp$;
-    tmp$ = this.guts_0.iterator();
-    while (tmp$.hasNext()) {
-      var element = tmp$.next();
-      vm.compileScript_vux9f0$(element.type, element.index);
+    var $receiver = this.guts_0;
+    var count$result;
+    count$break: do {
+      var tmp$;
+      if (Typescript.isType($receiver, Collection) && $receiver.isEmpty()) {
+        count$result = 0;
+        break count$break;
+      }
+      var count = 0;
+      tmp$ = $receiver.iterator();
+      while (tmp$.hasNext()) {
+        var element = tmp$.next();
+        if (vm.compileScript_vux9f0$(element.type, element.index).getCommandsSize() === 0)
+          checkCountOverflow((count = count + 1 | 0, count));
+      }
+      count$result = count;
     }
-    println('All guts compile OK');
+     while (false);
+    var skipped = count$result;
+    println('GUT \u7F16\u8BD1\u5B8C\u6210\uFF0C\u8DF3\u8FC7 ' + skipped + ' \u4E2A\u7A7A\u767D\u6216\u65E0\u6548\u811A\u672C');
   };
   DatLib.prototype.getAllResOffset_0 = function () {
     var tmp$, tmp$_0, tmp$_1, tmp$_2, tmp$_3, tmp$_4, tmp$_5;
@@ -82666,6 +82816,8 @@ window["game.core"] = function(_, Typescript) {
       var res = tmp$;
       if (Typescript.isType(res, ResSrs))
         res.readSrs_qibw1t$(this.mBuffer_0, offset, this.nextResource_0(offset));
+      else if (Typescript.isType(res, BaseMagic))
+        res.readMagic_7f4q5c$(this.mBuffer_0, offset, this.nextResource_0(offset), new DatLib$Res(type, index));
       else
         res != null ? (res.setData_ir89t6$(this.mBuffer_0, offset), Unit) : null;
       tmp$_0 = res;
@@ -83081,6 +83233,19 @@ window["game.core"] = function(_, Typescript) {
       i = i + 1 | 0;
     return gbkString(buf, start, i);
   };
+  ResBase$Companion.prototype.getFieldString_mj6st8$ = function (buf, start, end) {
+    var limit = JsMath.min(buf.length, end);
+    if (start >= limit)
+      return '';
+    var stop = start;
+    while (stop < limit && buf[stop] !== 0) {
+      stop = stop + 1 | 0;
+    }
+    while (stop > start && buf[stop - 1 | 0] === -1) {
+      stop = stop - 1 | 0;
+    }
+    return replace(gbkString(buf, start, stop - start | 0), 65533, 63);
+  };
   ResBase$Companion.prototype.get2BytesInt_ir89t6$ = function (buf, start) {
     return buf[start] & 255 | buf[start + 1 | 0] << 8 & 65280;
   };
@@ -83150,19 +83315,31 @@ window["game.core"] = function(_, Typescript) {
   });
   ResGut.prototype.setData_ir89t6$ = function (buf, offset) {
     var tmp$;
+    if (!(offset >= 0 && offset <= (buf.length - 27 | 0))) {
+      var message = 'GUT \u5934\u90E8\u4E0D\u5B8C\u6574';
+      throw IllegalArgumentException_init(message.toString());
+    }
     this.type = buf[offset];
     this.index = buf[offset + 1 | 0];
     this.description = ResBase$Companion_getInstance().getString_ir89t6$(buf, offset + 2 | 0);
     this.mLength_0 = (buf[offset + 25 | 0] & 255) << 8 | buf[offset + 24 | 0] & 255;
     this.mNumSceneEvent_0 = buf[offset + 26 | 0] & 255;
+    var len = this.mLength_0 - (this.mNumSceneEvent_0 * 2 | 0) - 3 | 0;
+    if (!(len >= 0 && this.mLength_0 <= (buf.length - offset - 24 | 0))) {
+      var message_0 = '\u65E0\u6548\u7684 GUT \u957F\u5EA6 ' + this.mLength_0;
+      throw IllegalArgumentException_init(message_0.toString());
+    }
     this.sceneEvent = new Int32Array(this.mNumSceneEvent_0);
     tmp$ = this.mNumSceneEvent_0;
     for (var i = 0; i < tmp$; i++) {
       this.sceneEvent[i] = (buf[offset + (i << 1) + 28 | 0] & 255) << 8 | buf[offset + (i << 1) + 27 | 0] & 255;
     }
-    var len = this.mLength_0 - (this.mNumSceneEvent_0 * 2 | 0) - 3 | 0;
     this.scriptData = new Int8Array(len);
     System_getInstance().arraycopy_nlwz52$(buf, offset + 27 + (this.mNumSceneEvent_0 * 2 | 0) | 0, this.scriptData, 0, len);
+    if (this.type === 1 && this.index === 7 && len > 42 && DatLib$Companion_getInstance().instance.isLegacyHeroWarrior && this.scriptData[39] === toByte(163) && this.scriptData[40] === toByte(161)) {
+      this.scriptData[39] = 33;
+      this.scriptData[40] = 0;
+    }
   };
   ResGut.$metadata$ = {
     kind: Kind_CLASS,
@@ -84183,6 +84360,7 @@ window["game.core"] = function(_, Typescript) {
   };
   function BaseMagic() {
     ResBase.call(this);
+    this.resourceId_8be2vx$_crf9j$_0 = null;
     this.roundNum_kflf2c$_0 = 0;
     this.isForAll_alczq$_0 = false;
     this.costMp_a1afck$_0 = 0;
@@ -84190,6 +84368,15 @@ window["game.core"] = function(_, Typescript) {
     this.magicName_miz96o$_0 = '';
     this.magicDescription_3948lv$_0 = '';
   }
+  Object.defineProperty(BaseMagic.prototype, 'resourceId_8be2vx$', {
+    configurable: true,
+    get: function () {
+      return this.resourceId_8be2vx$_crf9j$_0;
+    },
+    set: function (resourceId) {
+      this.resourceId_8be2vx$_crf9j$_0 = resourceId;
+    }
+  });
   Object.defineProperty(BaseMagic.prototype, 'roundNum', {
     configurable: true,
     get: function () {
@@ -84245,7 +84432,13 @@ window["game.core"] = function(_, Typescript) {
     }
   });
   BaseMagic.prototype.setData_ir89t6$ = function (buf, offset) {
-    var tmp$, tmp$_0;
+    this.readMagic_7f4q5c$(buf, offset, buf.length);
+  };
+  BaseMagic.prototype.readMagic_7f4q5c$ = function (buf, offset, end, id) {
+    if (id === void 0)
+      id = null;
+    var tmp$;
+    this.resourceId_8be2vx$ = id;
     this.type = buf[offset] & 255;
     this.index = buf[offset + 1 | 0] & 255;
     this.roundNum = buf[offset + 3 | 0] & 127;
@@ -84259,31 +84452,15 @@ window["game.core"] = function(_, Typescript) {
       tmp$ = new ResSrs();
     }
     this.magicAni = tmp$;
-    this.magicName = ResBase$Companion_getInstance().getString_ir89t6$(buf, offset + 6 | 0);
+    var tmp$_0 = ResBase$Companion_getInstance();
+    var tmp$_1 = offset + 6 | 0;
+    var a = offset + 18 | 0;
+    this.magicName = tmp$_0.getFieldString_mj6st8$(buf, tmp$_1, JsMath.min(a, end));
     var len = buf[offset + 2 | 0] & 255;
-    var descriptionStart = offset + 26 | 0;
-    var a = len - 26 | 0;
-    var descriptionLength = JsMath.min(a, 86);
-    if (descriptionLength > 0) {
-      var descriptionBytes = copyOfRange(buf, descriptionStart, descriptionStart + descriptionLength | 0);
-      var indexOfFirst$result;
-      indexOfFirst$break: do {
-        for (var index = 0; index !== descriptionBytes.length; ++index) {
-          if (descriptionBytes[index] === toByte(0)) {
-            indexOfFirst$result = index;
-            break indexOfFirst$break;
-          }
-        }
-        indexOfFirst$result = -1;
-      }
-       while (false);
-      var nulIndex = indexOfFirst$result;
-      var boundedLength = nulIndex >= 0 ? nulIndex : descriptionLength;
-      tmp$_0 = gbkString(buf, descriptionStart, boundedLength);
-    } else {
-      tmp$_0 = '';
-    }
-    this.magicDescription = tmp$_0;
+    var tmp$_2 = ResBase$Companion_getInstance();
+    var tmp$_3 = offset + 26 | 0;
+    var a_0 = offset + len | 0;
+    this.magicDescription = tmp$_2.getFieldString_mj6st8$(buf, tmp$_3, JsMath.min(a_0, end));
     this.setOtherData_ir89t6$(buf, offset);
   };
   BaseMagic.prototype.use_qwqr58$ = function (src, dst) {
@@ -84628,33 +84805,10 @@ window["game.core"] = function(_, Typescript) {
     return this.mMagics_0.size;
   };
   ResMagicChain.prototype.getAllLearntMagics = function () {
-    return this.getAllLearntMagics_6taknv$(false);
-  };
-  ResMagicChain.prototype.getAllLearntMagics_6taknv$ = function (isMonster) {
-    if (this.mMagics_0.isEmpty() || this.magicSum_0 === 0) {
+    if (this.learnNum <= 0)
       return emptyList();
-    }
-    if (this.learnNum === 0) {
-      if (isMonster) {
-        return emptyList();
-      } else {
-        this.learnNum = this.mMagics_0.size;
-      }
-    }
-    var tmp$ = this.learnNum;
-    var a = this.magicSum_0;
-    var b = this.mMagics_0.size;
-    var b_0 = JsMath.min(a, b);
-    var actualLearnNum = JsMath.min(tmp$, b_0);
-    if (actualLearnNum <= 0) {
-      return emptyList();
-    }
-    var magicss = filterNotNull_0(take(this.mMagics_0, actualLearnNum));
-    var magicReverse = sysGetMagicReverse();
-    if (magicReverse) {
-      return reversed_0(magicss);
-    }
-    return magicss;
+    var learnt = filterNotNull_0(take(this.mMagics_0, this.learnNum));
+    return sysGetMagicReverse() ? reversed_0(learnt) : learnt;
   };
   ResMagicChain.$metadata$ = {
     kind: Kind_CLASS,
@@ -84821,8 +84975,8 @@ window["game.core"] = function(_, Typescript) {
   };
   function SaveLoadGame() {
     SaveLoadGame_instance = this;
-    this.magicNum = 1735614838;
-    this.version = 9;
+    this.magicNum = 24950;
+    this.version = 10;
     this.startNewGame = true;
     this.MapType = 1;
     this.MapIndex = 1;
@@ -84938,8 +85092,8 @@ window["game.core"] = function(_, Typescript) {
     for (var i = 0; i < actorNum; i++) {
       out.writeInt_za3lpa$(game.playerList.get_za3lpa$(i).index);
     }
-    out.writeInt_za3lpa$(1735614838);
-    out.writeInt_za3lpa$(9);
+    out.writeInt_za3lpa$(24950);
+    out.writeInt_za3lpa$(10);
     out.writeInt_za3lpa$(this.MapType);
     out.writeInt_za3lpa$(this.MapIndex);
     if (this.MapScreenX < 0 || this.MapScreenX > 1000) {
@@ -85005,192 +85159,185 @@ window["game.core"] = function(_, Typescript) {
     }
     out.writeLong_s8cxhz$(Typescript.Long.fromInt(CombatRandom_getInstance().state));
   };
-  function Coroutine$SaveLoadGame$read$lambda(closure$actorNum_0, closure$coder_0, $receiver_0, controller, continuation_0) {
-    CoroutineImpl.call(this, continuation_0);
-    this.$controller = controller;
-    this.exceptionState_0 = 1;
-    this.local$closure$actorNum = closure$actorNum_0;
-    this.local$closure$coder = closure$coder_0;
-    this.local$$receiver = $receiver_0;
-  }
-  Coroutine$SaveLoadGame$read$lambda.$metadata$ = {
-    kind: Typescript.Kind.CLASS,
-    simpleName: null,
-    interfaces: [CoroutineImpl]
-  };
-  Coroutine$SaveLoadGame$read$lambda.prototype = Object.create(CoroutineImpl.prototype);
-  Coroutine$SaveLoadGame$read$lambda.prototype.constructor = Coroutine$SaveLoadGame$read$lambda;
-  Coroutine$SaveLoadGame$read$lambda.prototype.doResume = function () {
-    do
-      try {
-        switch (this.state_0) {
-          case 0:
-            var tmp$;
-            this.state_0 = 2;
-            continue;
-          case 1:
-            throw this.exception_0;
-          case 2:
-            if ((tmp$ = this.local$closure$actorNum.v, this.local$closure$actorNum.v = tmp$ - 1 | 0, tmp$) <= 0) {
-              this.state_0 = 4;
-              continue;
-            }
-
-            this.state_0 = 3;
-            this.result_0 = this.local$$receiver.yield_11rb$(this.local$closure$coder.readInt(), this);
-            if (this.result_0 === COROUTINE_SUSPENDED)
-              return COROUTINE_SUSPENDED;
-            continue;
-          case 3:
-            this.state_0 = 2;
-            continue;
-          case 4:
-            return Unit;
-          default:
-            this.state_0 = 1;
-            throw new Error('State Machine Unreachable execution');
+  SaveLoadGame.prototype.validate_8a793l$ = function (game, hex) {
+    var tmp$;
+    var tmp$_0 = hex.length === 0 || hex.length % 2 !== 0;
+    if (!tmp$_0) {
+      var all$result;
+      all$break: do {
+        var tmp$_1;
+        tmp$_1 = iterator(hex);
+        while (tmp$_1.hasNext()) {
+          var element = unboxChar(tmp$_1.next());
+          var it = toBoxedChar(element);
+          if (!((new CharRange(48, 57)).contains_mef7kx$(unboxChar(it)) || (new CharRange(97, 102)).contains_mef7kx$(unboxChar(it)) || (new CharRange(65, 70)).contains_mef7kx$(unboxChar(it)))) {
+            all$result = false;
+            break all$break;
+          }
         }
-      } catch (e) {
-        if (this.state_0 === 1) {
-          this.exceptionState_0 = this.state_0;
-          throw e;
-        } else {
-          this.state_0 = this.exceptionState_0;
-          this.exception_0 = e;
-        }
+        all$result = true;
       }
-     while (true);
-  };
-  function SaveLoadGame$read$lambda(closure$actorNum_0, closure$coder_0) {
-    return function ($receiver_0, continuation_0, suspended) {
-      var instance = new Coroutine$SaveLoadGame$read$lambda(closure$actorNum_0, closure$coder_0, $receiver_0, this, continuation_0);
-      if (suspended)
-        return instance;
-      else
-        return instance.doResume(null);
-    };
-  }
-  SaveLoadGame.prototype.read_r7hctu$ = function (game, coder) {
-    var tmp$, tmp$_0, tmp$_1, tmp$_2, tmp$_3, tmp$_4, tmp$_5;
-    DebugLogger$SaveLoad_getInstance().loadStarted(-1);
-    this.SceneName = coder.readString();
-    DebugLogger_getInstance().info(DebugLogger$Tags_getInstance().SAVE_LOAD, 'LoadOperation', '\u5F00\u59CB\u8BFB\u53D6\u5B58\u6863\u573A\u666F: ' + this.SceneName);
-    var actorNum = {v: coder.readInt()};
-    var playerIds = toList_0(sequence(SaveLoadGame$read$lambda(actorNum, coder)));
-    var m = coder.readInt();
-    if (m === 1735614838) {
-      tmp$ = 0;
-    } else {
-      tmp$ = coder.readInt();
+       while (false);
+      tmp$_0 = !all$result;
     }
-    var version = tmp$;
-    if (version < 4) {
-      DebugLogger_getInstance().error(DebugLogger$Tags_getInstance().SAVE_LOAD, 'LoadError', '\u4E0D\u517C\u5BB9\u7684\u5B58\u6863\u7248\u672C: ' + version);
-      game.showMessage_61zpoe$('\u4E0D\u517C\u5BB9\u7684\u5B58\u6863\u7248\u672C');
+    if (tmp$_0)
       return false;
+    try {
+      var input = new ObjectInputStream(null, hexDecode(hex));
+      if (!this.readData_0(game, input, false))
+        return false;
+      ScriptResources_getInstance().readInto_sxsfjt$(input, Typescript.booleanArray(ScriptResources_getInstance().globalEvents.length), new Int32Array(ScriptResources_getInstance().variables.length));
+      tmp$ = input.remaining === 0;
+    } catch (error) {
+      if (Typescript.isType(error, Throwable)) {
+        println('\u5B58\u6863\u6821\u9A8C\u5931\u8D25: ' + error);
+        tmp$ = false;
+      } else
+        throw error;
     }
+    return tmp$;
+  };
+  SaveLoadGame.prototype.read_r7hctu$ = function (game, coder) {
+    return this.readData_0(game, coder, true);
+  };
+  SaveLoadGame.prototype.readData_0 = function (game, coder, apply) {
+    var tmp$, tmp$_0;
+    var name = coder.readString();
+    var actorNum = coder.readInt();
+    if (actorNum > 26)
+      return false;
+    var list = ArrayList_init_0(actorNum);
+    for (var index = 0; index < actorNum; index++) {
+      list.add_11rb$(coder.readInt());
+    }
+    var playerIds = list;
+    if (coder.readInt() !== 24950)
+      return false;
+    var version = coder.readInt();
+    if (!(4 <= version && version <= 10))
+      return false;
     coder.version = version;
-    if (version === 0) {
-      tmp$_0 = m;
-    } else {
-      tmp$_0 = coder.readInt();
-    }
-    this.MapType = tmp$_0;
-    this.MapIndex = coder.readInt();
-    this.MapScreenX = coder.readInt();
-    this.MapScreenY = coder.readInt();
-    this.ScriptType = coder.readInt();
-    this.ScriptIndex = coder.readInt();
-    var originalScreenX = this.MapScreenX;
-    var originalScreenY = this.MapScreenY;
-    if (this.MapScreenX < 0 || this.MapScreenX > 1000) {
-      this.MapScreenX = 4;
-      DebugLogger_getInstance().warn(DebugLogger$Tags_getInstance().SAVE_LOAD, 'FixScreenPos', '\u4FEE\u6B63\u5F02\u5E38\u7684MapScreenX: ' + originalScreenX + ' -> ' + this.MapScreenX);
-    }
-    if (this.MapScreenY < 0 || this.MapScreenY > 1000) {
-      this.MapScreenY = 3;
-      DebugLogger_getInstance().warn(DebugLogger$Tags_getInstance().SAVE_LOAD, 'FixScreenPos', '\u4FEE\u6B63\u5F02\u5E38\u7684MapScreenY: ' + originalScreenY + ' -> ' + this.MapScreenY);
-    }
-    DebugLogger_getInstance().debug(DebugLogger$Tags_getInstance().SAVE_LOAD, 'LoadMapInfo', '\u5730\u56FE\u4FE1\u606F - \u7C7B\u578B: ' + this.MapType + ', \u7D22\u5F15: ' + this.MapIndex + ', \u5C4F\u5E55\u4F4D\u7F6E: (' + this.MapScreenX + ', ' + this.MapScreenY + ')');
-    if (version >= 2) {
-      GameSettings_getInstance().allowMiss = coder.readBoolean();
-      this.allowTossArm = coder.readBoolean();
-    } else {
-      GameSettings_getInstance().allowMiss = false;
-      this.allowTossArm = true;
-    }
-    this.scriptProcess = game.vm.loadScript_vux9f0$(SaveLoadGame_getInstance().ScriptType, SaveLoadGame_getInstance().ScriptIndex);
-    (tmp$_1 = this.scriptProcess) != null ? (tmp$_1.decode_setnfj$(coder), Unit) : null;
+    var mapType = coder.readInt();
+    var mapIndex = coder.readInt();
+    var screenX = coder.readInt();
+    var screenY = coder.readInt();
+    var scriptType = coder.readInt();
+    var scriptIndex = coder.readInt();
+    var miss = coder.readBoolean();
+    var toss = coder.readBoolean();
+    var process = game.vm.loadScript_vux9f0$(scriptType, scriptIndex);
+    if (!apply && (process.getCommandsSize() === 0 || DatLib$Companion_getInstance().getRes_2et8c9$(DatLib$ResType$MAP_getInstance(), mapType, mapIndex, true) == null))
+      return false;
+    process != null ? (process.decode_setnfj$(coder), Unit) : null;
     var size = coder.readInt();
-    this.playerDb.clear();
-    for (var i = 0; i < size; i++) {
-      var p = new Player();
-      p.decode_setnfj$(coder);
-      this.playerDb.add_11rb$(p);
+    if (size > 26)
+      return false;
+    var list_0 = ArrayList_init_0(size);
+    for (var index_0 = 0; index_0 < size; index_0++) {
+      var tmp$_1 = list_0.add_11rb$;
+      var $receiver = new Player();
+      $receiver.decode_setnfj$(coder);
+      tmp$_1.call(list_0, $receiver);
     }
-    game.playerList.clear();
-    var tmp$_6 = game.playerList;
+    var players = list_0;
     var destination = ArrayList_init_0(collectionSizeOrDefault(playerIds, 10));
-    var tmp$_7;
-    tmp$_7 = playerIds.iterator();
-    while (tmp$_7.hasNext()) {
-      var item = tmp$_7.next();
-      destination.add_11rb$(this.getPlayerByIndex_za3lpa$(item));
+    var tmp$_2;
+    tmp$_2 = playerIds.iterator();
+    while (tmp$_2.hasNext()) {
+      var item = tmp$_2.next();
+      var tmp$_3 = destination.add_11rb$;
+      var tmp$_4;
+      var firstOrNull$result;
+      firstOrNull$break: do {
+        var tmp$_5;
+        tmp$_5 = players.iterator();
+        while (tmp$_5.hasNext()) {
+          var element = tmp$_5.next();
+          if (element.index === item) {
+            firstOrNull$result = element;
+            break firstOrNull$break;
+          }
+        }
+        firstOrNull$result = null;
+      }
+       while (false);
+      tmp$_4 = firstOrNull$result;
+      if (tmp$_4 == null) {
+        return false;
+      }
+      tmp$_3.call(destination, tmp$_4);
     }
-    tmp$_6.addAll_brywnq$(filterNotNull_0(destination));
-    tmp$_3 = Player$Companion_getInstance();
-    if (coder.version >= 5) {
-      tmp$_2 = coder.readLong().toInt();
-    } else {
-      tmp$_2 = coder.readInt();
-    }
-    tmp$_3.sMoney = tmp$_2;
-    Player$Companion_getInstance().sGoodsList.read_setnfj$(coder);
-    DebugLogger_getInstance().info(DebugLogger$Tags_getInstance().SAVE_LOAD, 'LoadNPCs', '\u5F00\u59CB\u6062\u590DNPC\u6570\u636E...');
+    var party = destination;
+    var money = version >= 5 ? coder.readLong().toInt() : coder.readInt();
+    var bag = new GoodsManage();
+    bag.read_setnfj$(coder);
     var len = coder.readInt();
     var array = Array_0(len);
-    var tmp$_8;
-    tmp$_8 = array.length - 1 | 0;
-    for (var i_0 = 0; i_0 <= tmp$_8; i_0++) {
-      var tmp$_9;
+    var tmp$_6;
+    tmp$_6 = array.length - 1 | 0;
+    for (var i = 0; i <= tmp$_6; i++) {
+      var tmp$_7;
       var type = coder.readByte();
       switch (type) {
         case 0:
         case 1:
-          tmp$_9 = new NPC();
+          tmp$_7 = new NPC();
           break;
         case 2:
-          tmp$_9 = new SceneObj();
+          tmp$_7 = new SceneObj();
           break;
         default:
           throw Error_init('Bad obj type: ' + type);
       }
-      var npc = tmp$_9;
-      if (type !== 0) {
+      var npc = tmp$_7;
+      if (type !== 0)
         npc.decode_setnfj$(coder);
-      }
-      array[i_0] = npc;
+      array[i] = npc;
     }
-    this.NpcObjs = array;
-    Combat$Companion_getInstance().read_40ut0s$(game, coder);
+    var npcs = array;
+    if (npcs.length > 41)
+      return false;
+    if (apply) {
+      this.SceneName = name;
+      this.MapType = mapType;
+      this.MapIndex = mapIndex;
+      this.MapScreenX = screenX <= 1000 ? screenX : 4;
+      this.MapScreenY = screenY <= 1000 ? screenY : 3;
+      this.ScriptType = scriptType;
+      this.ScriptIndex = scriptIndex;
+      GameSettings_getInstance().allowMiss = miss;
+      this.allowTossArm = toss;
+      this.scriptProcess = process;
+      this.playerDb = players;
+      game.playerList.clear();
+      game.playerList.addAll_brywnq$(party);
+      Player$Companion_getInstance().sMoney = money;
+      Player$Companion_getInstance().sGoodsList.mEquipList_8be2vx$ = bag.mEquipList_8be2vx$;
+      Player$Companion_getInstance().sGoodsList.mGoodsList_8be2vx$ = bag.mGoodsList_8be2vx$;
+      this.NpcObjs = npcs;
+    }
+    Combat$Companion_getInstance().read_qhu36t$(game, coder, apply);
     if (version >= 7) {
-      tmp$_4 = this.playerDb.iterator();
-      while (tmp$_4.hasNext()) {
-        var p_0 = tmp$_4.next();
-        p_0.coopMagicIndex = coder.readInt();
+      tmp$ = players.iterator();
+      while (tmp$.hasNext()) {
+        var p = tmp$.next();
+        p.coopMagicIndex = coder.readInt();
       }
     }
     if (version >= 8) {
-      tmp$_5 = this.playerDb.iterator();
-      while (tmp$_5.hasNext()) {
-        var p_1 = tmp$_5.next();
-        p_1.wrappedNextExp = coder.readBoolean() ? coder.readInt() : null;
-        p_1.turnHpAdjustment = coder.readByte() & 255;
-        p_1.turnMpAdjustment = coder.readByte() & 255;
+      tmp$_0 = players.iterator();
+      while (tmp$_0.hasNext()) {
+        var p_0 = tmp$_0.next();
+        p_0.wrappedNextExp = coder.readBoolean() ? coder.readInt() : null;
+        p_0.turnHpAdjustment = coder.readByte() & 255;
+        p_0.turnMpAdjustment = coder.readByte() & 255;
       }
     }
-    if (version >= 9)
-      CombatRandom_getInstance().restore(coder.readLong().toInt());
+    if (version >= 9) {
+      var randomState = coder.readLong().toInt();
+      if (apply)
+        CombatRandom_getInstance().restore(randomState);
+    }
     return true;
   };
   SaveLoadGame.$metadata$ = {
@@ -85396,9 +85543,23 @@ window["game.core"] = function(_, Typescript) {
   };
   ScreenMainGame.prototype.callChapter_vux9f0$ = function (type, index) {
     var process = this.vm_0.loadScript_vux9f0$(type, index);
+    if (process.getCommandsSize() === 0)
+      return false;
     process.prev = this.scriptProcess;
     this.scriptProcess = process;
     process.start();
+    return true;
+  };
+  ScreenMainGame.prototype.returnToParent = function () {
+    var tmp$;
+    tmp$ = this.scriptProcess.prev;
+    if (tmp$ == null) {
+      return;
+    }
+    var parentProcess = tmp$;
+    this.scriptProcess = parentProcess;
+    if (parentProcess.hasDrawContent())
+      parentProcess.start();
   };
   ScreenMainGame.prototype.exitScript = function () {
     while (this.scriptProcess.prev != null) {
@@ -85407,8 +85568,9 @@ window["game.core"] = function(_, Typescript) {
     }
     this.scriptProcess.stop();
   };
-  ScreenMainGame.prototype.doStartChapter_0 = function (type, index) {
-    var process = this.vm_0.loadScript_vux9f0$(type, index);
+  ScreenMainGame.prototype.doStartChapter_0 = function (type, index, process) {
+    if (process === void 0)
+      process = this.vm_0.loadScript_vux9f0$(type, index);
     for (var i = 1; i <= 40; i++) {
       this.mNPCObj_0[i] = NPC$Companion_getInstance().empty;
     }
@@ -85423,8 +85585,13 @@ window["game.core"] = function(_, Typescript) {
     return process;
   };
   ScreenMainGame.prototype.startChapter_vux9f0$ = function (type, index) {
+    var process = this.vm_0.loadScript_vux9f0$(type, index);
     this.scriptProcess.stop();
-    this.scriptProcess = this.doStartChapter_0(type, index);
+    if (process.getCommandsSize() === 0) {
+      this.showMessage_61zpoe$('\u5267\u60C5\u8D44\u6E90\u4E0D\u53EF\u7528');
+      return;
+    }
+    this.scriptProcess = this.doStartChapter_0(type, index, process);
     this.scriptProcess.start();
   };
   ScreenMainGame.prototype.update_s8cxhz$ = function (delta) {
@@ -85441,6 +85608,8 @@ window["game.core"] = function(_, Typescript) {
     if (this.scriptProcess.running) {
       this.scriptProcess.process();
       this.scriptProcess.update_s8cxhz$(delta);
+      if (!this.scriptProcess.running)
+        this.returnToParent();
       if (!this.usesNativeNpcEvents_8be2vx$)
         this.scriptProcess.timerStep_s8cxhz$(delta);
     } else if (Combat$Companion_getInstance().IsActive()) {
@@ -85939,7 +86108,7 @@ window["game.core"] = function(_, Typescript) {
               isCollected = true;
             }
             var isActive = item.state === Character$State$ACTIVE_getInstance();
-            var escapedName = replace(name, '"', '\\"');
+            var escapedName = replace_0(name, '"', '\\"');
             var objectJson = '{' + '"' + 'x' + '"' + ':' + x + ',' + '"' + 'y' + '"' + ':' + y + ',' + '"' + 'name' + '"' + ':' + '"' + escapedName + '"' + ',' + '"' + 'type' + '"' + ':' + '"' + type + '"' + ',' + '"' + 'isCollected' + '"' + ':' + isCollected + ',' + '"' + 'isActive' + '"' + ':' + isActive + ',' + '"' + 'id' + '"' + ':' + index_0 + '}';
             allObjects.add_11rb$(objectJson);
           }
@@ -86030,14 +86199,10 @@ window["game.core"] = function(_, Typescript) {
       println('createActor: Combat is active, attempting to add player to combat');
       Combat$Companion_getInstance().addPlayerToCombat_xa4yhy$(p);
     }
-    if (SaveLoadGame_getInstance().startNewGame && this.playerList.size === 1 && Player$Companion_getInstance().sGoodsList.goodsTypeNum === 0 && p.levelupChain.maxLevel === 0) {
-      this.addDefaultItems_0();
+    if (SaveLoadGame_getInstance().startNewGame && this.playerList.size === 1 && Player$Companion_getInstance().sGoodsList.goodsTypeNum === 0 && DatLib$Companion_getInstance().instance.isNewMagicTower) {
+      Player$Companion_getInstance().sGoodsList.addGoods_qt1dr2$(2, 3, 1);
     }
     this.updatePlayerPositionInBrowser();
-  };
-  ScreenMainGame.prototype.addDefaultItems_0 = function () {
-    println('===== \u4E3A\u65B0\u6E38\u620F\u6DFB\u52A0\u9ED8\u8BA4\u7269\u54C1 =====');
-    Player$Companion_getInstance().sGoodsList.addGoods_qt1dr2$(2, 3, 1);
   };
   ScreenMainGame.prototype.deleteActor_za3lpa$ = function (actorId) {
     var tmp$;
@@ -86785,11 +86950,13 @@ window["game.core"] = function(_, Typescript) {
     }
   };
   ScriptProcess.prototype.triggerEvent_za3lpa$ = function (eventId) {
+    var tmp$;
     if (this.curOp_0 != null) {
       println('[ScriptProcess.triggerEvent] \u8B66\u544A: \u6709\u64CD\u4F5C\u6B63\u5728\u6267\u884C\uFF0C\u5EF6\u8FDF\u89E6\u53D1\u4E8B\u4EF6 ' + eventId);
       return false;
     }
-    if (eventId > this.eventIndex_0.length) {
+    tmp$ = this.eventIndex_0.length;
+    if (!(1 <= eventId && eventId <= tmp$)) {
       println('[ScriptProcess.triggerEvent] \u4E8B\u4EF6ID ' + eventId + ' \u8D85\u51FA\u8303\u56F4 (max: ' + this.eventIndex_0.length + ')\uFF0C\u505C\u6B62\u6267\u884C');
       this.stop();
       return false;
@@ -86923,13 +87090,13 @@ window["game.core"] = function(_, Typescript) {
     (tmp$ = this.curOp_0) != null ? (tmp$.onKeyUp_za3lpa$(key), Unit) : null;
   };
   ScriptProcess.prototype.encode_vcd9jg$ = function (coder) {
-    coder.writeInt_za3lpa$(this.timer);
-    coder.writeInt_za3lpa$(this.timerCounter);
+    coder.writeLong_s8cxhz$(Typescript.Long.fromInt(this.timer));
+    coder.writeLong_s8cxhz$(Typescript.Long.fromInt(this.timerCounter));
     coder.writeInt_za3lpa$(this.timerEventId);
   };
   ScriptProcess.prototype.decode_setnfj$ = function (coder) {
-    this.timer = coder.readInt();
-    this.timerCounter = coder.readInt();
+    this.timer = coder.version >= 10 ? coder.readLong().toInt() : coder.readInt();
+    this.timerCounter = coder.version >= 10 ? coder.readLong().toInt() : coder.readInt();
     this.timerEventId = coder.readInt();
   };
   ScriptProcess.$metadata$ = {
@@ -86940,7 +87107,7 @@ window["game.core"] = function(_, Typescript) {
   function ScriptResources() {
     ScriptResources_instance = this;
     this.globalEvents = Typescript.booleanArray(2401);
-    this.variables = new Int32Array(800);
+    this.variables = new Int32Array(65536);
     this.boxEventMapping_0 = LinkedHashMap_init();
     this.currentTriggeringBox = null;
   }
@@ -87028,9 +87195,7 @@ window["game.core"] = function(_, Typescript) {
     for (var i = 0; i <= 199; i++) {
       this.variables[i] = 0;
     }
-    for (var i_0 = 240; i_0 <= 799; i_0++) {
-      this.variables[i_0] = 0;
-    }
+    fill(this.variables, 0, 240);
   };
   ScriptResources.prototype.initGlobalEvents = function () {
     for (var i = 1; i <= 2400; i++) {
@@ -87073,25 +87238,52 @@ window["game.core"] = function(_, Typescript) {
     this.globalEvents[num] = false;
   };
   ScriptResources.prototype.write_vcd9jg$ = function (out) {
+    var tmp$, tmp$_0;
     for (var i = 1; i <= 2400; i++) {
       out.writeBoolean_6taknv$(this.globalEvents[i]);
     }
     for (var i_0 = 0; i_0 <= 239; i_0++) {
       out.writeInt_za3lpa$(this.variables[i_0]);
     }
+    var count = 0;
+    tmp$ = this.variables.length;
+    for (var i_1 = 240; i_1 < tmp$; i_1++)
+      if (this.variables[i_1] !== 0)
+        count = count + 1 | 0;
+    out.writeInt_za3lpa$(count);
+    tmp$_0 = this.variables.length;
+    for (var i_2 = 240; i_2 < tmp$_0; i_2++)
+      if (this.variables[i_2] !== 0) {
+        out.writeInt_za3lpa$(i_2);
+        out.writeLong_s8cxhz$(Typescript.Long.fromInt(this.variables[i_2]));
+      }
   };
   ScriptResources.prototype.read_setnfj$ = function (coder) {
-    for (var i = 1; i <= 2400; i++) {
-      this.globalEvents[i] = coder.readBoolean();
-    }
-    for (var i_0 = 0; i_0 <= 239; i_0++) {
-      this.variables[i_0] = coder.readInt();
-    }
-    for (var i_1 = 240; i_1 <= 799; i_1++) {
-      this.variables[i_1] = 0;
-    }
+    this.readInto_sxsfjt$(coder, this.globalEvents, this.variables);
     this.boxEventMapping_0.clear();
     this.initBoxMappingFromJS_0();
+  };
+  ScriptResources.prototype.readInto_sxsfjt$ = function (coder, globalEvents, variables) {
+    for (var i = 1; i <= 2400; i++) {
+      globalEvents[i] = coder.readBoolean();
+    }
+    for (var i_0 = 0; i_0 <= 239; i_0++) {
+      variables[i_0] = coder.readInt();
+    }
+    fill(variables, 0, 240);
+    if (coder.version >= 10) {
+      var previous = {v: 239};
+      var times = coder.readInt();
+      for (var index = 0; index < times; index++) {
+        var address = coder.readInt();
+        if (!(address > previous.v && address < variables.length)) {
+          var message = '\u65E0\u6548\u7684\u5267\u60C5\u53D8\u91CF\u5730\u5740';
+          throw IllegalArgumentException_init(message.toString());
+        }
+        variables[address] = coder.readLong().toInt();
+        previous.v = address;
+      }
+    }
   };
   function ScriptResources$initBoxMappingFromJS$lambda(this$ScriptResources) {
     return function (key, value) {
@@ -87436,23 +87628,27 @@ window["game.core"] = function(_, Typescript) {
       print = false;
     var tmp$;
     var code = gut.scriptData;
-    var pointer = 0;
+    var pointer = {v: 0};
     var map = HashMap_init(128);
     var address = 0;
     var commands = ArrayList_init();
-    while (pointer < code.length) {
-      map.put_xwzc9p$(pointer, address);
+    while (pointer.v < code.length) {
+      map.put_xwzc9p$(pointer.v, address);
       address = address + 1 | 0;
-      var cmdCode = code[pointer] & 255;
-      var cmdMaker = this.instructions_0[cmdCode];
+      var cmdCode = code[pointer.v] & 255;
+      var cmdMaker = getOrNull_1(this.instructions_0, cmdCode);
       if (cmdMaker != null) {
-        var cmd = cmdMaker(code, pointer + 1 | 0);
+        var cmd = cmdMaker(code, pointer.v + 1 | 0);
         if (print) {
           var desc = 'cmd' + cmdCode + ' ' + ((tmp$ = cmd.description) != null ? tmp$ : '');
           println(address.toString() + ': ' + desc);
         }
+        if (!(cmd.len >= 0 && cmd.len < (code.length - pointer.v | 0))) {
+          var message = 'GUT \u6307\u4EE4\u8D8A\u754C ' + pointer.v;
+          throw IllegalArgumentException_init(message.toString());
+        }
         commands.add_11rb$(cmd);
-        pointer = pointer + (cmd.len + 1) | 0;
+        pointer.v = pointer.v + (cmd.len + 1) | 0;
       } else {
         throw Error_init('ECMD: ' + cmdCode);
       }
@@ -87460,54 +87656,43 @@ window["game.core"] = function(_, Typescript) {
     var events = gut.sceneEvent;
     var eventIndex = new Int32Array(events.length);
     for (var i = 0; i !== events.length; ++i) {
+      var tmp$_0;
       if (events[i] === 0) {
         eventIndex[i] = -1;
       } else {
-        eventIndex[i] = ensureNotNull(map.get_11rb$(events[i] - (events.length * 2 | 0) - 3 | 0));
+        var offset = events[i] - (events.length * 2 | 0) - 3 | 0;
+        var tmp$_1;
+        if ((tmp$_0 = map.get_11rb$(offset)) != null)
+          tmp$_1 = tmp$_0;
+        else {
+          println('GUT ' + gut.type + '/' + gut.index + ' \u5FFD\u7565\u65E0\u6548\u4E8B\u4EF6 ' + (i + 1 | 0) + '\uFF0C\u504F\u79FB ' + offset);
+          tmp$_1 = -1;
+        }
+        eventIndex[i] = tmp$_1;
       }
     }
     return new ScriptProcess(gut.type.toString() + '-' + gut.index, commands, eventIndex, map, (events.length * 2 | 0) + 3 | 0);
   };
   ScriptVM.prototype.loadScript_vux9f0$ = function (type, index) {
-    var tmp$;
-    var gutRes = DatLib$Companion_getInstance().getRes_2et8c9$(DatLib$ResType$GUT_getInstance(), type, index, false);
-    if (Typescript.isType(gutRes, ResGut))
-      tmp$ = gutRes;
-    else {
-      println('Warning: Failed to load GUT script type=' + type + ', index=' + index + ' - creating empty script');
-      var tmp$_0 = 'EmptyScript_' + type + '_' + index;
-      var tmp$_1 = ArrayList_init();
-      var array = new Int32Array(256);
-      var tmp$_2;
-      tmp$_2 = array.length - 1 | 0;
-      for (var i = 0; i <= tmp$_2; i++) {
-        array[i] = -1;
-      }
-      return new ScriptProcess(tmp$_0, tmp$_1, array, HashMap_init_0(), 0);
-    }
-    var gut = tmp$;
-    return this.loadGut_0(gut);
+    return this.parseScript_0(type, index, false);
   };
   ScriptVM.prototype.compileScript_vux9f0$ = function (type, index) {
+    return this.parseScript_0(type, index, true);
+  };
+  ScriptVM.prototype.parseScript_0 = function (type, index, print) {
     var tmp$;
-    var gutRes = DatLib$Companion_getInstance().getRes_2et8c9$(DatLib$ResType$GUT_getInstance(), type, index, false);
-    if (Typescript.isType(gutRes, ResGut))
-      tmp$ = gutRes;
-    else {
-      println('Warning: Failed to compile GUT script type=' + type + ', index=' + index + ' - creating empty script');
-      var tmp$_0 = 'EmptyCompiledScript_' + type + '_' + index;
-      var tmp$_1 = ArrayList_init();
-      var array = new Int32Array(256);
-      var tmp$_2;
-      tmp$_2 = array.length - 1 | 0;
-      for (var i = 0; i <= tmp$_2; i++) {
-        array[i] = -1;
-      }
-      return new ScriptProcess(tmp$_0, tmp$_1, array, HashMap_init_0(), 0);
+    try {
+      var gut = Typescript.isType(tmp$ = DatLib$Companion_getInstance().getRes_2et8c9$(DatLib$ResType$GUT_getInstance(), type, index, true), ResGut) ? tmp$ : null;
+      if (gut != null)
+        return this.loadGut_0(gut, print);
+      println('\u7F3A\u5C11 GUT ' + type + '/' + index);
+    } catch (error) {
+      if (Typescript.isType(error, Throwable)) {
+        println('\u65E0\u6CD5\u8BFB\u53D6 GUT ' + type + '/' + index + ': ' + error);
+      } else
+        throw error;
     }
-    var gut = tmp$;
-    println('Compiling GUT ' + type + ' ' + index);
-    return this.loadGut_0(gut, true);
+    return new ScriptProcess('EmptyScript_' + type + '_' + index, ArrayList_init(), new Int32Array(0), HashMap_init_0(), 0);
   };
   function ScriptVM$Companion() {
     ScriptVM$Companion_instance = this;
@@ -87521,8 +87706,12 @@ window["game.core"] = function(_, Typescript) {
   };
   ScriptVM$Companion.prototype.getStringBytes_ir89t6$ = function (data, start) {
     var i = 0;
-    while (data[start + i | 0] !== 0)
+    while ((start + i | 0) < data.length && data[start + i | 0] !== 0)
       i = i + 1 | 0;
+    if (!((start + i | 0) < data.length)) {
+      var message = '\u7F3A\u5C11 GUT \u5B57\u7B26\u4E32\u7ED3\u675F\u7B26';
+      throw IllegalArgumentException_init(message.toString());
+    }
     var rlt = new Int8Array((i = i + 1 | 0, i));
     System_getInstance().arraycopy_nlwz52$(data, start, rlt, 0, i);
     return rlt;
@@ -88017,8 +88206,8 @@ window["game.core"] = function(_, Typescript) {
   function ScriptVM_init$cmd_gutevent$lambda(closure$gutId, closure$eventId, this$ScriptVM) {
     return function (it) {
       ScriptVM$Companion_getInstance().cmdPrint_61zpoe$('cmd_gutevent gutId=' + closure$gutId + ' eventId=' + closure$eventId);
-      this$ScriptVM.game.mainScene.callChapter_vux9f0$(1, closure$gutId);
-      this$ScriptVM.game.mainScene.triggerEvent_za3lpa$(closure$eventId);
+      if (this$ScriptVM.game.mainScene.callChapter_vux9f0$(1, closure$gutId))
+        this$ScriptVM.game.mainScene.triggerEvent_za3lpa$(closure$eventId);
       return null;
     };
   }
@@ -89388,7 +89577,7 @@ window["game.core"] = function(_, Typescript) {
   }
   function ScriptVM_init$cmd_showgut(code, start) {
     var bytes = ScriptVM$Companion_getInstance().getStringBytes_ir89t6$(code, start + 4 | 0);
-    var text = gbkString_0(bytes);
+    var text = replace(gbkString_0(bytes), 65533, 63);
     var top = code[start] & 255 | code[start + 1 | 0] << 8 & 65280;
     var btm = code[start + 2 | 0] & 255 | code[start + 3 | 0] << 8 & 65280;
     var imgTop = DatLib$Companion_getInstance().getPic_ydzd23$(5, top, true);
@@ -89519,6 +89708,8 @@ window["game.core"] = function(_, Typescript) {
     return function (parentProcess) {
       ScriptVM$Companion_getInstance().cmdPrint_61zpoe$('cmd_callchapter ' + closure$type + ' ' + closure$index);
       var childProcess = this$ScriptVM.loadScript_vux9f0$(closure$type, closure$index);
+      if (childProcess.getCommandsSize() === 0)
+        return null;
       childProcess.prev = parentProcess;
       this$ScriptVM.game.mainScene.scriptProcess = childProcess;
       childProcess.start();
@@ -89553,14 +89744,9 @@ window["game.core"] = function(_, Typescript) {
   }
   function ScriptVM_init$cmd_return$lambda(this$ScriptVM) {
     return function (it) {
-      var tmp$;
       ScriptVM$Companion_getInstance().cmdPrint_61zpoe$('cmd_return');
       it.stop();
-      if ((tmp$ = this$ScriptVM.game.mainScene.scriptProcess.prev) != null) {
-        this$ScriptVM.game.mainScene.scriptProcess = tmp$;
-        tmp$.start();
-        ScriptVM$Companion_getInstance().cmdPrint_61zpoe$('[cmd_return] Restored parent script and started it');
-      }
+      this$ScriptVM.game.mainScene.returnToParent();
       return null;
     };
   }
@@ -89919,12 +90105,19 @@ window["game.core"] = function(_, Typescript) {
     }
   });
   ScreenMenu.prototype.update_s8cxhz$ = function (delta) {
+    if (this.mSrsSelector_0.isEmpty())
+      return;
     if (!this.mSrsSelector_0.get_za3lpa$(this.mCurSelect_0).update_s8cxhz$(delta)) {
       this.mSrsSelector_0.get_za3lpa$(this.mCurSelect_0).start();
     }
   };
   ScreenMenu.prototype.draw_9in0vv$ = function (canvas) {
     canvas.drawColor_we4i00$(Global_getInstance().COLOR_WHITE);
+    if (this.mSrsSelector_0.isEmpty()) {
+      TextRender_getInstance().drawText_kkuqvh$(canvas, '\u7F3A\u5C11\u83DC\u5355\u8D44\u6E90', 8, 30);
+      TextRender_getInstance().drawText_kkuqvh$(canvas, '\u8BF7\u91CD\u65B0\u9009\u62E9\u6E38\u620F', 8, 52);
+      return;
+    }
     this.mImgMenu_0.draw_tj1hu5$(canvas, 1, this.mLeft_0, this.mTop_0);
     this.mSrsSelector_0.get_za3lpa$(this.mCurSelect_0).draw_2g4tob$(canvas, 0, 0);
   };
@@ -89932,6 +90125,8 @@ window["game.core"] = function(_, Typescript) {
     switch (key) {
       case 1:
       case 2:
+        if (this.mSrsSelector_0.isEmpty())
+          return;
         this.mCurSelect_0 = this.mCurSelect_0 + 1 | 0;
         this.mCurSelect_0 = this.mCurSelect_0 % this.mSrsSelector_0.size;
         break;
@@ -89941,8 +90136,13 @@ window["game.core"] = function(_, Typescript) {
     }
   };
   ScreenMenu.prototype.onKeyUp_za3lpa$ = function (key) {
+    var tmp$, tmp$_0;
     if (key === Global_getInstance().KEY_ENTER) {
-      var index = this.mSrsSelector_0.get_za3lpa$(this.mCurSelect_0).index;
+      tmp$_0 = (tmp$ = getOrNull(this.mSrsSelector_0, this.mCurSelect_0)) != null ? tmp$.index : null;
+      if (tmp$_0 == null) {
+        return;
+      }
+      var index = tmp$_0;
       switch (index) {
         case 250:
           SaveLoadGame_getInstance().startNewGame = true;
@@ -90072,7 +90272,7 @@ window["game.core"] = function(_, Typescript) {
     this.mFileNames_0 = GameConfig_getInstance().saveFileNames;
     this.mImgBg_0 = null;
     this.callback = null;
-    var tmp$, tmp$_0, tmp$_1;
+    var tmp$, tmp$_0, tmp$_1, tmp$_2;
     this.mImgBg_0 = Typescript.isType(tmp$ = DatLib$Companion_getInstance().getRes_2et8c9$(DatLib$ResType$PIC_getInstance(), 2, this.mOperate_0 === ScreenSaveLoadGame$Operate$LOAD_getInstance() ? 16 : 15), ResImage) ? tmp$ : throwCCE();
     tmp$_0 = this.saveSlotCount_0;
     for (var i = 0; i < tmp$_0; i++) {
@@ -90080,9 +90280,23 @@ window["game.core"] = function(_, Typescript) {
     }
     tmp$_1 = this.saveSlotCount_0;
     for (var i_0 = 0; i_0 < tmp$_1; i_0++) {
-      var file = new File('sav/' + this.mFileNames_0[i_0]);
-      if (file.exists()) {
-        this.mText_0[i_0] = this.format_0(this.getSceneNameAndHeads_0(file, this.mHeadImgs_0.get_za3lpa$(i_0)));
+      tmp$_2 = sysStorageGet('sav/' + this.mFileNames_0[i_0]);
+      if (tmp$_2 == null) {
+        continue;
+      }
+      var data = tmp$_2;
+      try {
+        if (!SaveLoadGame_getInstance().validate_8a793l$(this.game, data)) {
+          this.mText_0[i_0] = '\u5B58\u6863\u635F\u574F';
+          continue;
+        }
+        this.mText_0[i_0] = this.format_0(this.getSceneNameAndHeads_0(data, this.mHeadImgs_0.get_za3lpa$(i_0)));
+      } catch (error) {
+        if (Typescript.isType(error, Throwable)) {
+          this.mHeadImgs_0.get_za3lpa$(i_0).clear();
+          this.mText_0[i_0] = '\u5B58\u6863\u635F\u574F';
+        } else
+          throw error;
       }
     }
   }
@@ -90144,9 +90358,9 @@ window["game.core"] = function(_, Typescript) {
       tmp += ' ';
     return tmp;
   };
-  ScreenSaveLoadGame.prototype.getSceneNameAndHeads_0 = function (f, heads) {
+  ScreenSaveLoadGame.prototype.getSceneNameAndHeads_0 = function (data, heads) {
     var tmp$;
-    var file = objectInputOf(f);
+    var file = new ObjectInputStream(null, hexDecode(data));
     var name = file.readString();
     var actorNum = file.readInt();
     for (var i = 0; i < actorNum; i++) {
@@ -90215,7 +90429,8 @@ window["game.core"] = function(_, Typescript) {
         if (!file.exists()) {
           return;
         }
-        if (!this.loadGame_0(file)) {
+        if (!this.loadGame_0()) {
+          this.showMessage_61zpoe$('\u5B58\u6863\u635F\u574F\u6216\u4E0D\u517C\u5BB9');
           return;
         }
         SaveLoadGame_getInstance().startNewGame = false;
@@ -90231,8 +90446,16 @@ window["game.core"] = function(_, Typescript) {
       }
     }
   };
-  ScreenSaveLoadGame.prototype.loadGame_0 = function (file) {
-    var ioIn = objectInputOf(file);
+  ScreenSaveLoadGame.prototype.loadGame_0 = function () {
+    var tmp$;
+    tmp$ = sysStorageGet('sav/' + this.mFileNames_0[this.index_0]);
+    if (tmp$ == null) {
+      return false;
+    }
+    var data = tmp$;
+    if (!SaveLoadGame_getInstance().validate_8a793l$(this.game, data))
+      return false;
+    var ioIn = new ObjectInputStream(null, hexDecode(data));
     if (!SaveLoadGame_getInstance().read_r7hctu$(this.game, ioIn))
       return false;
     ScriptResources_getInstance().read_setnfj$(ioIn);
@@ -91173,12 +91396,28 @@ window["game.core"] = function(_, Typescript) {
   function byte($receiver, ind) {
     return toByte($receiver >> (ind * 8 | 0) & 255);
   }
-  function ObjectInputStream(file) {
+  function ObjectInputStream(file, buffer) {
+    if (buffer === void 0) {
+      var requireNotNull$result;
+      if (file == null) {
+        var message = 'Required value was null.';
+        throw IllegalArgumentException_init(message.toString());
+      } else {
+        requireNotNull$result = file;
+      }
+      buffer = requireNotNull$result.readAll();
+    }
     this.file_0 = file;
-    this.buffer_0 = this.file_0.readAll();
+    this.buffer_0 = buffer;
     this.cur_0 = 0;
     this.version_9ypntb$_0 = 0;
   }
+  Object.defineProperty(ObjectInputStream.prototype, 'remaining', {
+    configurable: true,
+    get: function () {
+      return this.buffer_0.length - this.cur_0 | 0;
+    }
+  });
   Object.defineProperty(ObjectInputStream.prototype, 'version', {
     configurable: true,
     get: function () {
@@ -91190,9 +91429,19 @@ window["game.core"] = function(_, Typescript) {
   });
   ObjectInputStream.prototype.readByte = function () {
     var tmp$;
+    if (!(this.remaining > 0)) {
+      var message = '\u5B58\u6863\u5DF2\u622A\u65AD';
+      throw IllegalArgumentException_init(message.toString());
+    }
     return this.buffer_0[tmp$ = this.cur_0, this.cur_0 = tmp$ + 1 | 0, tmp$];
   };
   ObjectInputStream.prototype.readBytes_0 = function (n) {
+    var tmp$;
+    tmp$ = this.remaining;
+    if (!(0 <= n && n <= tmp$)) {
+      var message = '\u5B58\u6863\u5B57\u6BB5\u8D8A\u754C';
+      throw IllegalArgumentException_init(message.toString());
+    }
     var c = this.cur_0;
     this.cur_0 = this.cur_0 + n | 0;
     return sliceArray_0(this.buffer_0, until(c, c + n | 0));
@@ -91210,10 +91459,19 @@ window["game.core"] = function(_, Typescript) {
     return gbkString(this.readBytes_0(len), 0, len);
   };
   ObjectInputStream.prototype.readBoolean = function () {
-    return this.readByte() !== 0;
+    var b = this.readByte();
+    if (!(b === 0 || b === 1)) {
+      var message = '\u5B58\u6863\u5E03\u5C14\u503C\u65E0\u6548';
+      throw IllegalArgumentException_init(message.toString());
+    }
+    return b !== 0;
   };
   ObjectInputStream.prototype.readIntArray = function () {
     var len = this.readInt();
+    if (!(len <= (this.remaining / 2 | 0))) {
+      var message = '\u5B58\u6863\u6570\u7EC4\u8D8A\u754C';
+      throw IllegalArgumentException_init(message.toString());
+    }
     var array = new Int32Array(len);
     var tmp$;
     tmp$ = array.length - 1 | 0;
@@ -91223,7 +91481,8 @@ window["game.core"] = function(_, Typescript) {
     return array;
   };
   ObjectInputStream.prototype.close = function () {
-    this.file_0.close();
+    var tmp$;
+    (tmp$ = this.file_0) != null ? (tmp$.close(), Unit) : null;
   };
   ObjectInputStream.$metadata$ = {
     kind: Kind_CLASS,
@@ -91273,7 +91532,7 @@ window["game.core"] = function(_, Typescript) {
     var bytes = gbkBytes(v);
     var len = bytes.length;
     this.writeInt_za3lpa$(len);
-    this.buffer_0.addAll_brywnq$(toList_1(bytes));
+    this.buffer_0.addAll_brywnq$(toList_0(bytes));
   };
   ObjectOutputStream.prototype.writeBoolean_6taknv$ = function (v) {
     var i = v ? 1 : 0;
@@ -91572,6 +91831,7 @@ window["game.core"] = function(_, Typescript) {
     get: ScreenChgEquipment$Companion_getInstance
   });
   package$gamemenu.ScreenChgEquipment = ScreenChgEquipment;
+  package$gamemenu.fitMenuWidth_78omls$ = fitMenuWidth;
   package$gamemenu.ScreenCommonMenu = ScreenCommonMenu;
   Object.defineProperty(ScreenDialogueHistory, 'Companion', {
     get: ScreenDialogueHistory$Companion_getInstance
@@ -91824,6 +92084,7 @@ window["game.core"] = function(_, Typescript) {
     get: ArrayQueue$Companion_getInstance
   });
   package$java.ArrayQueue = ArrayQueue;
+  package$java.hexDecode_y4putb$ = hexDecode;
   Object.defineProperty(File, 'Companion', {
     get: File$Companion_getInstance
   });

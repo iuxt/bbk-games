@@ -360,33 +360,19 @@ class CombatUI(override val parent: GameNode,
      private val mOnCharacterSelectedListener: OnCharacterSelectedListener?,
      private val mIgnoreDead: Boolean) : BaseScreen {
 
-        private var mCurSel: Int = 0
+        private fun canSelect(fc: FightingCharacter) = !mIgnoreDead || fc.isAlive
+        private var mCurSel: Int = mList.indexOfFirst(::canSelect)
 
         /** 显示角色HP MP的背景图（选择玩家目标时绘制目标信息面板用） */
         private val mPlayerInfoBg = loadSafeResImage(2, 2)
 
-        init {
-            if (mIgnoreDead) {
-                // 如果需要忽略阵亡角色，找第一个存活的
-                for (i in 0 until mList.size) {
-                    if (mList[i].isAlive) {
-                        mCurSel = i
-                        println("MenuCharacterSelect: ignoreDead=true, 选择存活角色 $i: ${mList[i].name} (HP: ${mList[i].hp})")
-                        break
-                    }
-                }
-            } else {
-                // 如果不忽略阵亡角色（如使用复活道具），默认选择第一个角色
-                mCurSel = 0
-                println("MenuCharacterSelect: ignoreDead=false, 选择第一个角色 $mCurSel: ${mList[mCurSel].name} (HP: ${mList[mCurSel].hp})")
-            }
-        }
-
         override fun update(delta: Long) {
+            if (mCurSel !in mList.indices) return popScreen()
             mIndicator.update(delta)
         }
 
         override fun draw(canvas: Canvas) {
+            if (mCurSel !in mList.indices) return
             mIndicator.draw(canvas, mIndicatorPos[mCurSel].x, mIndicatorPos[mCurSel].y)
             // 还原老实现（old-core.js 45513-45521）：选择玩家目标（目标指示器）时，
             // 用"当前选中目标"的信息面板覆盖 MainMenu 下面"当前行动角色"的面板，
@@ -405,27 +391,20 @@ class CombatUI(override val parent: GameNode,
             }
         }
 
-        private fun selectNextTarget() {
-            do {
-                ++mCurSel
-                mCurSel %= mList.size
-            } while (mIgnoreDead && !mList[mCurSel].isAlive)
-            println("MenuCharacterSelect: 切换到下一个目标 $mCurSel: ${mList[mCurSel].name} (HP: ${mList[mCurSel].hp}) ignoreDead=$mIgnoreDead")
-        }
-
-        private fun selectPreTarget() {
-            do {
-                --mCurSel
-                mCurSel = (mCurSel + mList.size) % mList.size
-            } while (mIgnoreDead && !mList[mCurSel].isAlive)
-            println("MenuCharacterSelect: 切换到上一个目标 $mCurSel: ${mList[mCurSel].name} (HP: ${mList[mCurSel].hp}) ignoreDead=$mIgnoreDead")
+        private fun moveSelection(step: Int) {
+            // 选人期间目标可能失效。最多查一圈，空列表时也不能取模。
+            repeat(mList.size) {
+                mCurSel = (mCurSel + step + mList.size) % mList.size
+                if (canSelect(mList[mCurSel])) return
+            }
+            popScreen()
         }
 
         override fun onKeyDown(key: Int) {
             if (key == Global.KEY_RIGHT) {
-                selectNextTarget()
+                moveSelection(1)
             } else if (key == Global.KEY_LEFT) {
-                selectPreTarget()
+                moveSelection(-1)
             }
         }
 
@@ -433,9 +412,9 @@ class CombatUI(override val parent: GameNode,
             if (key == Global.KEY_CANCEL) {
                 popScreen()
             } else if (key == Global.KEY_ENTER) {
-                println("MenuCharacterSelect: 确认选择角色 $mCurSel: ${mList[mCurSel].name} (HP: ${mList[mCurSel].hp}/${mList[mCurSel].maxHP})")
+                val target = mList.getOrNull(mCurSel)?.takeIf(::canSelect)
                 popScreen()
-                mOnCharacterSelectedListener?.onCharacterSelected(mList[mCurSel])
+                if (target != null) mOnCharacterSelectedListener?.onCharacterSelected(target)
             }
         }
 

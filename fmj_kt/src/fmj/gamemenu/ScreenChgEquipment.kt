@@ -38,12 +38,17 @@ class ScreenChgEquipment(
 
     private var mPage = 0
 
-    // 预览会先脱旧装备再穿新装备，只按最终上限结算，避免浏览或取消时损失真气。
+    // 预览先脱旧装备再穿新装备，每次按预览前的生命、真气和最终上限结算。
+    private val originalMaxHP = mActor.maxHP
+    private val originalHP = mActor.hp
     private val originalMaxMP = mActor.maxMP
     private val originalMP = mActor.mp
     private val originalCoopMagic = mActor.coopMagicIndex
 
-    private fun updateMp() = mActor.adjustEquipmentMp(originalMaxMP, originalMP)
+    private fun updateResources() {
+        mActor.adjustEquipmentHp(originalMaxHP, originalHP)
+        mActor.adjustEquipmentMp(originalMaxMP, originalMP)
+    }
 
     init {
         val currentEquip = mActor.equipmentsArray[itemIndex]
@@ -57,7 +62,7 @@ class ScreenChgEquipment(
             mActor.takeOff(goods.type, itemIndex)
         }
         mActor.putOn(goods, itemIndex)
-        updateMp()
+        updateResources()
     }
 
     override fun update(delta: Long) {}
@@ -77,7 +82,7 @@ class ScreenChgEquipment(
             mActor.takeOff(mGoods[mSelIndex].type, itemIndex)
             mSelIndex += x
             mActor.putOn(mGoods[mSelIndex], itemIndex)
-            updateMp()
+            updateResources()
         }
         if (key == Global.KEY_UP && mSelIndex > 0) {
             step(-1)
@@ -93,7 +98,7 @@ class ScreenChgEquipment(
         if (mGoods.size > 1) mActor.putOn(mGoods[0], itemIndex)
         // 脱下任一饰品会清空合击法术，取消时还原预览前的值。
         mActor.coopMagicIndex = originalCoopMagic
-        updateMp()
+        updateResources()
     }
 
     override fun onKeyUp(key: Int) {

@@ -51,16 +51,62 @@
             slot < profile.slots;
     }
 
-    function expectedFileCount(profile) {
-        return profile && profile.slotKeys ? profile.slotKeys(0).length : 0;
+    // 内置三个 LIB 各时期的 _bayeGetPersonCount()，决定首文件的实际长度。
+    var PERSON_COUNTS = {
+        "baye/SGBY": [200, 200, 200, 200],
+        "baye/whxf": [188, 184, 189, 176],
+        "baye/sc-mod": [227, 215, 214, 249]
+    };
+
+    function byteAt(hex, offset) {
+        return parseInt(hex.slice(offset * 2, offset * 2 + 2), 16);
     }
 
-    function areValidFiles(files, count) {
-        if (!Array.isArray(files) || files.length !== count) return false;
-        for (var index = 0; index < files.length; index++) {
-            if (typeof files[index] !== "string") return false;
+    function wordAt(hex, offset) {
+        return byteAt(hex, offset) + byteAt(hex, offset + 1) * 256;
+    }
+
+    function isModData(hex) {
+        // 霸哥版的 willSaveGame 追加 UTF-8 JSON，didLoadGame 要求 author 为 bage。
+        try {
+            var json = decodeURIComponent(hex.replace(/../g, "%$&"));
+            return JSON.parse(json).author === "bage";
+        } catch (error) {
+            return false;
         }
-        return true;
+    }
+
+    function areValidFiles(profile, files) {
+        if (!Array.isArray(files) || files.length !== 2) return false;
+        for (var index = 0; index < files.length; index++) {
+            var hex = files[index];
+            if (typeof hex !== "string" || !hex.length || hex.length % 2 || /[^0-9a-f]/i.test(hex)) return false;
+        }
+        var first = files[0], second = files[1];
+        if (byteAt(first, 0) !== 0x93 || second.length !== 4540 * 2) return false;
+        var period = byteAt(first, 1);
+        var count = wordAt(first, 2);
+        var counts = PERSON_COUNTS[profile.id];
+        if (!counts || counts[period - 1] !== count) return false;
+        var month = byteAt(first, 11);
+        if (wordAt(first, 4) >= count || month < 1 || month > 12) return false;
+        // 16 字节头，每人 19 字节记录和 2 字节队列索引，2000 字节物品队列。
+        var end = (16 + 21 * count + 2000) * 2;
+        if (profile.id === "baye/sc-mod") {
+            if (!isModData(first.slice(end))) return false;
+        } else if (first.length !== end) return false;
+
+        // 第二份没有单独的标识。检查 38 条 37 字节城市记录引用的两个队列。
+        var hasCity = false;
+        for (var city = 3130; city < 4536; city += 37) {
+            var persons = wordAt(second, city + 31);
+            var tools = wordAt(second, city + 35);
+            if (persons && wordAt(second, city + 29) + persons > count) return false;
+            if (tools && wordAt(second, city + 33) + tools > 2000) return false;
+            // 空城也有农业上限，不依赖当前归属或驻军数量。
+            if (wordAt(second, city + 5)) hasCity = true;
+        }
+        return hasCity;
     }
 
     function readSlotFiles(profile, slot, readKey) {
@@ -71,23 +117,15 @@
         var keys = profile.slotKeys(slot);
         var files = [];
         for (var index = 0; index < keys.length; index++) {
-            files.push(readKey(keys[index]) || "");
+            files.push(readKey(keys[index]));
         }
-        return files;
-    }
-
-    function isSlotEmpty(files) {
-        if (!files) return true;
-        for (var index = 0; index < files.length; index++) {
-            if (files[index].length) return false;
-        }
-        return true;
+        return areValidFiles(profile, files) ? files : null;
     }
 
     function buildExportPayload(profile, slot, readKey) {
         if (!isValidSlot(profile, slot)) return null;
         var files = readSlotFiles(profile, slot, readKey);
-        if (isSlotEmpty(files)) return null;
+        if (!files) return null;
 
         return {
             app: "bbk-games",
@@ -111,7 +149,7 @@
 
         var profile = SAVE_PROFILES[data.game];
         if (!isValidSlot(profile, data.slot) ||
-                !areValidFiles(data.files, expectedFileCount(profile))) {
+                !areValidFiles(profile, data.files)) {
             return null;
         }
 
@@ -142,7 +180,7 @@
 
     function applyRestore(profile, slot, files, writeKey, readKey, removeKey) {
         if (!isValidSlot(profile, slot) ||
-                !areValidFiles(files, expectedFileCount(profile)) ||
+                !areValidFiles(profile, files) ||
                 typeof writeKey !== "function") {
             return false;
         }
@@ -203,6 +241,7 @@
         BAYE_LIBS: BAYE_LIBS,
         getProfile: getProfile,
         libIdFromPath: libIdFromPath,
+        readSlotFiles: readSlotFiles,
         buildExportPayload: buildExportPayload,
         parseBackup: parseBackup,
         canRestore: canRestore,

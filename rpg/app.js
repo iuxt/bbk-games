@@ -6,6 +6,7 @@
         selectedId: "",
         opener: null,
         importSlot: null,
+        session: null,
         romReady: false
     };
 
@@ -25,6 +26,14 @@
             keyCode === 40 ||
             keyCode === 219 ||
             keyCode === 221;
+    }
+
+    function acceptsGameKey(event) {
+        if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return false;
+        var target = event.target;
+        return !target || (!target.isContentEditable &&
+            !/^(INPUT|TEXTAREA|SELECT|BUTTON|A|SUMMARY)$/i.test(target.tagName) &&
+            !(target.closest && target.closest("a, button, [contenteditable=true]")));
     }
 
     function readStorage(key) {
@@ -119,7 +128,7 @@
         };
     }
 
-    function parseSavePayload(source, expectedStorageId) {
+    function parseSavePayload(source, expectedStorageId, validate = global.BBKValidateSave) {
         var payload;
         try {
             payload = typeof source === "string" ? JSON.parse(source) : source;
@@ -147,17 +156,21 @@
             };
         }
 
+        if (typeof validate !== "function") {
+            return { ok: false, error: "请等待游戏内核载入完成后再导入。" };
+        }
+        if (!validate(payload.data)) {
+            return { ok: false, error: "存档内容损坏或版本不兼容，原存档已保留。" };
+        }
         return { ok: true, payload: payload };
     }
 
     function activeStorageId() {
-        return readStorage("gameRomStorageId") || readStorage("gameRomId");
+        return state.session && state.session.id;
     }
 
     function activeGameName() {
-        var id = readStorage("gameRomId");
-        var game = state.games.find(function (item) { return item.id === id; });
-        return game ? game.name : readStorage("gameRomName") || "RPG游戏";
+        return state.session ? state.session.name : "RPG游戏";
     }
 
     function updateActiveGameUI() {
@@ -269,6 +282,7 @@
     }
 
     function loadCatalog() {
+        var selected = readStorage("gameRomId");
         return global.fetch("roms/catalog.json")
             .then(function (response) {
                 if (!response.ok) {
@@ -279,7 +293,6 @@
             .then(function (entries) {
                 var games = playableCatalog(entries);
                 state.games = games;
-                var selected = readStorage("gameRomId");
                 state.selectedId = games.some(function (game) { return game.id === selected; }) ? selected : "";
                 byId("game-count").textContent = games.length + " GAMES / 点击卡片后选择使用";
                 renderGames(games);
@@ -645,7 +658,7 @@
 
     function bindGameKeyboard() {
         global.document.addEventListener("keydown", function (event) {
-            if (!dialogIsOpen() && isMappedGameKey(event)) {
+            if (!dialogIsOpen() && acceptsGameKey(event) && isMappedGameKey(event)) {
                 // 内核仍会收到按键；这里只阻止方向键和空格等触发页面滚动。
                 event.preventDefault();
             }
@@ -658,7 +671,7 @@
 
         // FMJ 的 Color.WHITE 各通道为 180，映射到与 4988 相同的 LCD 底色。
         global.renderPeixel = [120 / 180, 140 / 180, 104 / 180];
-        script.src = "core.js?v=42";
+        script.src = "core.js?v=43";
         script.addEventListener("load", function () {
             // 选择游戏弹窗可能在引擎下载期间已打开。
             syncDialogs();
@@ -767,10 +780,12 @@
         bindControlKeyboard();
         bindGameKeyboard();
         updateActiveGameUI();
-        getRomStore().load(loadCatalog()).then(function (buffer) {
+        getRomStore().loadSession(loadCatalog()).then(function (session) {
             // 引擎仍通过同步宿主接口读取 hex，但 ROM 不再写入 localStorage。
-            global.BBKRomHex = buffer ? arrayBufferToHex(buffer) : "";
-            state.romReady = !!buffer;
+            state.session = session && Object.freeze({ id: session.id, name: session.name });
+            global.BBKRomSession = state.session;
+            global.BBKRomHex = session ? arrayBufferToHex(session.bytes) : "";
+            state.romReady = !!session;
             updateActiveGameUI();
             loadCore();
         }).catch(function (error) {
@@ -784,6 +799,7 @@
         romStorageId: romStorageId,
         playableCatalog: playableCatalog,
         isMappedGameKey: isMappedGameKey,
+        acceptsGameKey: acceptsGameKey,
         saveStorageKey: saveStorageKey,
         buildSavePayload: buildSavePayload,
         parseSavePayload: parseSavePayload,

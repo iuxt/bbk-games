@@ -155,7 +155,11 @@ class GoodsManage {
             }
         }
         // 加入链表
-        val item = DatLib.getRes(DatLib.ResType.GRS, type, index) as BaseGoods
+        val item = DatLib.getRes(DatLib.ResType.GRS, type, index, true) as? BaseGoods
+        if (item == null) {
+            println("忽略缺失物品 GRS $type/$index")
+            return
+        }
         item.goodsNum = num
         list.add(item)
     }

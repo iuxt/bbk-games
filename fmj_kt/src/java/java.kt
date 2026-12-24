@@ -175,7 +175,7 @@ private fun hexByte(h: Char, l: Char): Byte {
     return (half(h) shl 4 or half(l)).toByte()
 }
 
-private fun hexDecode(s: String): ByteArray {
+internal fun hexDecode(s: String): ByteArray {
     val byteCount = s.length / 2
     return (0 until byteCount).map {
         hexByte(s[it*2], s[it*2+1])
@@ -232,16 +232,18 @@ private fun Int.byte(ind: Int): Byte {
     return ((this shr (ind * 8)) and 0xFF).toByte()
 }
 
-class ObjectInputStream(private val file: File): ObjectInput {
-    private val buffer = file.readAll()
+class ObjectInputStream(private val file: File?, private val buffer: ByteArray = requireNotNull(file).readAll()): ObjectInput {
+    val remaining get() = buffer.size - cur
     private var cur = 0
     override var version = 0
 
     override fun readByte(): Byte {
+        require(remaining > 0) { "存档已截断" }
         return buffer[cur++]
     }
 
     private fun readBytes(n: Int): ByteArray {
+        require(n in 0..remaining) { "存档字段越界" }
         val c = cur
         cur += n
         return buffer.sliceArray(c until c+n)
@@ -267,18 +269,21 @@ class ObjectInputStream(private val file: File): ObjectInput {
     }
 
     override fun readBoolean(): Boolean {
-        return readByte().toInt() != 0
+        val b = readByte().toInt()
+        require(b == 0 || b == 1) { "存档布尔值无效" }
+        return b != 0
     }
 
     override fun readIntArray(): IntArray {
         val len = readInt()
+        require(len <= remaining / 2) { "存档数组越界" }
         return IntArray(len) {
             readInt()
         }
     }
 
     override fun close() {
-        file.close()
+        file?.close()
     }
 }
 
@@ -353,6 +358,7 @@ fun objectOutputOf(f: File): ObjectOutput {
 
 fun random() = sysRandom()
 
+external fun sysSetSaveValidator(validate: (String) -> Boolean)
 external fun sysStorageGet(path: String): String?
 external fun sysStorageSet(path: String, value: String?)
 external fun sysStorageHas(path: String): Boolean

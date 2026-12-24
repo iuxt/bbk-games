@@ -85,3 +85,58 @@ test('firmware parts write directly into wasm and release the allocation on trun
     assert.equal(initialized, !truncated); assert.ok(freed);
   }
 });
+
+test('排队的 Flash 写入保留采集时间，同毫秒保存和刷新也恢复最新版本', async () => {
+  for (const sameTime of [false, true]) {
+    let clock = 100, revision = 0, committed;
+    const queue = [], storage = new Map();
+    const db = {
+      transaction() {
+        const tx = { objectStore: () => ({ put: record => queue.push(() => {
+          committed = record;
+          tx.oncomplete();
+        }) }) };
+        return tx;
+      },
+    };
+    function page() {
+      const context = vm.createContext({
+        BBK: G, Uint8Array, Date: { now: () => clock }, console, NATIVE_SAVE_STORE: 'flash',
+        localStorage: { getItem: k => storage.get(k), setItem: (k, v) => storage.set(k, v), removeItem: k => storage.delete(k) },
+        openNativeSaveDb: async () => db, readNativeSaveRecord: async () => committed,
+        captureNativeSave: () => ({ bytes: Uint8Array.of(revision), revision, session: 1, romId: 'game' }),
+        nativeSaveRomId: 'game', nativeSaveSession: 1, nativeSavePersistedRevision: 0,
+        nativeSaveResetPending: false, nativeSaveStorageDisabled: false, nativeSaveMirrorSequence: 0,
+        nativeSaveWriteChain: Promise.resolve(),
+        Module: { HEAPU8: new Uint8Array(1), _web_save_ram_size: () => 1, _web_load_save_ram: () => true,
+          _malloc: () => 0, _free() {} },
+      });
+      vm.runInContext(['persistNativeSave', 'writeNativeSaveFallback', 'writeNativeSaveRecord',
+        'removeNativeSaveFallback', 'readLS', 'readNativeSaveFallback', 'readNativeSave', 'restoreNativeSave']
+        .map(fn).join('\n'), context);
+      return context;
+    }
+    const writer = page();
+    const flush = () => new Promise(resolve => setImmediate(resolve));
+    for (revision = 1; revision <= 3; revision++) {
+      if (!sameTime) clock += 10;
+      writer.persistNativeSave();
+      await flush();
+    }
+    for (let i = 0; i < 2; i++) {
+      clock += 10;
+      queue.shift()();
+      await flush();
+    }
+    assert.equal(committed.updatedAt, sameTime ? 100 : 120);
+    assert.equal(committed.sequence, 2);
+    // 模拟第 3 版事务尚未提交时重开页面。
+    const reader = page();
+    reader.restoreNativeSave(await reader.readNativeSave('game'));
+    assert.equal(reader.Module.HEAPU8[0], 3);
+    queue.shift()();
+    await writer.nativeSaveWriteChain;
+    assert.equal(storage.size, 0);
+    assert.equal(new Uint8Array(committed.data)[0], 3);
+  }
+});

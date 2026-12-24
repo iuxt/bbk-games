@@ -2,7 +2,6 @@ package fmj.magic
 
 import fmj.lib.DatLib
 import fmj.lib.ResBase
-import kotlin.math.min
 import java.sysGetMagicReverse
 
 /**
@@ -45,34 +44,9 @@ class ResMagicChain : ResBase() {
     }
 
     fun getAllLearntMagics(): Collection<BaseMagic> {
-        return getAllLearntMagics(false) // Default behavior for Player
-    }
-    
-    fun getAllLearntMagics(isMonster: Boolean): Collection<BaseMagic> {
-        // 安全检查：如果魔法列表为空或未初始化，返回空列表
-        if (mMagics.isEmpty() || magicSum == 0) {
-            return emptyList()
-        }
-        
-        if (learnNum == 0) {
-            if (isMonster) {
-                return emptyList() // Monster with no learned magic should return empty
-            } else {
-                learnNum = mMagics.size // Player behavior: learn all available magic
-            }
-        }
-        
-        // 安全的范围检查
-        val actualLearnNum = min(learnNum, min(magicSum, mMagics.size))
-        if (actualLearnNum <= 0) {
-            return emptyList()
-        }
-        
-        val magicss = mMagics.take(actualLearnNum).filterNotNull()
-        val magicReverse = sysGetMagicReverse()
-        if (magicReverse) {
-            return magicss.reversed()
-        }
-        return magicss
+        // 低等级的零表示尚未习得。旧档的成长链峰值在 Player.decode 中恢复。
+        if (learnNum <= 0) return emptyList()
+        val learnt = mMagics.take(learnNum).filterNotNull()
+        return if (sysGetMagicReverse()) learnt.reversed() else learnt
     }
 }

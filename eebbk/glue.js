@@ -28,6 +28,38 @@
       /^[A-Za-z0-9+/]+={0,2}$/.test(value);
   }
 
+  // sys_state 结构见 src/web_main.c。web_load 只核对大小，不能在运行实例上试读备份。
+  function decodeSnapshot(snapshot, size, romFingerprint) {
+    if (!snapshot) return null;
+    try {
+      // 旧版自动存档/检查点仅含 Base64，沿用原来的分游戏存储键。
+      if (typeof snapshot === 'string') {
+        snapshot = snapshot.startsWith('{') ? JSON.parse(snapshot) : { data: snapshot };
+      }
+      if (snapshot.romFingerprint !== undefined && snapshot.romFingerprint !== romFingerprint) return null;
+      if (!isValidBase64(snapshot.data) || snapshot.data.length !== Math.ceil(size / 3) * 4) return null;
+      const bytes = base64ToBytes(snapshot.data);
+      if (bytes.length !== size || size !== 0x8000 + 43) return null;
+      if (snapshot.checksum !== undefined && snapshot.checksum !== romStorageId(bytes)) return null;
+
+      // 32 KiB RAM、8 字节 CPU（含对齐）、选页寄存器、16 个 12 位页号、Flash 命令与周期。
+      const state = new DataView(bytes.buffer, bytes.byteOffset + 0x8000);
+      // 固件开机后的 6502 状态寄存器保留位 FLAG_U 恒为 1。
+      if (!state.getUint16(0, true) || !(state.getUint8(6) & 0x20) || state.getUint8(8) > 15) return null;
+      for (let i = 0; i < 16; i++) {
+        if (state.getUint16(9 + 2 * i, true) > 0xfff) return null;
+      }
+      if (state.getUint8(41) > 3 || state.getUint8(42) > 5) return null;
+      return bytes;
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function snapshotRecord(bytes, romFingerprint) {
+    return JSON.stringify({ data: bytesToBase64(bytes), romFingerprint, checksum: romStorageId(bytes) });
+  }
+
   function makeDictionaryBook(title, text, gbkIndex) {
     const codes = new Map();
     if (gbkIndex) gbkIndex.forEach(function(code, index) {
@@ -137,12 +169,12 @@
      游戏死循环后的自救操作，此时不能再读取那份死循环快照，而是回退到按键前的
      检查点。备用检查点比最新检查点更保守：即使用户卡死后又试按了一次键，
      也不会把唯一可用的回退点覆盖掉。 */
-  function chooseLaunchSnapshot(opts) {
+  function chooseLaunchSnapshot(opts, accept = Boolean) {
     const resume = (opts && opts.resume) || '';
     const checkpoint = (opts && opts.checkpoint) || '';
     const checkpointBackup = (opts && opts.checkpointBackup) || '';
-    if (opts && opts.isReload) return checkpointBackup || checkpoint || '';
-    return resume || checkpoint || checkpointBackup || '';
+    const candidates = opts && opts.isReload ? [checkpointBackup, checkpoint] : [resume, checkpoint, checkpointBackup];
+    return candidates.find(value => value && accept(value)) || '';
   }
 
   function nativeSaveKey(storageId) {
@@ -150,7 +182,7 @@
     return 'sav/native-' + storageId;
   }
 
-  function buildSavePayload(storageId, gameName, slot, base64Data, exportedAt, screenshot) {
+  function buildSavePayload(storageId, gameName, slot, base64Data, exportedAt, screenshot, romFingerprint) {
     if (!isValidBase64(base64Data)) {
       throw new Error('存档数据为空或不是合法 base64');
     }
@@ -163,8 +195,10 @@
       romName: gameName || storageId,
       slot: slot,
       data: base64Data,
+      checksum: romStorageId(base64ToBytes(base64Data)),
       exportedAt: exportedAt || new Date().toISOString()
     };
+    if (romFingerprint) payload.romFingerprint = romFingerprint;
     if (screenshot) {
       if (!isValidScreenshotDataUrl(screenshot)) throw new Error('存档截图格式无效');
       payload.screenshot = screenshot;
@@ -442,6 +476,8 @@
     bytesToBase64: bytesToBase64,
     base64ToBytes: base64ToBytes,
     isValidBase64: isValidBase64,
+    decodeSnapshot: decodeSnapshot,
+    snapshotRecord: snapshotRecord,
     romStorageId: romStorageId,
     fmjRandomState: fmjRandomState,
     slotKey: slotKey,
@@ -543,7 +579,8 @@
     filtered: [],
     query: '',
     selectedId: '',
-    opener: null
+    opener: null,
+    request: null
   };
   let composing = false;   // 中文输入法组合中，避免拼音过程中误过滤
   let currentRom = { id: '', name: '' };
@@ -627,7 +664,7 @@
     });
   }
 
-  function writeNativeSaveRecord(romId, bytes) {
+  function writeNativeSaveRecord(romId, bytes, updatedAt, sequence) {
     if (!romId || nativeSaveStorageDisabled) return Promise.resolve(false);
     const data = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
     return openNativeSaveDb().then(function (db) {
@@ -636,7 +673,7 @@
         tx.objectStore(NATIVE_SAVE_STORE).put({
           romId: romId,
           data: data,
-          updatedAt: Date.now()
+          updatedAt, sequence
         });
         tx.oncomplete = function () { resolve(true); };
         tx.onerror = function () { reject(tx.error || new Error('写入原生存档失败')); };
@@ -659,19 +696,21 @@
       return {
         romId: romId,
         data: record.data,
-        updatedAt: Number(record.updatedAt) || 0
+        updatedAt: Number(record.updatedAt) || 0,
+        sequence: Number(record.sequence) || 0
       };
     } catch (err) {
       return null;
     }
   }
 
-  function writeNativeSaveFallback(romId, bytes, updatedAt, token) {
+  function writeNativeSaveFallback(romId, bytes, updatedAt, sequence, token) {
     if (!romId) return false;
     try {
       localStorage.setItem(BBK.nativeSaveKey(romId), JSON.stringify({
         version: 1,
         updatedAt: updatedAt,
+        sequence,
         token: token,
         data: BBK.bytesToBase64(bytes)
       }));
@@ -919,13 +958,25 @@
   }
 
   /* ---------- Hot-switch + power-off fallback ---------- */
+  function readResumeSnapshots(romId, isReload) {
+    if (!BBK.shouldAutosave(romId)) return null;
+    return {
+      isReload,
+      resume: readLS(BBK.autosaveKey(romId)),
+      checkpoint: readLS(BBK.recoveryCheckpointKey(romId)),
+      checkpointBackup: readLS(BBK.recoveryCheckpointBackupKey(romId))
+    };
+  }
+
   function autosaveCurrent() {
     flushRecoveryCheckpoints();
     if (!BBK.shouldAutosave(currentRom.id)) return;  // home / local / 空 都不持久化
-    const cap = captureState();
+    const cap = captureStateBytes();
     if (!cap) return;
-    writeLS(BBK.autosaveKey(currentRom.id), cap.b64);
-    writeLS(BBK.autosaveKey(currentRom.id) + '.ts', String(Date.now()));
+    const key = BBK.autosaveKey(currentRom.id);
+    if (writeLS(key, BBK.snapshotRecord(cap.bytes, currentRomFingerprint))) {
+      writeLS(key + '.ts', String(Date.now()));
+    }
   }
 
   /* 按键前只复制二进制快照；编码和同步存储最多每 250ms 合并一次，移出输入回调。
@@ -945,9 +996,9 @@
     let previous = readLS(key);
     let backup = '';
     pending.forEach(function (cap) {
-      const b64 = BBK.bytesToBase64(cap.bytes);
-      if (previous && previous !== b64) backup = previous;
-      previous = b64;
+      const snapshot = BBK.snapshotRecord(cap.bytes, cap.romFingerprint);
+      if (previous && previous !== snapshot) backup = previous;
+      previous = snapshot;
     });
     if (backup) writeLS(BBK.recoveryCheckpointBackupKey(romId), backup);
     writeLS(key, previous);
@@ -960,7 +1011,9 @@
     if (!cap) return;
     const latest = pendingRecoveryCheckpoints[pendingRecoveryCheckpoints.length - 1];
     if (!latest || !cap.bytes.every(function (byte, i) { return byte === latest.bytes[i]; })) {
-      pendingRecoveryCheckpoints.push({ romId: currentRom.id, bytes: cap.bytes, updatedAt: Date.now() });
+      pendingRecoveryCheckpoints.push({
+        romId: currentRom.id, romFingerprint: currentRomFingerprint, bytes: cap.bytes, updatedAt: Date.now()
+      });
       if (pendingRecoveryCheckpoints.length > 2) pendingRecoveryCheckpoints.shift();
     }
     if (recoveryWriteTimer === null) recoveryWriteTimer = setTimeout(flushRecoveryCheckpoints, 250);
@@ -1233,6 +1286,7 @@
   }
 
   function launchHome() {
+    const request = picker.request = { fromPicker: true };
     const mode = BBK.decideHomeLaunch({ exited: exited, started: started });
     if (mode === 'pending-reload') {
       setPickerBusy(true, '切换中…');
@@ -1244,30 +1298,33 @@
     if (mode === 'start') {
       setPickerBusy(true, '正在启动…');
       ensureModule().then(function () {
-        setCurrentRom(BBK.HOME_ROM_ID, BBK.HOME_ROM.name);
-        return loadHomeSystem();
-      }).then(function () {
+        if (request === picker.request) return loadHomeSystem(request);
+      }).then(function (loaded) {
+        if (!loaded || request !== picker.request) return;
         setPickerBusy(false);
         closePicker();
-      }).catch(function () { setPickerBusy(false); });
+      }).catch(function () { if (request === picker.request) setPickerBusy(false); });
       return;
     }
     // autosave-reload：运行游戏中切换回词典
     setPickerBusy(true, '切换中…');
     autosaveCurrent();
     persistNativeSave().then(function () {
+      if (request !== picker.request) return;
       setCurrentRom(BBK.HOME_ROM_ID, BBK.HOME_ROM.name);
       location.reload();
     });
   }
 
   function useSelectedGame() {
-    if (!picker.selectedId) return;
-    if (picker.selectedId === BBK.HOME_ROM_ID) { launchHome(); return; }
-    const game = picker.games.find(function (g) { return g.id === picker.selectedId; });
-    const name = game ? game.name : picker.selectedId;
+    const id = picker.selectedId;
+    if (!id) return;
+    if (id === BBK.HOME_ROM_ID) { launchHome(); return; }
+    const request = picker.request = { fromPicker: true };
+    const game = picker.games.find(function (g) { return g.id === id; });
+    const name = game ? game.name : id;
     if (exited) {
-      writeLS('pendingRomId', picker.selectedId);
+      writeLS('pendingRomId', id);
       writeLS('pendingRomName', name);
       location.reload();
       return;
@@ -1276,20 +1333,22 @@
     setPickerBusy(true, '游戏载入中…');
     gamePickerUse.disabled = true;
 
-    const romPromise = fetch('roms/' + encodeURIComponent(picker.selectedId) + '.gam')
+    const romPromise = fetch('roms/' + encodeURIComponent(id) + '.gam')
       .then(function (r) { if (!r.ok) throw new Error('ROM 下载失败'); return r.arrayBuffer(); });
     Promise.all([romPromise, ensureModule()])
       .then(function (results) {
+        if (request !== picker.request) return;
         const buf = results[0];
         autosaveCurrent();
-        return loadGame(buf, name, picker.selectedId);
+        return loadGame(buf, name, id, readResumeSnapshots(id, false), request);
       })
-      .then(function () {
-        setCurrentRom(picker.selectedId, name);
+      .then(function (loaded) {
+        if (!loaded || request !== picker.request) return;
         setPickerBusy(false);
         closePicker();
       })
       .catch(function () {
+        if (request !== picker.request) return;
         setPickerBusy(false);
         updateSelection();
         setPickerError('游戏载入失败，请检查网络后重试。');
@@ -1325,6 +1384,7 @@
     gamePicker.querySelector('.game-picker-dialog').focus();
   }
   function closePicker() {
+    if (picker.request?.fromPicker) picker.request = null;
     gamePicker.hidden = true;
     gamePickerOpen.setAttribute('aria-expanded', 'false');
     document.body.classList.remove('dialog-open');
@@ -1461,7 +1521,7 @@
     if (restoreState(b64)) {
       setSaveMsg('status', '已读取槽位 ' + (slot + 1) + ' 的存档。');
     } else {
-      setSaveMsg('error', '读取失败：设备未运行。');
+      setSaveMsg('error', '读取失败：设备未运行或存档数据损坏。');
     }
   }
 
@@ -1479,7 +1539,8 @@
         slot,
         b64,
         undefined,
-        readSlotScreenshot(slot)
+        readSlotScreenshot(slot),
+        currentRomFingerprint
       );
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
       const url = URL.createObjectURL(blob);
@@ -1498,7 +1559,7 @@
 
   let importSlotTarget = null;
   function chooseImport(slot) {
-    importSlotTarget = slot;
+    importSlotTarget = { slot, romId: currentRom.id, session: nativeSaveSession };
     setSaveMsg('', '');
     saveInput.value = '';
     saveInput.click();
@@ -1506,20 +1567,25 @@
 
   function importSaveFile(file) {
     if (!file || importSlotTarget === null) return;
+    const target = importSlotTarget;
     file.text().then(function (src) {
-      const parsed = BBK.parseSavePayload(src, currentRom.id);
+      if (target !== importSlotTarget || target.session !== nativeSaveSession || target.romId !== currentRom.id) return;
+      const parsed = BBK.parseSavePayload(src, target.romId);
       if (!parsed.ok) throw new Error(parsed.error);
+      if (!Module || !gameLoaded || !BBK.decodeSnapshot(parsed.payload, Module._web_save_size(), currentRomFingerprint)) {
+        throw new Error('备份数据损坏或与当前游戏版本不匹配，原存档已保留。');
+      }
       writeSlot(
-        importSlotTarget,
+        target.slot,
         parsed.payload.data,
         String(Date.now()),
         parsed.payload.screenshot || ''
       );
       renderSaveSlots();
-      setSaveMsg('status', '备份已导入到槽位 ' + (importSlotTarget + 1) + '。');
+      setSaveMsg('status', '备份已导入到槽位 ' + (target.slot + 1) + '。');
     }).catch(function (e) {
-      setSaveMsg('error', e && e.message ? e.message : '导入失败。');
-    }).finally(function () { importSlotTarget = null; });
+      if (target === importSlotTarget) setSaveMsg('error', e && e.message ? e.message : '导入失败。');
+    }).finally(function () { if (target === importSlotTarget) importSlotTarget = null; });
   }
 
   /* ---------- Save manager: dialog open/close ---------- */
@@ -1682,9 +1748,9 @@
     if (!started) {
       unlockSpeaker();
       powerStarting = true;
+      const request = picker.request = {};
       ensureModule().then(function() {
-        setCurrentRom(BBK.HOME_ROM_ID, BBK.HOME_ROM.name);
-        return loadHomeSystem();
+        if (request === picker.request) return loadHomeSystem(request);
       }).catch(function() {}).finally(function() { powerStarting = false; });
       return;
     }
@@ -1812,16 +1878,19 @@
     const cap = captureNativeSave();
     if (!cap || cap.revision === nativeSavePersistedRevision) return nativeSaveWriteChain;
     const updatedAt = Date.now();
-    const mirrorToken = cap.session + ':' + cap.revision + ':' + (++nativeSaveMirrorSequence);
-    const mirrored = writeNativeSaveFallback(cap.romId, cap.bytes, updatedAt, mirrorToken);
+    // 两份记录必须共享采集时刻和同毫秒内的顺序，排队后写入的旧记录不能反超。
+    const sequence = ++nativeSaveMirrorSequence;
+    const mirrorToken = updatedAt + ':' + cap.session + ':' + cap.revision + ':' + sequence;
+    const mirrored = writeNativeSaveFallback(cap.romId, cap.bytes, updatedAt, sequence, mirrorToken);
     if (mirrored && nativeSaveRomId === cap.romId && nativeSaveSession === cap.session) {
       nativeSavePersistedRevision = cap.revision;
     }
     nativeSaveWriteChain = nativeSaveWriteChain
       .catch(function () {})
-      .then(function () { return writeNativeSaveRecord(cap.romId, cap.bytes); })
+      .then(function () { return writeNativeSaveRecord(cap.romId, cap.bytes, updatedAt, sequence); })
       .then(function (written) {
-        if (written && nativeSaveRomId === cap.romId && nativeSaveSession === cap.session) {
+        if (written && nativeSaveRomId === cap.romId && nativeSaveSession === cap.session &&
+            sequence === nativeSaveMirrorSequence) {
           nativeSavePersistedRevision = cap.revision;
         }
         if (written && mirrored) removeNativeSaveFallback(cap.romId, mirrorToken);
@@ -1840,68 +1909,66 @@
     });
   }
 
-  function restoreNativeSave(romId, session) {
-    /* A pending write for the same ROM must finish before reading it back during a fast switch. */
-    const fallback = readNativeSaveFallback(romId);
+  function readNativeSave(romId) {
     return nativeSaveWriteChain.catch(function () {}).then(function () {
       return readNativeSaveRecord(romId);
     }).then(function (indexedRecord) {
-      const record = fallback && (!indexedRecord || fallback.updatedAt >= (indexedRecord.updatedAt || 0))
-        ? fallback : indexedRecord;
-      if (!record || nativeSaveRomId !== romId || nativeSaveSession !== session) return false;
-      const bytes = typeof record.data === 'string'
-        ? BBK.base64ToBytes(record.data)
-        : (record.data instanceof ArrayBuffer
-          ? new Uint8Array(record.data)
-          : new Uint8Array(record.data && record.data.buffer ? record.data.buffer : record.data || 0));
-      const expected = Module._web_save_ram_size();
-      if (bytes.byteLength !== expected) {
-        console.warn('Ignored native save with unexpected size:', bytes.byteLength, 'expected', expected);
-        return false;
-      }
-      const ptr = Module._malloc(expected);
-      let restored = false;
-      try {
-        Module.HEAPU8.set(bytes, ptr);
-        restored = !!Module._web_load_save_ram(ptr, expected);
-      } finally {
-        Module._free(ptr);
-      }
-      nativeSavePersistedRevision = 0;
-      return restored;
+      const fallback = readNativeSaveFallback(romId);
+      if (!fallback) return indexedRecord;
+      const time = indexedRecord?.updatedAt || 0;
+      if (!indexedRecord || fallback.updatedAt > time ||
+          (fallback.updatedAt === time && fallback.sequence >= (indexedRecord.sequence || 0))) return fallback;
+      return indexedRecord;
     });
   }
 
-  function loadHomeSystem() {
+  function restoreNativeSave(record) {
+    if (!record || record.romId !== nativeSaveRomId) return;
+    const bytes = typeof record.data === 'string'
+      ? BBK.base64ToBytes(record.data) : new Uint8Array(record.data);
+    const expected = Module._web_save_ram_size();
+    if (bytes.byteLength !== expected) {
+      console.warn('Ignored native save with unexpected size:', bytes.byteLength, 'expected', expected);
+      return;
+    }
+    const ptr = Module._malloc(expected);
+    try {
+      Module.HEAPU8.set(bytes, ptr);
+      if (Module._web_load_save_ram(ptr, expected)) nativeSavePersistedRevision = 0;
+    } finally {
+      Module._free(ptr);
+    }
+  }
+
+  function loadHomeSystem(request) {
     if (exited) return Promise.resolve(false);
-    const wasRunning = running;
-    pauseEmulator();
-    gameLoaded = false;
-    currentRomData = null;
-    currentRomFingerprint = '';
-    nativeSaveSession += 1;
-    nativeSaveRomId = BBK.HOME_ROM_ID;
-    nativeSavePersistedRevision = Module._web_save_ram_revision() >>> 0;
-    const session = nativeSaveSession;
-    return restoreNativeSave(nativeSaveRomId, session).then(function () {
+    return readNativeSave(BBK.HOME_ROM_ID).then(function (record) {
+      if (request !== picker.request || exited) return false;
+      currentRomData = null;
+      currentRomFingerprint = '';
+      nativeSaveSession += 1;
+      nativeSaveRomId = BBK.HOME_ROM_ID;
+      nativeSavePersistedRevision = Module._web_save_ram_revision() >>> 0;
+      restoreNativeSave(record);
+      setCurrentRom(BBK.HOME_ROM_ID, BBK.HOME_ROM.name);
       gameLoaded = true;
       startEmulator();
-      if (wasRunning) resumeEmulator();
       return true;
     });
   }
 
   /* ---------- Load game from buffer ---------- */
-  function loadGame(data, name, romId, quickState) {
+  function loadGame(data, name, romId, snapshots, request) {
     if (exited) return Promise.resolve(false);   /* runtime already torn down — ignore until reload */
-    const wasRunning = running;
-    const wasGameLoaded = gameLoaded;
+    if (!request) request = picker.request = {}; // 显式重置也会取消正在等待的旧请求。
     pauseEmulator();
     saveDictionaryClock();
 
-    /* Capture the old ROM's Flash before web_load_game overwrites it. */
+    // 完成所有异步 I/O 后再替换核心，避免关闭选择器或切换选择后旧请求仍篡改当前游戏。
     return persistNativeSave().then(function () {
-      gameLoaded = false;
+      if (request === picker.request) return readNativeSave(romId);
+    }).then(function (record) {
+      if (request !== picker.request || exited) return false;
       const size = data.byteLength;
       const ptr = Module._malloc(size);
       let loaded = false;
@@ -1912,28 +1979,26 @@
         Module._free(ptr);
       }
       if (!loaded) {
-        gameLoaded = wasGameLoaded;
-        if (wasRunning) resumeEmulator();
+        resumeEmulator();
         throw new Error('ROM 文件无效或格式不受支持');
       }
 
       currentRomData = data.slice(0);
       currentRomFingerprint = BBK.romStorageId(new Uint8Array(data));
-      if (deviceAsleep && BBK.isDictionarySystem(nativeSaveRomId)) showDevicePowerState(false);
+      if (deviceAsleep) showDevicePowerState(false);
 
       nativeSaveSession += 1;
       nativeSaveRomId = romId || '';
       nativeSavePersistedRevision = Module._web_save_ram_revision() >>> 0;
-      const session = nativeSaveSession;
-      return restoreNativeSave(nativeSaveRomId, session).then(function () {
-        if (quickState) restoreState(quickState);
-        gameLoaded = true;
-        resetRecoveryTracking(nativeSaveRomId);
-        startEmulator();   /* power on if not already */
-        if (wasRunning) resumeEmulator();
-        console.log('Loaded game:', name, '(' + (size / 1024).toFixed(1) + ' KB)');
-        return true;
-      });
+      restoreNativeSave(record);
+      if (snapshots) BBK.chooseLaunchSnapshot(snapshots, restoreState);
+      setCurrentRom(romId, name);
+      gameLoaded = true;
+      resetRecoveryTracking(nativeSaveRomId);
+      startEmulator();
+      resumeEmulator();
+      console.log('Loaded game:', name, '(' + (size / 1024).toFixed(1) + ' KB)');
+      return true;
     });
   }
 
@@ -1953,15 +2018,10 @@
     return cap ? { b64: BBK.bytesToBase64(cap.bytes), size: cap.size } : null;
   }
 
-  function restoreState(b64) {
+  function restoreState(snapshot) {
     if (exited || !Module) return false;
-    let bytes;
-    try {
-      bytes = BBK.base64ToBytes(b64);
-    } catch (err) {
-      return false;
-    }
-    if (bytes.byteLength !== Module._web_save_size()) return false;
+    const bytes = BBK.decodeSnapshot(snapshot, Module._web_save_size(), currentRomFingerprint);
+    if (!bytes) return false;
     const ptr = Module._malloc(bytes.byteLength);
     try {
       Module.HEAPU8.set(bytes, ptr);
@@ -2016,6 +2076,10 @@
   gameList.addEventListener('click', function (e) {
     const card = e.target.closest('.rom-card');
     if (!card || !gameList.contains(card)) return;
+    if (picker.request?.fromPicker) {
+      picker.request = null;
+      setPickerBusy(false);
+    }
     picker.selectedId = card.dataset.romId || '';
     setPickerError('');
     updateSelection();
@@ -2100,24 +2164,32 @@
     if (saveInput.files.length) importSaveFile(saveInput.files[0]);
   });
 
-  fileInput.addEventListener('change', function () {
-    if (!fileInput.files.length) return;
+  function openLocalGame(file, fromPicker) {
     if (exited) { setPickerError('设备已关机，请重新开机后再导入。'); return; }
-    const f = fileInput.files[0];
-    const reader = new FileReader();
-    reader.onload = function () {
-      const bytes = new Uint8Array(reader.result);
-      const id = BBK.romStorageId(bytes, '');
-      setPickerBusy(true, '正在启动…');
-      ensureModule().then(function () {
-        return loadGame(reader.result, f.name, id);
-      }).then(function () {
-        setCurrentRom(id, f.name.replace(/\.gam$/i, ''));
+    const request = picker.request = { fromPicker };
+    if (fromPicker) setPickerBusy(true, '正在启动…');
+    return Promise.all([file.arrayBuffer(), ensureModule()]).then(function ([data]) {
+      if (request !== picker.request) return;
+      autosaveCurrent();
+      return loadGame(data, file.name.replace(/\.gam$/i, ''), BBK.romStorageId(data), null, request);
+    }).then(function (loaded) {
+      if (loaded && request === picker.request && fromPicker) {
         setPickerBusy(false);
         closePicker();
-      }).catch(function () { setPickerBusy(false); });
-    };
-    reader.readAsArrayBuffer(f);
+      }
+    }).catch(function (err) {
+      if (request !== picker.request) return;
+      if (fromPicker) {
+        setPickerBusy(false);
+        setPickerError(err.message || '游戏载入失败。');
+      } else console.warn('游戏载入失败', err);
+    });
+  }
+
+  fileInput.addEventListener('change', function () {
+    const file = fileInput.files[0];
+    fileInput.value = '';
+    if (file) openLocalGame(file, true);
   });
 
   let dictionaryImportPending = false;
@@ -2248,17 +2320,7 @@
       importDictionaryFile(f);
       return;
     }
-    const reader = new FileReader();
-    reader.onload = function () {
-      const bytes = new Uint8Array(reader.result);
-      const id = BBK.romStorageId(bytes, '');
-      ensureModule().then(function () {
-        return loadGame(reader.result, f.name, id);
-      }).then(function () {
-        setCurrentRom(id, f.name.replace(/\.gam$/i, ''));
-      }).catch(function () {});
-    };
-    reader.readAsArrayBuffer(f);
+    openLocalGame(f, false);
   });
 
   /* ---------- Display settings ---------- */
@@ -2437,29 +2499,23 @@
     isReload = !!(nav && nav.type === 'reload') ||
       !!(global.performance && global.performance.navigation && global.performance.navigation.type === 1);
   } catch (e) {}
-  const launchSnapshot = currentRom.id ? BBK.chooseLaunchSnapshot({
-    isReload: isReload,
-    resume: readLS(BBK.autosaveKey(currentRom.id)),
-    checkpoint: readLS(BBK.recoveryCheckpointKey(currentRom.id)),
-    checkpointBackup: readLS(BBK.recoveryCheckpointBackupKey(currentRom.id))
-  }) : '';
-  const hasAuto = !!launchSnapshot;
+  const launchSnapshots = readResumeSnapshots(currentRom.id, isReload);
   const decision = BBK.decideLaunch({
     pendingId: pendingId,
     currentRomId: currentRom.id,
-    hasAutosave: hasAuto
+    hasAutosave: !!BBK.chooseLaunchSnapshot(launchSnapshots)
   });
 
   if (decision.action === 'home') {
+    const request = picker.request = {};
     ensureModule().then(function () {
+      if (request === picker.request) return loadHomeSystem(request);
+    }).then(function (loaded) {
+      if (!loaded || request !== picker.request) return;
       if (pendingId) { removeLS('pendingRomId'); removeLS('pendingRomName'); }
-      setCurrentRom(
-        BBK.HOME_ROM_ID,
-        pendingId ? (pendingName || BBK.HOME_ROM.name) : (currentRom.name || BBK.HOME_ROM.name)
-      );
-      return loadHomeSystem();
     }).catch(function () {});
   } else if (decision.action === 'rom') {
+    const request = picker.request = {};
     const romId = decision.id;
     const romName = pendingId ? (pendingName || romId) : (currentRom.name || romId);
     const romPromise = fetch('roms/' + encodeURIComponent(romId) + '.gam')
@@ -2467,16 +2523,18 @@
 
     Promise.all([ensureModule(), romPromise])
       .then(function (results) {
+        if (request !== picker.request) return;
         const buf = results[1];
-        const auto = decision.applyAutosave ? launchSnapshot : '';
+        const auto = decision.applyAutosave ? launchSnapshots : null;
         // 加载顺序：ROM → 原生 Flash 存档 → 可选的系统级快速快照。
-        return loadGame(buf, romName, romId, auto);
+        return loadGame(buf, romName, romId, auto, request);
       })
-      .then(function () {
+      .then(function (loaded) {
+        if (!loaded || request !== picker.request) return;
         if (pendingId) { removeLS('pendingRomId'); removeLS('pendingRomName'); }
-        setCurrentRom(romId, romName);
       })
       .catch(function (e) {
+        if (request !== picker.request) return;
         console.warn('launch rom failed:', e);
         // 仅 ROM 拉取失败时清掉记住的选择；核心初始化失败会保留选择供重试。
         if (!exited && !pendingId) {

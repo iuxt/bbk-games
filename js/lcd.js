@@ -95,6 +95,12 @@ var 		VK_SEARCH	=		0x33;
 
 function onKeyDown(e) {
     var event = e?e:window.event;
+    if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+    var target = event.target;
+    if (target && (target.isContentEditable ||
+        (target.closest && target.closest("input, textarea, select, [contenteditable=true]")))) return;
+    if ((event.keyCode === 13 || event.keyCode === 32) && target &&
+        (target.closest ? target.closest("a, button, summary") : /^(A|BUTTON|SUMMARY)$/i.test(target.tagName))) return;
 
     switch (event.keyCode) {
         case 13:
@@ -150,13 +156,23 @@ function bin2hex (s) {
   return o;
 }
 
-function getLibPath() {
-    return window.localStorage['baye/libpath'] || "";
+function getLibSelection(key) {
+    // 标签页内的版本优先，首次访问时再使用上次选择。
+    try {
+        if (window.sessionStorage && window.sessionStorage[key]) return window.sessionStorage[key];
+    } catch (e) {}
+    return window.localStorage[key];
 }
 
-// 当前版本的标识（如 "libs/SGBY.lib" → "SGBY"），用于隔离不同版本的存档
+function getLibPath() {
+    return getLibSelection('baye/libpath') || "";
+}
+
+// 游戏页使用本页启动时加载的资源，不依赖共享设置或后续的版本选择。
+var activeLibPath = "";
+
 function getLibId() {
-    var path = getLibPath();
+    var path = activeLibPath || getLibPath();
     if (!path) return "";
     return path.split("/").pop().replace(/\.lib$/i, "");
 }
@@ -169,13 +185,19 @@ function bayeSaveKey(filename) {
     return filename + "@" + libId;
 }
 
-function clearLibSelection() {
-    window.localStorage.removeItem('baye/libname');
-    window.localStorage.removeItem('baye/libpath');
+function setLibSelection(storage, title, path) {
+    if (!storage) return;
+    if (path) {
+        storage['baye/libpath'] = path;
+        storage['baye/libname'] = title;
+    } else {
+        storage.removeItem('baye/libpath');
+        storage.removeItem('baye/libname');
+    }
 }
 
 function getLibName() {
-    return window.localStorage['baye/libname'] || "步步高原版";
+    return getLibSelection('baye/libname') || "步步高原版";
 }
 
 if (typeof(Storage) === "undefined") {
@@ -276,9 +298,11 @@ function bayeMain() {
         window.location.href = "index.html";
         return;
     }
+    activeLibPath = url;
     showGameLoadError("");
     loadLibFromUrl(url, function(){
-        _main();
+        // bridge.js 先注册了 DOM ready 回调。即使 ROM 已缓存，也要等桥接方法装好。
+        $(function () { _main(); });
     }, function() {
         showGameLoadError("游戏数据载入失败，请检查网络后刷新重试。");
     });
@@ -288,11 +312,8 @@ function chooseLib(title, path, self_) {
     var self = $(self_);
     self.attr("disabled", "disabled");
 
-    clearLibSelection();
-    if (path && path.length > 0) {
-        window.localStorage['baye/libname'] = title;
-        window.localStorage['baye/libpath'] = path;
-    }
+    try { setLibSelection(window.sessionStorage, title, path); } catch (e) {}
+    setLibSelection(window.localStorage, title, path);
     redirect();
 }
 
@@ -384,16 +405,54 @@ function bayeLoadFileContent(filename) {
     if (filename == 'baye//data/dat.lib') {
         return dynLib;
     }
-    var key = bayeSaveKey(filename);
-    return window.localStorage[key];
+    var part = bayeSavePart(filename);
+    if (part) {
+        var files = window.BBKBackup.readSlotFiles(part.profile, part.slot, bayeReadKey);
+        return files && files[part.index];
+    }
+    return window.localStorage[bayeSaveKey(filename)];
+}
+
+// iBaye 按顺序写入 sango(2n) 和 sango(2n+1)。第一部分只暂存在本页，
+// 收齐后复用备份还原的回滚逻辑。魔塔及其它文件仍按原来的方式写入。
+var pendingSave = null;
+
+function bayeSavePart(filename) {
+    var match = /^baye\/\/data\/\/sango([0-5])\.sav$/.exec(filename);
+    if (!activeLibPath || !match) return null;
+    var profile = window.BBKBackup.getProfile("baye/" + getLibId());
+    var number = Number(match[1]);
+    return { profile: profile, slot: Math.floor(number / 2), index: number % 2 };
+}
+
+function bayeReadKey(key) {
+    var value = window.localStorage[key];
+    return value === undefined ? null : value;
 }
 
 function bayeSaveFileContent(filename, content) {
     console.log("Saving " + filename);
     try {
-        window.localStorage[bayeSaveKey(filename)] = content;
+        var part = bayeSavePart(filename);
+        if (!part) {
+            window.localStorage[bayeSaveKey(filename)] = content;
+            return;
+        }
+        if (part.index === 0) {
+            pendingSave = { slot: part.slot, content: content };
+            return;
+        }
+        var first = pendingSave;
+        pendingSave = null;
+        if (!first || first.slot !== part.slot || !window.BBKBackup.applyRestore(
+            part.profile, part.slot, [first.content, content],
+            function (key, value) { window.localStorage[key] = value; },
+            bayeReadKey,
+            function (key) { window.localStorage.removeItem(key); }
+        )) throw new Error("未能写入完整存档");
+        showGameLoadError("");
     } catch (e) {
-        // 配额超限/隐私模式/存储被禁用时吞掉异常，避免抛回引擎导致存档流程崩溃
+        showGameLoadError("存档写入失败，请检查浏览器存储权限及剩余空间后重试。");
         console.warn("bayeSaveFileContent failed: " + e);
     }
 }

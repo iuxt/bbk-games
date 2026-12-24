@@ -294,6 +294,21 @@ abstract class FightingCharacter : Character() {
             currentMp = max(0, min(maxMP, mp))
         }
 
+    // 换装预览会多次改变上限。最终上限未降低时保留脚本写入的超额生命。
+    internal fun adjustEquipmentHp(previousMax: Int, previousHp: Int) {
+        if (maxHP < previousMax || previousHp <= maxHP) {
+            hp = min(previousHp, maxHP)
+            return
+        }
+        val previousMode = rawStatWrite
+        rawStatWrite = true
+        try {
+            hp = previousHp
+        } finally {
+            rawStatWrite = previousMode
+        }
+    }
+
     // 只在装备降低上限时扣掉溢出量。其余情况保留原值，包括合击回绕的真气。
     internal fun adjustEquipmentMp(previousMax: Int, previousMp: Int = mp) {
         if (maxMP < previousMax) mp = previousMp else currentMp = previousMp

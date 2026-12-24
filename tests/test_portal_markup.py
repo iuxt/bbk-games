@@ -100,7 +100,7 @@ class ChooseMarkupTests(unittest.TestCase):
             [
                 "/js/pwa.js",
                 "../js/jquery.min.js",
-                "../js/lcd.js?ver=18",
+                "../js/lcd.js?ver=19",
             ],
         )
 
@@ -173,7 +173,8 @@ class MobileGameMarkupTests(unittest.TestCase):
             with self.subTest(page=page):
                 markup = (ROOT / page).read_text(encoding="utf-8")
                 self.assertIn('id="game-load-error"', markup)
-                self.assertIn("../js/lcd.js?ver=18", markup)
+                self.assertIn("js/backup.js?ver=8", markup)
+                self.assertIn("../js/lcd.js?ver=19", markup)
 
     def test_game_pages_do_not_load_retired_codec_helpers(self):
         for page in (
@@ -271,8 +272,8 @@ class SimulatorMarkupTests(unittest.TestCase):
                 "../js/game-page.js?v=2",
                 "../js/fmj-guide.js?v=1",
                 "srs-anchor.js?v=2",
-                "rom-store.js?v=3",
-                "app.js?v=27",
+                "rom-store.js?v=4",
+                "app.js?v=28",
             ],
         )
         self.assertIn("../index.html", self.parser.links)

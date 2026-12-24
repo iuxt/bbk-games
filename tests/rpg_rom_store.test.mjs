@@ -134,3 +134,27 @@ test('missing ROMs report an actionable error without clearing metadata', async 
   await assert.rejects(h.store.load(), /本地 ROM 不存在/);
   assert.equal(h.values.get('gameRomStorageId'), 'local-missing');
 });
+
+test('加载中的页面保留本次选择的名称、字节和存档 ID，不清除另一标签页的新选择', async () => {
+  const h = harness({ gameRom: '0102', gameRomId: 'fmj_zsb', gameRomStorageId: 'fmj_zsb' });
+  const pending = h.store.loadSession(Promise.resolve([{ id: 'fmj_zsb', name: '伏魔记 1.3', file: 'fmj.lib' }]));
+  h.values.set('gameRomId', 'xkx');
+  h.values.set('gameRomStorageId', 'xkx');
+  h.values.set('gameRom', '0405');
+  const session = await pending;
+  assert.equal(session.id, 'fmj_zsb');
+  assert.equal(session.name, '伏魔记 1.3');
+  assert.deepEqual([...new Uint8Array(session.bytes)], [1, 2, 3]);
+  assert.equal(h.values.get('gameRom'), '0405');
+  assert.equal(h.values.get('gameRomId'), 'xkx');
+});
+
+test('本地旧 ROM 迁移中的页面不会覆盖新选择', async () => {
+  const h = harness({ gameRom: 'abcd', gameRomName: '旧游戏' });
+  const session = h.store.loadSession();
+  await h.store.save(null, 'xkx', 'xkx', '侠客行');
+  const local = await session;
+  assert.equal(local.id, '4');
+  assert.equal(local.name, '旧游戏');
+  assert.equal(h.values.get('gameRomId'), 'xkx');
+});

@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { boot } from "./baye-fixtures.mjs";
 
 await import("../sanguobaye/js/backup.js");
 
@@ -7,6 +8,18 @@ const B = globalThis.BBKBackup;
 const SGBY = B.getProfile("baye/SGBY");
 const WHXF = B.getProfile("baye/whxf");
 const SCMOD = B.getProfile("baye/sc-mod");
+
+function savePair(profile, period) {
+    const { storage, saveFirstSlot } = boot(true, profile.id.split("/")[1], period);
+    saveFirstSlot();
+    const files = profile.slotKeys(0).map(key => storage[key]);
+    assert.ok(files.every(Boolean), profile.id + " 引擎输出应通过校验");
+    return files;
+}
+
+const sgby = savePair(SGBY, 1);
+const whxf = savePair(WHXF, 2);
+const mod = savePair(SCMOD, 4);
 
 function makeStore(initial = {}) {
     const values = { ...initial };
@@ -52,8 +65,8 @@ test("三个当前版本对应独立存档空间", () => {
 
 test("导出当前格式并标注来源版本", () => {
     const store = makeStore({
-        "baye//data//sango0.sav@SGBY": "AAA",
-        "baye//data//sango1.sav@SGBY": "BBB",
+        "baye//data//sango0.sav@SGBY": sgby[0],
+        "baye//data//sango1.sav@SGBY": sgby[1],
     });
 
     assert.deepEqual(B.buildExportPayload(SGBY, 0, store.get), {
@@ -63,7 +76,7 @@ test("导出当前格式并标注来源版本", () => {
         game: "baye/SGBY",
         gameName: "三国霸业-原版精修",
         slot: 0,
-        files: ["AAA", "BBB"],
+        files: sgby,
     });
 });
 
@@ -73,19 +86,19 @@ test("空槽不导出", () => {
 
 test("不同版本的存档互不可见", () => {
     const store = makeStore({
-        "baye//data//sango0.sav@SGBY": "SGBY-A",
-        "baye//data//sango1.sav@SGBY": "SGBY-B",
-        "baye//data//sango0.sav@whxf": "WHXF-A",
-        "baye//data//sango1.sav@whxf": "WHXF-B",
+        "baye//data//sango0.sav@SGBY": sgby[0],
+        "baye//data//sango1.sav@SGBY": sgby[1],
+        "baye//data//sango0.sav@whxf": whxf[0],
+        "baye//data//sango1.sav@whxf": whxf[1],
     });
 
     assert.deepEqual(
         B.buildExportPayload(SGBY, 0, store.get).files,
-        ["SGBY-A", "SGBY-B"]
+        sgby
     );
     assert.deepEqual(
         B.buildExportPayload(WHXF, 0, store.get).files,
-        ["WHXF-A", "WHXF-B"]
+        whxf
     );
 });
 
@@ -97,27 +110,27 @@ test("解析器只接受当前完整格式", () => {
         game: "baye/SGBY",
         gameName: "三国霸业-原版精修",
         slot: 0,
-        files: ["AAA", "BBB"],
+        files: sgby,
     };
 
     assert.deepEqual(B.parseBackup(valid), {
         profileId: "baye/SGBY",
         slot: 0,
-        files: ["AAA", "BBB"],
+        files: sgby,
     });
     assert.equal(B.parseBackup({ ...valid, app: "other" }), null);
     assert.equal(B.parseBackup({ ...valid, type: "other" }), null);
     assert.equal(B.parseBackup({ ...valid, ver: 1 }), null);
     assert.equal(B.parseBackup({ ...valid, game: "unknown" }), null);
     assert.equal(B.parseBackup({ ...valid, slot: 3 }), null);
-    assert.equal(B.parseBackup({ ...valid, files: ["AAA"] }), null);
+    assert.equal(B.parseBackup({ ...valid, files: [sgby[0]] }), null);
 });
 
 test("还原严格匹配版本", () => {
     const parsed = {
         profileId: "baye/SGBY",
         slot: 0,
-        files: ["AAA", "BBB"],
+        files: sgby,
     };
 
     assert.equal(B.canRestore(parsed, SGBY), true);
@@ -128,44 +141,51 @@ test("还原严格匹配版本", () => {
 
 test("备份可以还原到同版本的其他槽位", () => {
     const store = makeStore({
-        "baye//data//sango0.sav@SGBY": "AAA",
-        "baye//data//sango1.sav@SGBY": "BBB",
+        "baye//data//sango0.sav@SGBY": sgby[0],
+        "baye//data//sango1.sav@SGBY": sgby[1],
     });
     const payload = B.buildExportPayload(SGBY, 0, store.get);
     const parsed = B.parseBackup(payload);
 
     assert.equal(B.applyRestore(SGBY, 2, parsed.files, store.set), true);
-    assert.equal(store.raw["baye//data//sango4.sav@SGBY"], "AAA");
-    assert.equal(store.raw["baye//data//sango5.sav@SGBY"], "BBB");
+    assert.equal(store.raw["baye//data//sango4.sav@SGBY"], sgby[0]);
+    assert.equal(store.raw["baye//data//sango5.sav@SGBY"], sgby[1]);
     assert.equal(store.raw["baye//data//sango4.sav@whxf"], undefined);
 });
 
 test("Unicode 存档内容无损往返", () => {
-    const content = "中文/emoji🎮/换行\n数据";
+    const text = "中文/emoji🎮/换行\n数据";
+    const bytes = Buffer.from(mod[0], "hex");
+    const split = bytes.indexOf('{"');
+    assert.ok(split > 0);
+    const extra = JSON.parse(bytes.subarray(split));
+    extra.wanjianame = text;
+    const content = mod[0].slice(0, split * 2) + Buffer.from(JSON.stringify(extra)).toString("hex");
     const store = makeStore({
         "baye//data//sango2.sav@sc-mod": content,
-        "baye//data//sango3.sav@sc-mod": "XYZ",
+        "baye//data//sango3.sav@sc-mod": mod[1],
     });
     const parsed = B.parseBackup(
         B.buildExportPayload(SCMOD, 1, store.get)
     );
 
     assert.equal(
-        B.applyRestore(SCMOD, 1, parsed.files, store.set),
+        B.applyRestore(SCMOD, 2, parsed.files, store.set),
         true
     );
-    assert.equal(store.raw["baye//data//sango2.sav@sc-mod"], content);
+    assert.equal(store.raw["baye//data//sango4.sav@sc-mod"], content);
+    assert.equal(store.raw["baye//data//sango5.sav@sc-mod"], mod[1]);
 });
 
 test("还原第二个文件失败时回滚已有数据", () => {
     const store = makeStore({
-        "baye//data//sango0.sav@SGBY": "OLD-A",
-        "baye//data//sango1.sav@SGBY": "OLD-B",
+        "baye//data//sango0.sav@SGBY": sgby[0].toLowerCase(),
+        "baye//data//sango1.sav@SGBY": sgby[1].toLowerCase(),
     });
     let failed = false;
     function failSecondKey(key, value) {
         if (key.endsWith("sango1.sav@SGBY") &&
-                value === "NEW-B" &&
+                value === sgby[1] &&
                 !failed) {
             failed = true;
             return false;
@@ -178,15 +198,16 @@ test("还原第二个文件失败时回滚已有数据", () => {
         B.applyRestore(
             SGBY,
             0,
-            ["NEW-A", "NEW-B"],
+            sgby,
             failSecondKey,
             store.get,
             store.remove
         ),
         false
     );
-    assert.equal(store.raw["baye//data//sango0.sav@SGBY"], "OLD-A");
-    assert.equal(store.raw["baye//data//sango1.sav@SGBY"], "OLD-B");
+    assert.equal(failed, true);
+    assert.equal(store.raw["baye//data//sango0.sav@SGBY"], sgby[0].toLowerCase());
+    assert.equal(store.raw["baye//data//sango1.sav@SGBY"], sgby[1].toLowerCase());
 });
 
 test("还原到空槽失败时移除部分写入", () => {
@@ -201,7 +222,7 @@ test("还原到空槽失败时移除部分写入", () => {
         B.applyRestore(
             SGBY,
             0,
-            ["NEW-A", "NEW-B"],
+            sgby,
             failSecondKey,
             store.get,
             store.remove
@@ -214,7 +235,7 @@ test("还原到空槽失败时移除部分写入", () => {
 test("非法槽位和文件结构不会写入", () => {
     const store = makeStore();
 
-    assert.equal(B.applyRestore(SGBY, -1, ["A", "B"], store.set), false);
+    assert.equal(B.applyRestore(SGBY, -1, sgby, store.set), false);
     assert.equal(B.applyRestore(SGBY, 0, ["A"], store.set), false);
     assert.equal(B.applyRestore(SGBY, 0, ["A", {}], store.set), false);
     assert.deepEqual(store.raw, {});
@@ -236,4 +257,52 @@ test("从当前库路径提取版本标识", () => {
     assert.equal(B.libIdFromPath("libs/whxf.lib"), "whxf");
     assert.equal(B.libIdFromPath("libs/sc-mod.lib"), "sc-mod");
     assert.equal(B.libIdFromPath(""), "");
+});
+
+test("存档缺少任一文件时不允许导出或覆盖其它槽", () => {
+    for (const files of [["", sgby[1]], [sgby[0], ""], ["", ""]]) {
+        const source = makeStore();
+        SGBY.slotKeys(0).forEach((key, index) => {
+            if (files[index]) source.set(key, files[index]);
+        });
+        assert.equal(B.buildExportPayload(SGBY, 0, source.get), null);
+        assert.equal(B.parseBackup({
+            app: "bbk-games", type: "bbk-save-slot", ver: 2, game: SGBY.id, slot: 0, files
+        }), null);
+        assert.equal(B.applyRestore(SGBY, 1, files, assert.fail), false);
+    }
+});
+
+test("完整的十六进制编码、时期、人数、队列边界和 MOD 扩展在覆盖前都要校验", () => {
+    const [a, b] = sgby;
+    const [modData, modCities] = mod;
+    const badCity = Buffer.from(b, "hex");
+    badCity.writeUInt16LE(201, 3130 + 31);
+    const invalid = [
+        [SGBY, ["garbage", "garbage"]],
+        [SGBY, ["00", "00"]],
+        [SGBY, ["00" + a.slice(2), b]],
+        [SGBY, ["9300" + a.slice(4), b]],
+        [SGBY, [a.slice(0, 4) + "FFFF" + a.slice(8), b]],
+        [SGBY, [a.slice(0, 8) + "C800" + a.slice(12), b]],
+        [SGBY, [a.slice(0, 22) + "0D" + a.slice(24), b]],
+        [SGBY, [a.slice(0, -2), b]],
+        [SGBY, [a, b.slice(0, -2)]],
+        [SGBY, [a, b.slice(0, -1) + "Z"]],
+        [SGBY, [a, "0".repeat(b.length)]],
+        [SGBY, [a, badCity.toString("hex")]],
+        [SGBY, whxf],
+        [WHXF, ["9301" + whxf[0].slice(4), whxf[1]]],
+        [SCMOD, [modData.slice(0, -2), modCities]],
+        [SCMOD, [modData.replace(/62616765/i, "62616421"), modCities]],
+    ];
+    for (const [profile, files] of invalid) {
+        const store = makeStore();
+        const original = profile === SCMOD ? mod : profile === WHXF ? whxf : sgby;
+        assert.ok(B.applyRestore(profile, 0, original, store.set));
+        const payload = B.buildExportPayload(profile, 0, store.get);
+        assert.equal(B.parseBackup({ ...payload, files }), null);
+        assert.equal(B.applyRestore(profile, 0, files, store.set, store.get, store.remove), false);
+        assert.deepEqual(profile.slotKeys(0).map(store.get), original);
+    }
 });

@@ -385,7 +385,7 @@ function roundTripV8(ctx, p) {
     const out = new ObjectOutputStream({ wholeWrite_fqrh44$(buf) { bytes = buf; }, close() {} });
     save.write_bvlcvx$(game, out);
     out.close();
-    assert.equal(bytes[8], 9);
+    assert.equal(bytes[8], 10);
     // Exercise v8 compatibility by omitting the newly appended RNG word.
     bytes = bytes.slice(0, -4);
     bytes[8] = 8;
@@ -442,7 +442,7 @@ test("脚本读写异常回合、免疫、合击和每回合回复，读档后�
     assert.equal(q.speed,99);
 });
 
-test("9 版存档保留完整随机状态，重复读档不影响后面的剧情变量", () => {
+test("新版存档保留完整随机状态，重复读档不影响后面的剧情变量", () => {
     const { fmj, sandbox } = battle();
     const { ObjectOutputStream, ObjectInputStream } = sandbox["game.core"].java;
     const rng = fmj.combat.CombatRandom;
@@ -462,7 +462,7 @@ test("9 版存档保留完整随机状态，重复读档不影响后面的剧情
         save.write_bvlcvx$(game, out);
         scripts.write_vcd9jg$(out);
         out.close();
-        assert.equal(bytes[6], 9);
+        assert.equal(bytes[6], 10);
         const sequence = () => Array.from({length: 12}, () => rng.next());
         const expected = sequence();
         for (let i=0; i<2; i++) {

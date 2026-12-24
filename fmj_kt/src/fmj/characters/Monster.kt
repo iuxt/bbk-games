@@ -82,7 +82,7 @@ class Monster : FightingCharacter() {
         addBuff(buf[offset + 3].toInt() and 0xff)
         val round = buf[offset + 0x17].toInt() and 0xff
         atbuff.addBuff(buf[offset + 4].toInt() and 0xff, round)
-        name = getString(buf, offset + 6)
+        name = getFieldString(buf, offset + 6, offset + 0x12)
         level = buf[offset + 0x12].toInt() and 0xff
         maxHP = get2BytesInt(buf, offset + 0x18)
         hp = get2BytesInt(buf, offset + 0x1a)

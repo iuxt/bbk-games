@@ -1284,8 +1284,10 @@
       return game.rom;
     }
   }
-  var gameRom = global.BBKRomHex || localStorage.getItem("gameRom");
-  var gameRomId = localStorage.getItem("gameRomStorageId") || localStorage.getItem("gameRomId");
+  var gameRom = global.BBKRomHex ?? localStorage.getItem("gameRom");
+  var gameRomId = global.BBKRomSession === undefined
+    ? localStorage.getItem("gameRomStorageId") || localStorage.getItem("gameRomId")
+    : global.BBKRomSession && global.BBKRomSession.id;
   var gameRomLength = gameRomId || (gameRom ? gameRom.length : 1114112);
   localStorage.setItem("gameRomKey", gameRomLength);
   function getRomKey(path) {
@@ -1298,11 +1300,14 @@
   for (var key in [ 0, 1, 2 ]) {
     var currentKey = "sav/gamesave" + key;
     var sav = localStorage.getItem(currentKey);
-    if (sav) {
+    if (gameRom && sav && !localStorage.getItem(getRomKey(currentKey))) {
       localStorage[getRomKey(currentKey)] = sav;
       localStorage.removeItem(currentKey);
     }
   }
+  global.sysSetSaveValidator = function(validate) {
+    global.BBKValidateSave = validate;
+  };
   global.sysStorageGet = function(path) {
     return getStorage(path)[getRomKey(path)];
   };
@@ -1339,6 +1344,7 @@
   global.sysAddKeyDownListener = function(callback, suppressArrowRepeat) {
     game.toggleAutoWalk = function() { call(callback, KEY_SPACE); };
     document.body.onkeydown = function(e) {
+      if (global.BBKSimulator && !global.BBKSimulator.acceptsGameKey(e)) return;
       if (dialogPaused || (e.repeat && e.keyCode === 27 && !pressedGameKeys.has(e.keyCode))) return;
       pressedGameKeys.add(e.keyCode);
       var key = transCode(e.keyCode);
@@ -1458,7 +1464,7 @@
   game.rom["GAME.ROM"] = "";
 })(window);
 
-var gameRom = window.BBKRomHex || window.localStorage.getItem("gameRom");
+var gameRom = window.BBKRomHex ?? window.localStorage.getItem("gameRom");
 
 if (gameRom) {
   game.rom["GAME.ROM"] = gameRom;

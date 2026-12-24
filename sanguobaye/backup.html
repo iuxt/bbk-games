@@ -15,7 +15,7 @@
 
     <script src="/js/pwa.js" defer></script>
     <script src="../js/jquery.min.js"></script>
-    <script src="js/backup.js?ver=7"></script>
+    <script src="js/backup.js?ver=8"></script>
     <script>
         // 三国霸业三个版本各自拥有独立存档空间。
         $(function () {
@@ -24,8 +24,13 @@
             function resolveProfile() {
                 var libPath = "";
                 try {
-                    libPath = window.localStorage.getItem("baye/libpath") || "";
+                    libPath = window.sessionStorage.getItem("baye/libpath") || "";
                 } catch (e) {}
+                if (!libPath) {
+                    try {
+                        libPath = window.localStorage.getItem("baye/libpath") || "";
+                    } catch (e) {}
+                }
                 var currentLibId = B.libIdFromPath(libPath);
                 return B.getProfile("baye/" + currentLibId) ||
                     B.getProfile("baye/" + B.BAYE_LIBS[0].id);

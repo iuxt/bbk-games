@@ -4,7 +4,8 @@
 用法: python3 tools/dump_lqf.py [lib文件]
 默认: rpg/roms/伏魔记-1.2.lib
 """
-import sys, os
+import sys
+from bisect import bisect_right
 
 def parse_lib(path):
     with open(path, "rb") as f:
@@ -13,25 +14,20 @@ def parse_lib(path):
     offsets = {}  # (resType,type,index) -> file_offset
     i = 0x10
     j = 0x2000
-    while i < len(buf) and buf[i] != 0xFF:
+    while i + 2 < min(len(buf), 0x2000) and j + 2 < len(buf) and buf[i] != 0xFF:
         resType = buf[i]; i += 1
         type_   = buf[i]; i += 1
         index   = buf[i]; i += 1
         block = buf[j]; j += 1
         low   = buf[j]; j += 1
         high  = buf[j]; j += 1
-        value = (block * 0x4000) | ((high << 8) | low)
+        value = block * 0x4000 + ((high << 8) | low)
         offsets[(resType, type_, index)] = value
     return buf, offsets
 
-def gbk_str(buf, start):
-    i = 0
-    while buf[start + i] != 0:
-        i += 1
-    try:
-        return buf[start:start+i].decode("gbk")
-    except Exception:
-        return buf[start:start+i].decode("gbk", errors="replace")
+def gbk_str(buf, start, end=None):
+    field = buf[start:end].split(b"\x00", 1)[0].rstrip(b"\xff")
+    return field.decode("gbk", errors="replace").replace("\ufffd", "?")
 
 def u16(buf, off):
     return buf[off] | (buf[off+1] << 8)
@@ -39,6 +35,7 @@ def u16(buf, off):
 def main():
     path = sys.argv[1] if len(sys.argv) > 1 else "rpg/roms/伏魔记-1.2.lib"
     buf, off = parse_lib(path)
+    boundaries = sorted(set(off.values()))
     print(f"=== {path}  资源数={len(off)} ===\n")
 
     # 找所有 Player (ARS=3, type=1)
@@ -46,7 +43,7 @@ def main():
     lqf = None
     print("=== Player 列表 (ARS type=1) ===")
     for (rt, tp, idx), v in players:
-        name = gbk_str(buf, v + 0x0a)
+        name = gbk_str(buf, v + 0x0a, v + 0x16)
         magicChainId = buf[v + 0x17]
         level = buf[v + 0x20]
         print(f"  idx={idx:3d}  name={name!r:12}  level={level:3d}  magicChainId={magicChainId}")
@@ -74,12 +71,10 @@ def main():
             mname = ""
             mres = off.get((4, mt, mi))
             if mres is not None:
-                # BaseMagic.setData: 名字通常在 type,index 之后的 gbk 串，扫一下
-                # 先试 offset+2 (跳过 type,index)
-                try:
-                    mname = gbk_str(buf, mres + 2)
-                except Exception:
-                    mname = ""
+                # BaseMagic.readMagic 的名称字段为 [0x06, 0x12)，不跨资源边界。
+                after = bisect_right(boundaries, mres)
+                end = boundaries[after] if after < len(boundaries) else len(buf)
+                mname = gbk_str(buf, mres + 6, min(mres + 0x12, end))
             print(f"  [{k}] MRS type={mt} index={mi}  name={mname!r}")
 
     # levelupChain (MLR=12, type=2, index=idx)

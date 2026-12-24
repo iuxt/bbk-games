@@ -7,7 +7,6 @@ import fmj.graphics.Util
 import fmj.views.BaseScreen
 import fmj.views.GameNode
 import graphics.Canvas
-import graphics.Rect
 
 /**
  * 角色管理器界面
@@ -26,15 +25,12 @@ class ScreenPlayerManager(override val parent: GameNode) : BaseScreen {
     override val screenName: String
         get() = "ScreenPlayerManager"
     
-    private val frameWidth = 280
-    private val frameHeight = 160
-    private val bmpFrame = Util.getFrameBitmap(frameWidth, frameHeight)
-    // 居中显示在320x192的屏幕上
-    private val frameX = (320 - frameWidth) / 2
-    private val frameY = (192 - frameHeight) / 2
-    private val frameRect = Rect(frameX, frameY, frameX + frameWidth, frameY + frameHeight)
-    
-    private var allPlayers: List<Player> = listOf()
+    private val bmpFrame = Util.getFrameBitmap(Global.SCREEN_WIDTH, Global.SCREEN_HEIGHT)
+    private val columnWidth = Global.SCREEN_WIDTH / 2
+    // 顶部两列状态、底部完整姓名，各占一行。
+    private val visibleRows = (Global.SCREEN_HEIGHT - 12) / 16 - 2
+    private var firstInactive = 0
+
     private val activePlayers = mutableListOf<Player>()  // 上线的角色（最多3个）
     private val inactivePlayers = mutableListOf<Player>()  // 下线的角色
     
@@ -48,13 +44,11 @@ class ScreenPlayerManager(override val parent: GameNode) : BaseScreen {
      * 刷新角色列表
      */
     private fun refreshPlayerList() {
-        allPlayers = game.playerList
-        
         // 根据当前队伍顺序分配角色状态
         activePlayers.clear()
         inactivePlayers.clear()
         
-        for ((index, player) in allPlayers.withIndex()) {
+        for ((index, player) in game.playerList.withIndex()) {
             if (index < MAX_ACTIVE_PLAYERS) {
                 activePlayers.add(player)
             } else {
@@ -68,48 +62,42 @@ class ScreenPlayerManager(override val parent: GameNode) : BaseScreen {
     }
     
     override fun draw(canvas: Canvas) {
-        // 绘制背景框架
-        canvas.drawBitmap(bmpFrame, frameRect.left, frameRect.top)
-        
-        // 绘制标题
-        TextRender.drawText(canvas, "角色管理器", frameRect.left + 100, frameRect.top + 8)
-        
-        // 绘制说明
-        TextRender.drawText(canvas, "上线角色(参战):", frameRect.left + 8, frameRect.top + 25)
-        TextRender.drawText(canvas, "下线角色(待机):", frameRect.left + 145, frameRect.top + 25)
-        
-        var y = frameRect.top + 40
-        val leftColumnX = frameRect.left + 8
-        val rightColumnX = frameRect.left + 145
-        
-        // 绘制上线角色（左列）
-        for ((index, player) in activePlayers.withIndex()) {
-            val isSelected = cursorPosition == index
-            val text = "${index + 1}. ${player.name}"
-            
-            if (isSelected) {
-                TextRender.drawText(canvas, ">", leftColumnX - 8, y + index * 15)
-                TextRender.drawSelText(canvas, text, leftColumnX, y + index * 15)
+        canvas.drawBitmap(bmpFrame, 0, 0)
+        TextRender.drawText(canvas, "参战", 6, 5)
+        TextRender.drawText(canvas, "待机 ${inactivePlayers.size}", columnWidth + 6, 5)
+        canvas.drawLine(columnWidth, 4, columnWidth, 22 + 16 * visibleRows, Util.sBlackPaint)
+
+        fun drawPlayer(player: Player, index: Int, x: Int, row: Int) {
+            val label = player.name.fitMenuWidth(columnWidth - 12)
+            val y = 22 + 16 * row
+            if (index == cursorPosition) {
+                TextRender.drawSelText(canvas, label, x, y)
+                TextRender.drawText(canvas, "当前 ${player.name}".fitMenuWidth(Global.SCREEN_WIDTH - 12),
+                        6, Global.SCREEN_HEIGHT - 21)
             } else {
-                TextRender.drawText(canvas, text, leftColumnX, y + index * 15)
+                TextRender.drawText(canvas, label, x, y)
             }
         }
-        
-        // 绘制下线角色（右列）
-        for ((index, player) in inactivePlayers.withIndex()) {
-            val globalIndex = activePlayers.size + index
-            val isSelected = cursorPosition == globalIndex
-            val text = player.name
-            
-            if (isSelected) {
-                TextRender.drawText(canvas, ">", rightColumnX - 8, y + index * 15)
-                TextRender.drawSelText(canvas, text, rightColumnX, y + index * 15)
-            } else {
-                TextRender.drawText(canvas, text, rightColumnX, y + index * 15)
-            }
+
+        for ((index, player) in activePlayers.withIndex()) {
+            drawPlayer(player, index, 6, index)
+        }
+        val end = minOf(inactivePlayers.size, firstInactive + visibleRows)
+        for (index in firstInactive until end) {
+            drawPlayer(inactivePlayers[index], activePlayers.size + index, columnWidth + 6, index - firstInactive)
         }
     }
-    
+
+    private fun scrollToCursor() {
+        val row = cursorPosition - activePlayers.size
+        firstInactive = when {
+            row < 0 -> 0
+            row < firstInactive -> row
+            row >= firstInactive + visibleRows -> row - visibleRows + 1
+            else -> firstInactive
+        }
+    }
+
     override fun onKeyDown(key: Int) {
         when (key) {
             Global.KEY_UP -> {
@@ -126,7 +114,7 @@ class ScreenPlayerManager(override val parent: GameNode) : BaseScreen {
             Global.KEY_LEFT -> {
                 // 如果在右列，跳到左列
                 if (cursorPosition >= activePlayers.size && activePlayers.isNotEmpty()) {
-                    cursorPosition = minOf(cursorPosition - activePlayers.size, activePlayers.size - 1)
+                    cursorPosition = minOf(cursorPosition - activePlayers.size - firstInactive, activePlayers.size - 1)
                 }
             }
             Global.KEY_RIGHT -> {
@@ -136,6 +124,7 @@ class ScreenPlayerManager(override val parent: GameNode) : BaseScreen {
                 }
             }
         }
+        scrollToCursor()
     }
     
     override fun onKeyUp(key: Int) {
@@ -148,6 +137,7 @@ class ScreenPlayerManager(override val parent: GameNode) : BaseScreen {
             Global.KEY_ENTER -> {
                 // 点击确认键切换角色状态
                 togglePlayerStatus()
+                scrollToCursor()
             }
             Global.KEY_PAGEDOWN -> {
                 // PageDown键也可以保存并退出
@@ -167,7 +157,7 @@ class ScreenPlayerManager(override val parent: GameNode) : BaseScreen {
             
             // 检查是否是第一个角色（第一个角色不能下线）
             if (cursorPosition == 0) {
-                showMessage("第一个角色必须保持上线！", 1500)
+                showMessage("队首必须参战", 1500)
                 return
             }
             
@@ -180,7 +170,7 @@ class ScreenPlayerManager(override val parent: GameNode) : BaseScreen {
                 cursorPosition = activePlayers.size - 1
             }
             
-            showMessage("${player.name} 已下线", 1000)
+            showMessage("${player.name}待机", 1000)
         } else {
             // 选中的是下线角色，尝试将其上线
             val inactiveIndex = cursorPosition - activePlayers.size
@@ -195,9 +185,9 @@ class ScreenPlayerManager(override val parent: GameNode) : BaseScreen {
                     // 光标跟随角色移动到上线列表
                     cursorPosition = activePlayers.size - 1
                     
-                    showMessage("${player.name} 已上线", 1000)
+                    showMessage("${player.name}参战", 1000)
                 } else {
-                    showMessage("最多只能有${MAX_ACTIVE_PLAYERS}个角色同时上线！", 1500)
+                    showMessage("最多${MAX_ACTIVE_PLAYERS}人参战", 1500)
                 }
             }
         }

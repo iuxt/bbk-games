@@ -1,6 +1,7 @@
 package fmj.views
 
 import fmj.Global
+import fmj.graphics.TextRender
 import fmj.ScreenViewType
 import fmj.lib.DatLib
 import fmj.lib.ResSrs
@@ -28,6 +29,7 @@ class ScreenMenu(override val parent: GameNode): BaseScreen {
     }
 
     override fun update(delta: Long) {
+        if (mSrsSelector.isEmpty()) return
         if (!mSrsSelector[mCurSelect].update(delta)) {
             mSrsSelector[mCurSelect].start()
         }
@@ -35,6 +37,11 @@ class ScreenMenu(override val parent: GameNode): BaseScreen {
 
     override fun draw(canvas: Canvas) {
         canvas.drawColor(Global.COLOR_WHITE)
+        if (mSrsSelector.isEmpty()) {
+            TextRender.drawText(canvas, "缺少菜单资源", 8, 30)
+            TextRender.drawText(canvas, "请重新选择游戏", 8, 52)
+            return
+        }
         mImgMenu.draw(canvas, 1, mLeft, mTop)
         // 160×96 设备原生：选择箭头 SRS 的帧头自带 authored 坐标，相对
         // (0,0) 绘制即可对准菜单项。上游 H5 改屏时按 320×192 与游戏名
@@ -45,6 +52,7 @@ class ScreenMenu(override val parent: GameNode): BaseScreen {
     override fun onKeyDown(key: Int) {
         when (key) {
             Global.KEY_UP, Global.KEY_DOWN -> {
+                if (mSrsSelector.isEmpty()) return
                 mCurSelect += 1
                 mCurSelect %= mSrsSelector.size
             }
@@ -54,7 +62,7 @@ class ScreenMenu(override val parent: GameNode): BaseScreen {
 
     override fun onKeyUp(key: Int) {
         if (key == Global.KEY_ENTER) {
-            val index = mSrsSelector[mCurSelect].index
+            val index = mSrsSelector.getOrNull(mCurSelect)?.index ?: return
             when (index) {
                 250 -> { // 新游戏
                     SaveLoadGame.startNewGame = true

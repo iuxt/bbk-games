@@ -115,7 +115,7 @@ class ScriptProcess
             return false
         }
 
-        if (eventId > eventIndex.size) {
+        if (eventId !in 1..eventIndex.size) {
             println("[ScriptProcess.triggerEvent] 事件ID $eventId 超出范围 (max: ${eventIndex.size})，停止执行")
             stop()
             return false
@@ -278,14 +278,15 @@ class ScriptProcess
     }
 
     fun encode(coder: ObjectOutput) {
-        coder.writeInt(timer)
-        coder.writeInt(timerCounter)
+        // v10 起保存完整计数，600 个计时单位已达 300000。
+        coder.writeLong(timer.toLong())
+        coder.writeLong(timerCounter.toLong())
         coder.writeInt(timerEventId)
     }
 
     fun decode(coder: ObjectInput) {
-        timer = coder.readInt()
-        timerCounter = coder.readInt()
+        timer = if (coder.version >= 10) coder.readLong().toInt() else coder.readInt()
+        timerCounter = if (coder.version >= 10) coder.readLong().toInt() else coder.readInt()
         timerEventId = coder.readInt()
     }
 

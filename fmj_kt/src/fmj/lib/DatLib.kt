@@ -32,6 +32,9 @@ class DatLib(buffer: ByteArray) {
      */
     private var mBuffer = buffer
     private val fingerprint by lazy { CombatVersion.fingerprint(mBuffer) }
+    // 相同的资源库无论来自内置目录还是本地导入，都使用相同的兼容规则。
+    val isNewMagicTower get() = fingerprint == -778536746
+    val isLegacyHeroWarrior get() = fingerprint == 2127437988
     val combatVersion by lazy { CombatVersion.identify(fingerprint) }
 
     // ATTRIBADD 末尾是否调用上限检查。金庸群侠传保留了这次调用，
@@ -66,10 +69,8 @@ class DatLib(buffer: ByteArray) {
 
     fun tryCompileScripts(vm: ScriptVM) {
         println("Trying to compile all guts")
-        guts.forEach {
-            vm.compileScript(it.type, it.index)
-        }
-        println("All guts compile OK")
+        val skipped = guts.count { vm.compileScript(it.type, it.index).getCommandsSize() == 0 }
+        println("GUT 编译完成，跳过 $skipped 个空白或无效脚本")
     }
 
     private fun getAllResOffset() {
@@ -165,8 +166,11 @@ class DatLib(buffer: ByteArray) {
                             else -> null
                         }
                     }
-            if (res is ResSrs) res.readSrs(mBuffer, offset, nextResource(offset))
-            else res?.setData(mBuffer, offset)
+            when (res) {
+                is ResSrs -> res.readSrs(mBuffer, offset, nextResource(offset))
+                is BaseMagic -> res.readMagic(mBuffer, offset, nextResource(offset), Res(type, index))
+                else -> res?.setData(mBuffer, offset)
+            }
             res
         } else {
             // 资源不存在

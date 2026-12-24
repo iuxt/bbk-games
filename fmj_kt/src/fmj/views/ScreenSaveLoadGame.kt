@@ -46,9 +46,16 @@ class ScreenSaveLoadGame(override val parent: GameNode, private val mOperate: Op
         
         // 加载存档信息
         for (i in 0 until saveSlotCount) {
-            val file = File("sav/" + mFileNames[i])
-            if (file.exists()) {
-                mText[i] = format(getSceneNameAndHeads(file, mHeadImgs[i]))
+            val data = sysStorageGet("sav/" + mFileNames[i]) ?: continue
+            try {
+                if (!SaveLoadGame.validate(game, data)) {
+                    mText[i] = "存档损坏"
+                    continue
+                }
+                mText[i] = format(getSceneNameAndHeads(data, mHeadImgs[i]))
+            } catch (error: Throwable) {
+                mHeadImgs[i].clear()
+                mText[i] = "存档损坏"
             }
         }
     }
@@ -60,8 +67,8 @@ class ScreenSaveLoadGame(override val parent: GameNode, private val mOperate: Op
         return tmp
     }
 
-    private fun getSceneNameAndHeads(f: File, heads: ArrayList<ResImage>): String {
-        val file = objectInputOf(f)
+    private fun getSceneNameAndHeads(data: String, heads: ArrayList<ResImage>): String {
+        val file = ObjectInputStream(null, hexDecode(data))
         val name =  file.readString()
         val actorNum =  file.readInt()
         for (i in 0 until actorNum) {
@@ -117,7 +124,8 @@ class ScreenSaveLoadGame(override val parent: GameNode, private val mOperate: Op
                 if (!file.exists()) {
                     return
                 }
-                if (!loadGame(file)) {
+                if (!loadGame()) {
+                    showMessage("存档损坏或不兼容")
                     return
                 }
                 SaveLoadGame.startNewGame = false
@@ -140,8 +148,11 @@ class ScreenSaveLoadGame(override val parent: GameNode, private val mOperate: Op
         }
     }
 
-    private fun loadGame(file: File): Boolean {
-        val ioIn = objectInputOf(file)
+    private fun loadGame(): Boolean {
+        // 选择期间其他标签页可能已修改槽位。校验和读取使用同一份数据。
+        val data = sysStorageGet("sav/" + mFileNames[index]) ?: return false
+        if (!SaveLoadGame.validate(game, data)) return false
+        val ioIn = ObjectInputStream(null, hexDecode(data))
         if (!SaveLoadGame.read(game, ioIn))
             return false
         ScriptResources.read(ioIn)

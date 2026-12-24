@@ -1,5 +1,6 @@
 import test from "node:test";
-import { battle } from "./fmj-fixtures.mjs";
+import { Script } from "node:vm";
+import { battle, readRpgLib } from "./fmj-fixtures.mjs";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 
@@ -111,32 +112,29 @@ test("simulator addresses three save slots by current ROM identity", () => {
 });
 
 test("simulator exports and validates a save for the current game", () => {
-    const payload = Simulator.buildSavePayload(
-        "xkx",
-        "侠客行",
-        1,
-        "00A1FF",
-        "2026-07-28T00:00:00.000Z"
-    );
-
-    assert.deepEqual(payload, {
-        app: "bbk-games",
-        type: "dictionary-save-slot",
-        version: 1,
-        romId: "xkx",
-        romName: "侠客行",
-        slot: 1,
-        data: "00A1FF",
-        exportedAt: "2026-07-28T00:00:00.000Z",
+    const { fmj, sandbox } = battle();
+    const save = fmj.scene.SaveLoadGame;
+    fmj.game.playerList.add_11rb$(save.getPlayerByIndex_za3lpa$(1));
+    let data;
+    const out = new sandbox["game.core"].java.ObjectOutputStream({
+        wholeWrite_fqrh44$(buf) { data = Buffer.from(buf).toString("hex"); }, close() {}
     });
-    assert.equal(
-        Simulator.parseSavePayload(JSON.stringify(payload), "xkx").ok,
-        true
-    );
-    assert.equal(
-        Simulator.parseSavePayload(JSON.stringify(payload), "jyqxz").ok,
-        false
-    );
+    save.write_bvlcvx$(fmj.game, out);
+    fmj.script.ScriptResources.write_vcd9jg$(out);
+    out.close();
+    const payload = Simulator.buildSavePayload("fmj_zsb", "伏魔记", 1, data, "2026-07-28T00:00:00.000Z");
+    assert.deepEqual(payload, {
+        app: "bbk-games", type: "dictionary-save-slot", version: 1,
+        romId: "fmj_zsb", romName: "伏魔记", slot: 1, data, exportedAt: "2026-07-28T00:00:00.000Z"
+    });
+    const parse = (value, id = "fmj_zsb") =>
+        Simulator.parseSavePayload(JSON.stringify(value), id, sandbox.BBKValidateSave).ok;
+    assert.ok(parse(payload));
+    assert.equal(parse(payload, "jyqxz"), false);
+    for (const invalid of ["00", data.slice(0, -2), data + "ff",
+        data.slice(0, 12) + "0000" + data.slice(16), data.slice(0, 16) + "ffff" + data.slice(20)]) {
+        assert.equal(parse({ ...payload, data: invalid }), false);
+    }
 });
 
 test("simulator rejects malformed save files", () => {
@@ -155,16 +153,30 @@ test("simulator rejects malformed save files", () => {
 });
 
 test("simulator core namespaces saves by stable ROM identity", () => {
-    const source = readFileSync(new URL("../rpg/core.js", import.meta.url), "utf8");
-
-    assert.match(
-        source,
-        /gameRomId\s*=\s*localStorage\.getItem\("gameRomStorageId"\)\s*\|\|\s*localStorage\.getItem\("gameRomId"\)/
-    );
-    assert.match(
-        source,
-        /gameRomLength\s*=\s*gameRomId\s*\|\|\s*\(gameRom\s*\?\s*gameRom\.length\s*:\s*1114112\)/
-    );
+    const engine = new Script(readFileSync("rpg/core.js", "utf8"));
+    for (const hasSession of [true, false]) {
+        const ls = {
+            getItem(key) { return this[key] ?? null; },
+            setItem(key, value) { this[key] = value; },
+            removeItem(key) { delete this[key]; },
+            gameRomStorageId: "xkx",
+            "sav/gamesave0-fmj_zsb": "existing",
+            "sav/gamesave0": "legacy"
+        };
+        const page = {
+            BBKRomHex: readRpgLib("fmj_zsb").toString("hex"),
+            localStorage: ls, document: { addEventListener() {}, body: {} },
+            setInterval: () => 1, setTimeout: () => 1
+        };
+        if (hasSession) page.BBKRomSession = { id: "fmj_zsb", name: "伏魔记" };
+        page.window = page;
+        engine.runInNewContext(page);
+        assert.equal(ls["sav/gamesave0-fmj_zsb"], "existing");
+        ls.gameRomStorageId = "other";
+        page.sysStorageSet("sav/gamesave1", "progress");
+        assert.equal(ls["sav/gamesave1-" + (hasSession ? "fmj_zsb" : "xkx")], "progress");
+        assert.equal(ls["sav/gamesave1-other"], undefined);
+    }
 });
 
 test("magic screen shows the MP cost of the selected spell", () => {
@@ -383,7 +395,7 @@ test("multi-target healing fallback still aligns via the shared SRS anchor", () 
     );
     assert.ok(preproccess, "ActionMagicHelpAll.preproccess not found");
     assert.ok(draw, "ActionMagicHelpAll.draw_9in0vv$ not found");
-    assert.match(appSource, /core\.js\?v=42/);
+    assert.match(appSource, /core\.js\?v=43/);
 
     // The SRS anchor module stays wired for the all-target heal: ResSrs
     // resolves its impact anchor through window.BBKSrsAnchor.compute
@@ -816,4 +828,24 @@ test("every bundled SRS can calculate a safe finite anchor", () => {
 
     assert.ok(animationCount > 6000);
     assert.ok(invalidImageRecordCount > 0);
+});
+
+test("页面按钮与浏览器快捷键优先，按下和释放都不进入内核", () => {
+    const { sandbox } = battle();
+    sandbox.BBKSimulator = Simulator;
+    const events = [];
+    sandbox.sysAddKeyDownListener(k => events.push(["down", k]), () => false);
+    sandbox.sysAddKeyUpListener(k => events.push(["up", k]));
+    const body = sandbox.document.body;
+    for (const e of [
+        {keyCode:13,target:{tagName:"BUTTON"}}, {keyCode:32,target:{tagName:"A"}},
+        {keyCode:82,ctrlKey:true}, {keyCode:37,altKey:true}, {keyCode:82,metaKey:true},
+    ]) {
+        body.onkeydown(e);
+        body.onkeyup(e);
+    }
+    assert.equal(events.length, 0);
+    body.onkeydown({ keyCode:37 });
+    body.onkeyup({ keyCode:37, target:{tagName:"BUTTON"} });
+    assert.deepEqual(events.map(e => e[0]), ["down","up"]);
 });

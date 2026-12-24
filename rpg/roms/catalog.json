@@ -33,7 +33,7 @@
   {"id": "bbkwyjlb", "name": "步步高网友俱乐部", "file": "步步高网友俱乐部.lib"},
   {"id": "cq", "name": "传奇", "file": "传奇.lib"},
   {"id": "cqsj", "name": "传奇世界", "file": "传奇世界.lib"},
-  {"id": "dtslz", "name": "大唐双龙传", "file": "大唐双龙传.lib"},
+  {"id": "dtslz", "name": "大唐双龙传", "file": "大唐双龙传.lib", "unsupported": "本版缺少菜单动画和开场剧情，暂时无法启动。请重新选择游戏。"},
   {"id": "dml", "name": "盗墓录", "file": "盗墓录.lib"},
   {"id": "dlwg", "name": "地牢围攻", "file": "地牢围攻.lib", "nativeGam": "地牢围攻.gam"},
   {"id": "elcs", "name": "恶龙传说", "file": "恶龙传说.lib", "unsupported": "该资源不能用 RPG 引擎读取。请在电子词典模拟器中选择恶龙传说。"},

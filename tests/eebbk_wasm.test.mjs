@@ -819,3 +819,173 @@ test('终曲 search toggles visible coordinates and delete opens the encounter d
   key(0x38);
   assert.equal(dialogHash(), '7e4102f79ec3dca81b119e6a9a7597f7a714d049f53b753509a67b43c77d2db3');
 });
+
+// 在页面脚本的启动点接入真实 WASM。DOM、帧调度和 localStorage 仅在沙箱内模拟。
+const flushPage = () => new Promise(resolve => setImmediate(resolve));
+const fmj = '伏魔记-1.3';
+async function gamePage() {
+  const mod = await createDictionary();
+  const storage = new Map(), elements = new Map();
+  const noop = () => {};
+  function element() {
+    return {
+      hidden: true, dataset: {}, click: noop, focus: noop, appendChild: noop, setAttribute: noop,
+      classList: { add: noop, remove: noop, toggle: noop }, getContext: noop,
+      querySelector: element, querySelectorAll: () => [],
+      addEventListener(name, fn) { this['on' + name] = fn; },
+    };
+  }
+  const byId = id => {
+    if (!elements.has(id)) elements.set(id, element());
+    return elements.get(id);
+  };
+  const context = {
+    mod, Uint8Array, btoa, atob, console: { log: noop, warn: noop }, addEventListener: noop,
+    document: { ...element(), getElementById: byId, body: element(), documentElement: element(),
+      createElement: element, createDocumentFragment: element },
+    localStorage: { getItem: key => storage.get(key) ?? null,
+      setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) },
+    fetch: async url => ({ ok: true, arrayBuffer: () => fs.readFileSync('eebbk/' + decodeURIComponent(url)) }),
+    frames: 0, requestAnimationFrame: () => ++context.frames, cancelAnimationFrame: noop, confirm: () => true,
+  };
+  const source = fs.readFileSync('eebbk/glue.js', 'utf8');
+  vm.runInNewContext(source.slice(0, source.indexOf('  /* ---------- Bootstrap')) + `
+    Module = global.mod;
+    modulePromise = Promise.resolve(Module);
+    picker.games = ['伏魔记-1.3', '扫雷', '搬运工'].map(id => ({ id, name: id }));
+    global.ui = {
+      select(id) { openPicker(); picker.selectedId = id; useSelectedGame(); },
+      closePicker, toggleDevicePower, handleAutoSave, captureState, resetCurrentGame,
+      importBackup(payload) { chooseImport(0); importSaveFile({ text: async () => JSON.stringify(payload) }); },
+      get running() { return running; }, get asleep() { return deviceAsleep; },
+      get rom() { return currentRom.id; }, get nativeId() { return nativeSaveRomId; },
+      get fingerprint() { return currentRomFingerprint; },
+      set nativeReader(read) { readNativeSave = read; },
+    };
+  })(globalThis);`, context);
+  const ui = context.ui;
+  ui.select(fmj);
+  await flushPage();
+  assert.equal(ui.rom, fmj);
+  stepDictionaries(150, mod);
+  return { ui, mod, context, storage, byId };
+}
+
+test('选择器关闭或重选后，过期的 ROM 下载和 Flash 读取都不能再替换当前游戏', async () => {
+  const { ui, context, byId } = await gamePage();
+  const before = ui.captureState().b64;
+  const fetch = context.fetch;
+  let finishDownload;
+  context.fetch = url => new Promise(done => { finishDownload = () => done(fetch(url)); });
+  ui.select('扫雷');
+  ui.closePicker();
+  finishDownload();
+  await flushPage();
+  assert.equal(ui.captureState().b64, before);
+  assert.equal(ui.nativeId, fmj);
+  context.fetch = fetch;
+  let finishRead;
+  ui.nativeReader = id => id === '扫雷' ? new Promise(done => { finishRead = done; }) : null;
+  ui.select('扫雷');
+  await flushPage();
+  ui.closePicker();
+  ui.select('搬运工');
+  await flushPage();
+  const latest = ui.captureState().b64;
+  finishRead(null);
+  await flushPage();
+  assert.equal(ui.nativeId, '搬运工');
+  assert.equal(ui.rom, '搬运工');
+  assert.equal(ui.captureState().b64, latest);
+  assert.equal(byId('game-picker-error').hidden, true);
+});
+
+test('切回时优先恢复同 ROM 的快照，指纹不符时回退检查点，显式重置仍冷启动', async () => {
+  const { ui, mod, storage } = await gamePage();
+  const G = globalThis.BBK4988Glue;
+  const key = G.autosaveKey(fmj);
+  const first = ui.captureState().b64;
+  const fingerprint = ui.fingerprint;
+  ui.select('扫雷');
+  await flushPage();
+  assert.equal(JSON.parse(storage.get(key)).data, first);
+  ui.select(fmj);
+  await flushPage();
+  assert.equal(ui.captureState().b64, first);
+  ui.handleAutoSave();
+  assert.equal(JSON.parse(storage.get(key)).data, first);
+
+  stepDictionaries(80, mod);
+  ui.select('扫雷');
+  await flushPage();
+  const checkpoint = G.recoveryCheckpointKey(fmj);
+  storage.set(checkpoint, G.snapshotRecord(G.base64ToBytes(first), fingerprint));
+  storage.set(key, G.snapshotRecord(G.base64ToBytes(ui.captureState().b64), ui.fingerprint));
+  ui.select(fmj);
+  await flushPage();
+  assert.equal(ui.captureState().b64, first);
+  ui.resetCurrentGame();
+  await flushPage();
+  assert(!storage.has(key) && !storage.has(checkpoint));
+  assert.notEqual(ui.captureState().b64, first);
+});
+
+test('关机后加载失败保留原电源状态，成功切换后重新调度帧', async () => {
+  const { ui, context } = await gamePage();
+  ui.toggleDevicePower();
+  const before = context.frames;
+  const fetch = context.fetch;
+  context.fetch = async () => ({ ok: true, arrayBuffer: () => new ArrayBuffer(4) });
+  ui.select('扫雷');
+  await flushPage();
+  assert(ui.asleep && !ui.running);
+  assert.equal(ui.rom, fmj);
+  ui.closePicker();
+  context.fetch = fetch;
+  ui.select('扫雷');
+  await flushPage();
+  assert.equal(ui.rom, '扫雷');
+  assert(!ui.asleep && ui.running);
+  assert.equal(context.frames, before + 1);
+});
+
+test('导入前校验真实快照、版本和内容，拒绝时不替换槽位、时间戳或截图，也不试读到核心', async () => {
+  const { ui, mod, storage, byId } = await gamePage();
+  const G = globalThis.BBK4988Glue;
+  const key = G.slotKey(fmj, 0);
+  const data = ui.captureState().b64;
+  const payload = G.buildSavePayload(fmj, fmj, 0, data, undefined, '', ui.fingerprint);
+  stepDictionaries(60, mod);
+  const live = ui.captureState().b64;
+  storage.set(key, live);
+  storage.set(key + '.ts', '123');
+  storage.set(key + '.screenshot', 'data:image/png;base64,AQID');
+  const original = new Map(storage);
+  const changed = G.base64ToBytes(data);
+  changed[50] ^= 1;
+  const legacy = { ...payload };
+  delete legacy.checksum;
+  delete legacy.romFingerprint;
+  const invalidBank = G.base64ToBytes(data);
+  invalidBank[0x8008] = 16;
+  for (const bad of [
+    { ...legacy, data: data.slice(0, -4) },
+    { ...legacy, data: G.bytesToBase64(invalidBank) },
+    { ...legacy, data: G.bytesToBase64(new Uint8Array(mod._web_save_size())) },
+    { ...payload, data: G.bytesToBase64(changed) },
+    { ...payload, romFingerprint: 'other' },
+  ]) {
+    ui.importBackup(bad);
+    await flushPage();
+    assert.equal(byId('save-manager-error').hidden, false);
+    assert.deepEqual(storage, original);
+    assert.equal(ui.captureState().b64, live);
+  }
+  for (const valid of [legacy, payload]) {
+    ui.importBackup(valid);
+    await flushPage();
+    assert.equal(byId('save-manager-error').hidden, true);
+    assert.equal(storage.get(key), data);
+    assert.equal(ui.captureState().b64, live);
+  }
+});

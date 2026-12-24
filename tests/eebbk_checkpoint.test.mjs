@@ -14,8 +14,8 @@ function harness() {
   let timerId = 0;
   const state = new Uint8Array([1, 2, 3, 4]);
   const context = vm.createContext({
-    BBK: { ...G, bytesToBase64(bytes) { work.push('encode'); return G.bytesToBase64(bytes); } },
-    currentRom: { id: 'test-game' }, currentRomFingerprint: '', recoveryCheckpointReady: true,
+    BBK: { ...G, snapshotRecord(...args) { work.push('encode'); return G.snapshotRecord(...args); } },
+    currentRom: { id: 'test-game' }, currentRomFingerprint: 'test-fingerprint', recoveryCheckpointReady: true,
     recoveryHasRendered: false, recoveryNeedsInitialCheckpoint: false,
     readLS(key) { work.push('read'); return storage.get(key) || ''; },
     writeLS(key, value) { work.push('write'); storage.set(key, value); },
@@ -27,7 +27,14 @@ function harness() {
     Module: { _web_keydown() { work.push('key'); state[0]++; } },
   });
   vm.runInContext(source.slice(source.indexOf('  /* ---------- Hot-switch'), source.indexOf('  function launchHome()')), context);
-  return { context, storage, timers, work, state, run: code => vm.runInContext(code, context) };
+  function checkpoint(key) {
+    const record = JSON.parse(storage.get(key));
+    assert.equal(record.romFingerprint, 'test-fingerprint');
+    const bytes = G.base64ToBytes(record.data);
+    assert.equal(record.checksum, G.romStorageId(bytes));
+    return [...bytes];
+  }
+  return { context, storage, timers, work, state, checkpoint, run: code => vm.runInContext(code, context) };
 }
 
 test('input captures pre-key bytes without encoding/storage, and batches the latest two distinct checkpoints', () => {
@@ -42,8 +49,8 @@ test('input captures pre-key bytes without encoding/storage, and batches the lat
   assert.equal(h.timers.size, 1, 'rapid presses must not create a write queue or extend the deadline');
   h.run('flushRecoveryCheckpoints()');
   assert.equal(h.timers.size, 0);
-  assert.deepEqual([...G.base64ToBytes(h.storage.get(G.recoveryCheckpointKey('test-game')))], [4, 2, 3, 4]);
-  assert.deepEqual([...G.base64ToBytes(h.storage.get(G.recoveryCheckpointBackupKey('test-game')))], [3, 2, 3, 4]);
+  assert.deepEqual(h.checkpoint(G.recoveryCheckpointKey('test-game')), [4, 2, 3, 4]);
+  assert.deepEqual(h.checkpoint(G.recoveryCheckpointBackupKey('test-game')), [3, 2, 3, 4]);
   assert.equal(h.work.filter(x => x === 'write').length, 3);
 });
 
@@ -53,7 +60,7 @@ test('duplicate snapshots retain a distinct backup, and deferred timer persists 
   h.run('checkpointBeforeInput(); recoveryCheckpointReady = true; checkpointBeforeInput()');
   h.state.fill(9);
   [...h.timers.values()][0]();
-  assert.deepEqual([...G.base64ToBytes(h.storage.get(G.recoveryCheckpointKey('test-game')))], [1, 2, 3, 4]);
+  assert.deepEqual(h.checkpoint(G.recoveryCheckpointKey('test-game')), [1, 2, 3, 4]);
   assert.deepEqual([...G.base64ToBytes(h.storage.get(G.recoveryCheckpointBackupKey('test-game')))], [0, 2, 3, 4]);
   assert.equal(h.work.filter(x => x === 'encode').length, 1);
 });

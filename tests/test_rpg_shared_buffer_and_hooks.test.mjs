@@ -6,7 +6,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
-const CORE_JS = path.join(ROOT, "rpg", "core.js");
 
 function source(file) {
     return fs.readFileSync(path.join(ROOT, file), "utf8");
@@ -58,17 +57,37 @@ test("MagicAttack uses the same host roll for dodge, HP and MP", () => {
     assert.equal(m.mp, 30000 - 103);
 });
 
-test("production: BaseMagic reads bounded descriptions without mutating the ROM buffer", () => {
-    const core = functionBody(source("rpg/core.js"), "BaseMagic.prototype.setData_ir89t6$");
-    const kotlin = source("fmj_kt/src/fmj/magic/BaseMagic.kt");
+test("BaseMagic stops at the first NUL, declared length or end of the buffer", () => {
+    const { fmj } = battle();
+    const magic = new fmj.magic.MagicAttack();
+    const offset = 7;
+    const bytes = new Int8Array(offset + 0x1a + 5);
+    bytes.set([65, 66, 67, 0, 68], offset + 0x1a);
+    for (const [length, expected] of [[0x1f, "ABC"], [0x1c, "AB"], [0x19, ""]]) {
+        bytes[offset + 2] = length;
+        magic.setData_ir89t6$(bytes, offset);
+        assert.equal(magic.magicDescription, expected);
+    }
+    bytes[offset + 2] = 0xff;
+    bytes[offset + 0x1a + 3] = 88;
+    magic.setData_ir89t6$(bytes, offset);
+    assert.equal(magic.magicDescription, "ABCXD");
+});
 
-    assert.doesNotMatch(core, /buf\[offset \+ 112 \| 0\] = 0;/);
-    assert.match(core, /var descriptionLength = JsMath\.min\((?:len - 26 \| 0|a), 86\);/);
-    assert.match(core, /gbkString\(buf, descriptionStart, /);
-    assert.match(core, /descriptionBytes\[index\] === toByte\(0\)/);
-
-    assert.doesNotMatch(kotlin, /buf\[offset \+ 0x70\] = 0/);
-    assert.match(kotlin, /val descriptionLength = minOf\(len - 0x1a, 0x70 - 0x1a\)/);
-    assert.match(kotlin, /descriptionBytes\.indexOfFirst/);
-    assert.match(kotlin, /gbkString\(descriptionStart, boundedLength\)/);
+test("DatLib bounds long descriptions at the next resource without mutating either record", () => {
+    const { fmj } = battle();
+    // Two adjacent MRS records. The first has no NUL and claims to extend into the second.
+    const bytes = new Int8Array(0x2200);
+    bytes.set([4, 1, 1, 4, 1, 2, 0xff], 0x10);
+    bytes.set([0, 0, 0x21, 0, 0x80, 0x21], 0x2000);
+    bytes.set([1, 1, 0xff], 0x2100);
+    bytes.fill(65, 0x2100 + 0x1a, 0x2180);
+    bytes.set([1, 2, 0x1b], 0x2180);
+    bytes[0x2180 + 0x1a] = 66;
+    const original = bytes.slice();
+    const db = new fmj.lib.DatLib(bytes);
+    const read = id => db.getRes_2et8c9$(fmj.lib.DatLib.ResType.MRS, 1, id).magicDescription;
+    assert.equal(read(1), "A".repeat(0x80 - 0x1a));
+    assert.equal(read(2), "B");
+    assert.deepEqual(bytes, original);
 });

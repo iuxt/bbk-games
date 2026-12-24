@@ -444,8 +444,7 @@ class ScriptVM(override val parent: GameNode): Control {
             val eventId = get2ByteInt(code, start + 2)
             return makeCommand(4) {
                 cmdPrint("cmd_gutevent gutId=$gutId eventId=$eventId")
-                game.mainScene.callChapter(1, gutId)
-                game.mainScene.triggerEvent(eventId)
+                if (game.mainScene.callChapter(1, gutId)) game.mainScene.triggerEvent(eventId)
                 null
             }
         }
@@ -1466,7 +1465,7 @@ class ScriptVM(override val parent: GameNode): Control {
 
         fun cmd_showgut(code: ByteArray, start: Int): Command {
             val bytes = getStringBytes(code, start+4)
-            val text = bytes.gbkString()
+            val text = bytes.gbkString().replace('\uFFFD', '?')
             val top = code[start].toInt() and 0xFF or (code[start + 1].toInt() shl 8 and 0xFF00)
             val btm = code[start + 2].toInt() and 0xFF or (code[start + 3].toInt() shl 8 and 0xFF00)
             val imgTop = DatLib.getPic(5, top, true)
@@ -1615,6 +1614,7 @@ class ScriptVM(override val parent: GameNode): Control {
 
                 // 创建并启动子脚本
                 val childProcess = this@ScriptVM.loadScript(type, index)
+                if (childProcess.getCommandsSize() == 0) return@makeCommand null
                 childProcess.prev = parentProcess
                 game.mainScene.scriptProcess = childProcess
                 childProcess.start()
@@ -1671,13 +1671,7 @@ class ScriptVM(override val parent: GameNode): Control {
             return makeCommand(0, "return") {
                 cmdPrint("cmd_return")
                 it.stop()
-                game.mainScene.scriptProcess.prev?.let { prevScript ->
-                    game.mainScene.scriptProcess = prevScript
-                    // 重要：恢复父脚本并确保它继续执行
-                    prevScript.start()
-                    // 不需要在这里调用 process()，让主循环处理
-                    cmdPrint("[cmd_return] Restored parent script and started it")
-                }
+                game.mainScene.returnToParent()
                 null
             }
         }
@@ -2004,13 +1998,14 @@ GAMESAVE                                                72
             map.put(pointer, address)
             ++address
             val cmdCode = code[pointer].toInt() and 0xFF
-            val cmdMaker = instructions[cmdCode]
+            val cmdMaker = instructions.getOrNull(cmdCode)
             if (cmdMaker != null) {
                 val cmd = cmdMaker(code, pointer + 1)
                 if (print) {
                     val desc = "cmd$cmdCode " + (cmd.description ?: "")
                     println("$address: $desc")
                 }
+                require(cmd.len >= 0 && cmd.len < code.size - pointer) { "GUT 指令越界 $pointer" }
                 commands.add(cmd)
                 pointer += cmd.len + 1
             } else {
@@ -2024,43 +2019,29 @@ GAMESAVE                                                72
             if (events[i] == 0) {
                 eventIndex[i] = -1
             } else {
-                eventIndex[i] = map[events[i] - events.size * 2 - 3]!!
+                val offset = events[i] - events.size * 2 - 3
+                eventIndex[i] = map[offset] ?: run {
+                    println("GUT ${gut.type}/${gut.index} 忽略无效事件 ${i + 1}，偏移 $offset")
+                    -1
+                }
             }
         }
         return ScriptProcess("${gut.type}-${gut.index}", commands, eventIndex, map, events.size * 2 + 3)
     }
 
-    fun loadScript(type: Int, index: Int): ScriptProcess {
-        val gutRes = DatLib.getRes(DatLib.ResType.GUT, type, index, false)
-        val gut = if (gutRes is ResGut) gutRes else {
-            println("Warning: Failed to load GUT script type=$type, index=$index - creating empty script")
-            // 返回一个空的脚本进程，而不是抛出异常
-            return ScriptProcess(
-                name = "EmptyScript_${type}_${index}",
-                commands = arrayListOf(),
-                eventIndex = IntArray(256) { -1 },
-                mMapAddrOffsetIndex = HashMap(),
-                mHeaderCnt = 0
-            )
-        }
-        return loadGut(gut)
-    }
+    fun loadScript(type: Int, index: Int): ScriptProcess = parseScript(type, index, false)
 
-    fun compileScript(type: Int, index: Int): ScriptProcess {
-        val gutRes = DatLib.getRes(DatLib.ResType.GUT, type, index, false)
-        val gut = if (gutRes is ResGut) gutRes else {
-            println("Warning: Failed to compile GUT script type=$type, index=$index - creating empty script")
-            // 返回一个空的脚本进程，而不是抛出异常
-            return ScriptProcess(
-                name = "EmptyCompiledScript_${type}_${index}",
-                commands = arrayListOf(),
-                eventIndex = IntArray(256) { -1 },
-                mMapAddrOffsetIndex = HashMap(),
-                mHeaderCnt = 0
-            )
+    fun compileScript(type: Int, index: Int): ScriptProcess = parseScript(type, index, true)
+
+    private fun parseScript(type: Int, index: Int, print: Boolean): ScriptProcess {
+        try {
+            val gut = DatLib.getRes(DatLib.ResType.GUT, type, index, true) as? ResGut
+            if (gut != null) return loadGut(gut, print)
+            println("缺少 GUT $type/$index")
+        } catch (error: Throwable) {
+            println("无法读取 GUT $type/$index: $error")
         }
-        println("Compiling GUT $type $index")
-        return loadGut(gut, true)
+        return ScriptProcess("EmptyScript_${type}_$index", arrayListOf(), IntArray(0), HashMap(), 0)
     }
 
     companion object {
@@ -2076,8 +2057,8 @@ GAMESAVE                                                72
 
         fun getStringBytes(data: ByteArray, start: Int): ByteArray {
             var i = 0
-            while (data[start + i].toInt() != 0)
-                ++i
+            while (start + i < data.size && data[start + i].toInt() != 0) ++i
+            require(start + i < data.size) { "缺少 GUT 字符串结束符" }
 
             val rlt = ByteArray(++i)
             System.arraycopy(data, start, rlt, 0, i)

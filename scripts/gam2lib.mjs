@@ -4,7 +4,7 @@
 // .gam 内部在某个偏移处内嵌了一个完整、标准的 .lib（与 rpg/roms/*.lib 同源，
 // 实测与 fmj.kt 自带的 fmj.lib 逐字节相同）。本脚本动态定位并截取它，无需
 // 逆向任何资源格式。提取算法与 rpg/app.js 的 extractLibFromGam 保持一致。
-import { readFile, writeFile, readdir, stat, mkdir } from "node:fs/promises";
+import { readFile, writeFile, readdir, stat, lstat, realpath, mkdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -84,13 +84,49 @@ async function expandInput(p) {
 }
 
 function defaultOutput(inputGam) {
+    if (!/\.gam$/i.test(inputGam)) throw new Error(`非 .gam 输入请用 -o 指定输出路径：${inputGam}`);
     return inputGam.replace(/\.gam$/i, ".lib");
 }
 
-async function installToRoms(libBytes, id, name) {
+// 目标已存在时按设备及 inode 区分，以识别软链接、硬链接及路径别名。
+// 新目标则展开父目录软链接，以便在写出首个文件前发现整批的重名冲突。
+async function fileIdentity(file) {
+    let parent = file;
+    const suffix = [];
+    while (!existsSync(parent)) {
+        const link = await lstat(parent).catch(error => {
+            if (error.code !== "ENOENT") throw error;
+        });
+        if (link?.isSymbolicLink()) throw new Error("输出路径包含失效的符号链接：" + parent);
+        suffix.unshift(path.basename(parent));
+        parent = path.dirname(parent);
+    }
+    // mkdir -p 创建目录后，原本不存在的 out/../a.gam 也会指回现有的 a.gam。
+    const resolved = suffix.length ? path.join(await realpath(parent), ...suffix) : file;
+    if (!existsSync(resolved)) return "path:" + resolved;
+    const info = await stat(resolved, { bigint: true });
+    if (!info.isFile()) throw new Error("不是普通文件：" + file);
+    return `file:${info.dev}:${info.ino}`;
+}
+
+async function checkOutputs(inputs, outputs) {
+    const sources = new Set();
+    const targets = new Set();
+    const newFiles = new Set();
+    for (const input of inputs) sources.add(await fileIdentity(input));
+    for (const output of outputs) {
+        const key = await fileIdentity(output);
+        if (sources.has(key)) throw new Error("输出将覆盖输入文件：" + output);
+        if (targets.has(key)) throw new Error("多个输出指向同一文件：" + output);
+        targets.add(key);
+        if (key.startsWith("path:")) newFiles.add(output);
+    }
+    return newFiles;
+}
+
+async function planInstall(id, name) {
     const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
     const romsDir = path.join(root, "rpg", "roms");
-    await mkdir(romsDir, { recursive: true });
     const catPath = path.join(romsDir, "catalog.json");
     const catalog = JSON.parse(await readFile(catPath, "utf8"));
     const idx = catalog.findIndex((g) => g.id === id);
@@ -99,20 +135,18 @@ async function installToRoms(libBytes, id, name) {
     if (/[\\/]/.test(file) || file === ".lib") throw new Error("无效的游戏文件名");
     const libPath = path.join(romsDir, file);
     if (idx < 0 && existsSync(libPath)) throw new Error("游戏文件已存在：" + file);
-    await writeFile(libPath, libBytes);
-    const entry = { id, name, file };
+    const entry = { ...catalog[idx], id, name, file };
     if (idx >= 0) catalog[idx] = entry;
     else catalog.push(entry);
     const body = catalog.map((g) => "  " + JSON.stringify(g)).join(",\n");
-    await writeFile(catPath, "[\n" + body + "\n]\n", "utf8");
-    return libPath;
+    return { libPath, catPath, catalogText: "[\n" + body + "\n]\n" };
 }
 
-async function convertOne(inputGam, outputLib) {
+async function convertOne(inputGam, outputLib, createOnly) {
     const gam = new Uint8Array(await readFile(inputGam));
     const lib = extractLibFromGam(gam);
     await mkdir(path.dirname(outputLib), { recursive: true });
-    await writeFile(outputLib, lib);
+    await writeFile(outputLib, lib, { flag: createOnly ? "wx" : "w" });
     return { lib, outputLib };
 }
 
@@ -129,8 +163,10 @@ async function main() {
     for (let k = 0; k < argv.length; k += 1) {
         const a = argv[k];
         if (a === "-o" || a === "--output") {
+            if (output !== null || !argv[k + 1]) throw new Error("-o 需要且只接受一个输出路径");
             output = argv[++k];
         } else if (a === "--install") {
+            if (install) throw new Error("--install 只能指定一次");
             install = { id: argv[++k], name: argv[++k] };
         } else {
             inputs.push(a);
@@ -141,22 +177,11 @@ async function main() {
         console.error("--install 需要提供 <id> 和 <名称> 两个参数");
         process.exit(2);
     }
-    if (install && inputs.length !== 1) {
-        console.error("--install 仅支持单个输入 .gam");
-        process.exit(2);
-    }
-    if (output && inputs.length !== 1) {
-        console.error("-o/--output 仅支持单个输入 .gam");
-        process.exit(2);
-    }
+    if (install && output) throw new Error("--install 与 -o 不能同时使用");
 
     let files = [];
     for (const p of inputs) {
-        if (!existsSync(p)) {
-            console.error(`找不到: ${p}`);
-            process.exitCode = 1;
-            continue;
-        }
+        if (!existsSync(p)) throw new Error(`找不到: ${p}`);
         files.push(...(await expandInput(p)));
     }
     files = [...new Set(files)];
@@ -164,23 +189,22 @@ async function main() {
         console.error("没有可处理的 .gam 文件");
         process.exit(1);
     }
+    if ((output || install) && files.length !== 1) {
+        console.error(`${install ? "--install" : "-o/--output"} 仅支持单个输入 .gam`);
+        process.exit(2);
+    }
+    const plan = install && await planInstall(install.id, install.name);
+    const outputs = files.map(file => plan?.libPath || output || defaultOutput(file));
+    const newFiles = await checkOutputs(files, plan ? [...outputs, plan.catPath] : outputs);
 
     let failures = 0;
-    for (const inputGam of files) {
+    for (const [i, inputGam] of files.entries()) {
         try {
-            if (install) {
-                const lib = extractLibFromGam(new Uint8Array(await readFile(inputGam)));
-                const libPath = await installToRoms(lib, install.id, install.name);
-                console.log(
-                    `${inputGam} -> ${libPath} (${lib.length} 字节, ${countResources(lib)} 资源) [已收录]`
-                );
-            } else {
-                const outputLib = output || defaultOutput(inputGam);
-                const { lib } = await convertOne(inputGam, outputLib);
-                console.log(
-                    `${inputGam} -> ${outputLib} (${lib.length} 字节, ${countResources(lib)} 资源)`
-                );
-            }
+            const { lib, outputLib } = await convertOne(inputGam, outputs[i], newFiles.has(outputs[i]));
+            if (plan) await writeFile(plan.catPath, plan.catalogText, "utf8");
+            console.log(
+                `${inputGam} -> ${outputLib} (${lib.length} 字节, ${countResources(lib)} 资源)${plan ? " [已收录]" : ""}`
+            );
         } catch (e) {
             console.error(`失败: ${inputGam} — ${e.message}`);
             failures += 1;
@@ -190,6 +214,6 @@ async function main() {
 }
 
 main().catch((e) => {
-    console.error(e.stack || e.message);
+    console.error(e.message);
     process.exit(1);
 });

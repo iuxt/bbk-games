@@ -202,11 +202,20 @@ class ScreenMainGame(
         }
     }
 
-    fun callChapter(type: Int, index: Int) {
+    fun callChapter(type: Int, index: Int): Boolean {
         val process = vm.loadScript(type, index)
+        if (process.getCommandsSize() == 0) return false
         process.prev = scriptProcess
         scriptProcess = process
         process.start()
+        return true
+    }
+
+    fun returnToParent() {
+        val parentProcess = scriptProcess.prev ?: return
+        scriptProcess = parentProcess
+        // CALLCHAPTER 的父脚本在等待子操作。由菜单调用的场景则保持原先的空闲状态。
+        if (parentProcess.hasDrawContent()) parentProcess.start()
     }
 
     fun exitScript() {
@@ -217,8 +226,7 @@ class ScreenMainGame(
         scriptProcess.stop()
     }
 
-    private fun doStartChapter(type: Int, index: Int): ScriptProcess {
-        val process = vm.loadScript(type, index)
+    private fun doStartChapter(type: Int, index: Int, process: ScriptProcess = vm.loadScript(type, index)): ScriptProcess {
         for (i in 1..40) {
             mNPCObj[i] = NPC.empty
         }
@@ -235,8 +243,13 @@ class ScreenMainGame(
     }
 
     fun startChapter(type: Int, index: Int) {
+        val process = vm.loadScript(type, index)
         scriptProcess.stop()
-        scriptProcess = doStartChapter(type, index)
+        if (process.getCommandsSize() == 0) {
+            showMessage("剧情资源不可用")
+            return
+        }
+        scriptProcess = doStartChapter(type, index, process)
         scriptProcess.start()
     }
 
@@ -253,6 +266,7 @@ class ScreenMainGame(
         if (scriptProcess.running) {
             scriptProcess.process()
             scriptProcess.update(delta)
+            if (!scriptProcess.running) returnToParent()
             if (!usesNativeNpcEvents) scriptProcess.timerStep(delta)
         } else if (Combat.IsActive()) { // TODO fix this test
             Combat.Update(delta)
@@ -938,33 +952,12 @@ class ScreenMainGame(
             Combat.addPlayerToCombat(p)
         }
 
-        // 如果是新游戏且这是第一个主角，并且最大的等级为0 的时候（新版魔塔），添加默认物品
-        if (SaveLoadGame.startNewGame && playerList.size == 1 && Player.sGoodsList.goodsTypeNum == 0 && p.levelupChain.maxLevel == 0) {
-            addDefaultItems()
+        if (SaveLoadGame.startNewGame && playerList.size == 1 &&
+                Player.sGoodsList.goodsTypeNum == 0 && DatLib.instance.isNewMagicTower) {
+            // 只有《新版魔塔》需要初始潮海衣，其他游戏也可能没有成长表。
+            Player.sGoodsList.addGoods(2, 3, 1)
         }
-
-        // 立即更新玩家位置到前端
         updatePlayerPositionInBrowser()
-    }
-
-    /**
-     * 为新游戏添加默认物品
-     */
-    private fun addDefaultItems() {
-        println("===== 为新游戏添加默认物品 =====")
-
-        // 物品类型说明：
-        // 1-7: 装备类型
-        // 8: 投掷类（暗器）
-        // 9: 药品类
-        // 10: 仙药类
-        // 11: 毒物类
-        // 12: 兴奋剂类
-        // 13: 土遁类
-        // 14: 剧情道具类
-
-        // 添加潮海衣，抵御boos的攻击带乱
-        Player.sGoodsList.addGoods(2, 3, 1)   // 假设 9,1 是止血草，添加个
     }
 
     fun deleteActor(actorId: Int) {

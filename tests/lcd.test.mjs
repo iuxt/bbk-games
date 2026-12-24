@@ -162,6 +162,20 @@ test("chooseLib stores the new version before launching", () => {
     assert.equal(pathAtRedirect, "libs/SGBY.lib");
 });
 
+test("版本选择在同标签的游戏页和备份页保持一致", () => {
+    const { context, storage } = loadLcd();
+    context.window.sessionStorage = {};
+    context.chooseLib("原版", "libs/SGBY.lib", {});
+    storage["baye/libpath"] = "libs/whxf.lib";
+    storage["baye/libname"] = "无痕版";
+    assert.equal(context.window.sessionStorage["baye/libpath"], "libs/SGBY.lib");
+    assert.equal(context.getLibName(), "原版");
+    let loaded;
+    context.loadLibFromUrl = path => { loaded = path; };
+    context.bayeMain();
+    assert.equal(loaded, "libs/SGBY.lib");
+});
+
 test("bayeSaveKey namespaces save files per lib version", () => {
     const context = loadLcd({ "baye/libpath": "libs/SGBY.lib" });
 
@@ -262,4 +276,27 @@ test("lcdBlitMono overwrites every pixel (no cross-frame residue when ImageData 
     assert.equal(data[1 * 4 + 3], 255, "亮像素不透明");
     assert.equal(data[2 * 4 + 3], 0,   "灭像素透明");
     assert.equal(data[3 * 4 + 3], 255, "亮像素不透明");
+});
+
+test("网页控件与浏览器快捷键保留默认行为，回到游戏后仍响应方向键", () => {
+    const context = loadLcd();
+    const sent = [];
+    context._bayeSendKey = key => sent.push(key);
+    for (const event of [
+        { keyCode: 9 },
+        { keyCode: 13, target: { tagName: "A" } },
+        { keyCode: 32, target: { tagName: "BUTTON" } },
+        { keyCode: 70, ctrlKey: true },
+        { keyCode: 83, metaKey: true },
+        { keyCode: 37, altKey: true },
+        { keyCode: 37, target: { isContentEditable: true } },
+        { keyCode: 13, isComposing: true },
+        { keyCode: 13, defaultPrevented: true },
+    ]) {
+        context.onKeyDown({ ...event, preventDefault: assert.fail });
+    }
+    let prevented = 0;
+    context.onKeyDown({ keyCode: 37, preventDefault() { prevented++; } });
+    assert.equal(prevented, 1);
+    assert.deepEqual(sent, [context.VK_LEFT]);
 });

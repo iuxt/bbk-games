@@ -260,29 +260,25 @@ class ScreenGameSettings(override val parent: GameNode) : BaseScreen {
                         // 直接执行查找指令（触发剧情 0-6）
                         println("🔧 执行查找指令 - 触发剧情 0-6")
                         popScreen() // 先关闭设置菜单
-                        game.mainScene.callChapter(0, 6)
-                        showMessage("已执行查找指令", 2000)
+                        showMessage(if (game.mainScene.callChapter(0, 6)) "已执行查找指令" else "当前游戏不支持此键", 2000)
                     }
                     "插入键（功能键2）" -> {
                         // 直接执行插入指令（触发剧情 0-7）
                         println("🔧 执行插入指令 - 触发剧情 0-7")
                         popScreen() // 先关闭设置菜单
-                        game.mainScene.callChapter(0, 7)
-                        showMessage("已执行插入指令", 2000)
+                        showMessage(if (game.mainScene.callChapter(0, 7)) "已执行插入指令" else "当前游戏不支持此键", 2000)
                     }
                     "修改键（功能键3）" -> {
                         // 直接执行修改指令（触发剧情 0-8）
                         println("🔧 执行修改指令 - 触发剧情 0-8")
                         popScreen() // 先关闭设置菜单
-                        game.mainScene.callChapter(0, 8)
-                        showMessage("已执行修改指令", 2000)
+                        showMessage(if (game.mainScene.callChapter(0, 8)) "已执行修改指令" else "当前游戏不支持此键", 2000)
                     }
                     "删除键（功能键4）" -> {
                         // 直接执行删除指令（触发剧情 0-9）
                         println("🔧 执行删除指令 - 触发剧情 0-9")
                         popScreen() // 先关闭设置菜单
-                        game.mainScene.callChapter(0, 9)
-                        showMessage("已执行删除指令", 2000)
+                        showMessage(if (game.mainScene.callChapter(0, 9)) "已执行删除指令" else "当前游戏不支持此键", 2000)
                     }
                     "对话历史" -> {
                         // 显示对话历史界面
