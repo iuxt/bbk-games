@@ -151,6 +151,56 @@ test('closing either dialog returns Enter to the game even after Tab navigation'
   }
 });
 
+test('两个弹窗的 Tab 焦点循环，重绘丢失焦点后仍能用 Esc 关闭', () => {
+  for (const name of ['gamePicker', 'saveManager']) {
+    const h = inputHarness();
+    const dialog = h.context[name];
+    let focused;
+    const control = () => ({ tabIndex: 0, getClientRects: () => [{}], focus() { focused = this; } });
+    const first = control(), last = control();
+    dialog.hidden = false;
+    dialog.querySelectorAll = () => [first, last, { ...control(), getClientRects: () => [] }];
+    h.context.closePicker = () => { h.context.gamePicker.hidden = true; };
+    h.context.closeSaveManager = () => { h.context.saveManager.hidden = true; };
+    for (const [target, shiftKey, expected] of [
+      [dialog, true, last], [last, false, first], [first, true, last], [dialog, false, first],
+    ]) {
+      assert.equal(h.keydown({ key: 'Tab', shiftKey, target }).defaultPrevented, true);
+      assert.equal(focused, expected);
+    }
+    assert.equal(h.keydown({ key: 'Tab', target: first }).defaultPrevented, undefined);
+    h.keydown({ key: 'Escape', isComposing: true });
+    assert.equal(dialog.hidden, false);
+    assert.equal(h.keydown({ key: 'Escape' }).defaultPrevented, true);
+    assert.equal(dialog.hidden, true);
+    assert.deepEqual(h.sent, []);
+  }
+});
+
+test('目录下载期间输入搜索词，加载后按已提交的内容过滤', async () => {
+  const search = { addEventListener(name, fn) { this[name] = fn; } };
+  const picker = { games: [], query: '' };
+  const context = vm.createContext({
+    picker, gamePickerSearch: search, gamePicker: { hidden: false }, currentRom: { id: '' },
+    composing: false, gameCount: {}, BBK: globalThis.BBK4988Glue, renderGames() {},
+    fetch: async () => ({ ok: true, json: async () => [{ id: '扫雷', name: '扫雷' }] }),
+  });
+  vm.runInContext(source.slice(source.indexOf('  function gameMatches('), source.indexOf('  function renderGames(')) +
+    source.slice(source.indexOf('  function loadCatalog('), source.indexOf('  /* ---------- Lazy wasm')) +
+    source.slice(source.indexOf('  if (gamePickerSearch) {'), source.indexOf("  gamePicker.addEventListener('click'")), context);
+  const loading = context.loadCatalog();
+  search.compositionstart();
+  search.value = 'saolei';
+  search.input();
+  assert.equal(picker.query, '');
+  search.value = '扫雷';
+  search.compositionend();
+  await loading;
+  assert.equal(search.value, '扫雷');
+  assert.deepEqual(picker.filtered.map(game => game.id), ['扫雷']);
+  assert.match(context.gameCount.textContent, /^1 \/ 2/);
+});
+
 test('选择器仅能启动搜索结果里可见的选项', () => {
   const BBK = globalThis.BBK4988Glue;
   const picker = {
@@ -298,6 +348,20 @@ test('双解中带井号标记的真实词头能送到浏览器朗读', async ()
   }
 });
 
+test('朗文一万中的数字开头词头保留数字并送到浏览器朗读', async () => {
+  const { createDictionary, bootDictionaries, stepDictionaries } = await import('./eebbk-fixtures.mjs');
+  const h = inputHarness();
+  const { utterances } = installSpeechHarness(h);
+  const mod = await createDictionary({ onDictionarySpeech: h.context.speakDictionaryWord });
+  h.context.Module = mod;
+  bootDictionaries(mod);
+  for (const key of ['3', 'a', 'Enter', 'ArrowLeft', '0']) {
+    h.keydown({ key, code: key });
+    stepDictionaries(160, mod);
+  }
+  assert.deepEqual(utterances.filter(item => item.volume > 0).map(item => item.text), ['911 candidate']);
+});
+
 test('dialogue speech cleans firmware line breaks and continues after a stalled word', () => {
   const h = inputHarness();
   const { utterances, cancellations, advance } = installSpeechHarness(h);
@@ -424,6 +488,38 @@ test('a keycap label click sends one device key, including keyboard activation',
   assert.deepEqual(h.sent, [41, 41]);
 });
 
+test('简化词典触屏键盘提供全部数字和字母，切换游戏后隐藏且不会重复挂载', () => {
+  const h = inputHarness();
+  const element = () => ({
+    dataset: {}, children: [], blur() {},
+    get childElementCount() { return this.children.length; },
+    appendChild(child) { this.children.push(child); },
+  });
+  const typing = element();
+  h.document.createElement = element;
+  Object.assign(h.context, {
+    dictionaryTyping: typing, dictionaryKeys: {}, dictionarySpeakKey: {}, dictRow: {}, gameRow: {},
+    dictionaryMap: {}, gameMap: {}, touchShift: element(),
+  });
+  vm.runInNewContext(source.slice(source.indexOf('  function letterKey('), source.indexOf('  function pcKeyToEmuKey(')) +
+    source.slice(source.indexOf('  function mountDictionaryTyping('), source.indexOf('  function restoreCurrentRomFromStorage(')), h.context);
+  for (const id of [h.context.BBK.HOME_ROM_ID, '扫雷', h.context.BBK.HOME_ROM_ID]) {
+    h.context.currentRom.id = id;
+    h.context.syncTouchpadMode();
+    assert.equal(h.context.dictionaryKeys.hidden, id === '扫雷');
+  }
+  const keys = typing.children.flatMap(row => row.children);
+  const labels = keys.map(key => key.textContent);
+  assert.equal(labels.slice().sort().join(''), '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ');
+  h.touchpad.contains = node => keys.includes(node);
+  for (const key of keys) {
+    const event = { target: { closest: () => key }, button: 0, detail: 1, preventDefault() {} };
+    h.touchpad.handlers.pointerdown(event);
+    h.touchpad.handlers.click(event);
+  }
+  assert.deepEqual(h.sent, labels.map(key => pcKeyToEmuKey({ key }, true)));
+});
+
 test('pointer press sends immediately, release click is deduplicated, and keyboard click still works', () => {
   for (const surfaceName of ['touchpad', 'realisticDevice']) {
     const h = inputHarness();
@@ -528,9 +624,11 @@ test('settings move the same screen between interfaces, persist selection and mo
   const gameScreenHost = container();
   const layer = container();
   let mounts = 0;
+  let blurs = 0;
   const context = vm.createContext({
     BBK: globalThis.BBK4988Glue, currentRom: { id: '' },
-    interfaceToggle: { checked: false, addEventListener(name, fn) { this.change = fn; } },
+    navigatingPageControls: false,
+    interfaceToggle: { checked: false, addEventListener(name, fn) { this.change = fn; }, blur() { blurs++; } },
     document: { documentElement: { classList: { toggle() {} } } },
     deviceSkin: null, wrapper, gameScreenHost, realisticDevice: {}, touchpad: {},
     global: { BBK4988Skin: { mount() { mounts++; return { layer, show() {} }; } } },
@@ -557,11 +655,14 @@ test('settings move the same screen between interfaces, persist selection and mo
     assert.equal(context.touchpad.hidden, false);
   }
   assert.equal(mounts, 1);
+  assert.equal(blurs, 4, '指针切换界面后释放开关焦点，避免拦截下一次按键');
+  context.navigatingPageControls = true;
   context.currentRom.id = context.BBK.HOME_ROM_ID;
   context.syncInterfaceMode();
   assert.equal(context.interfaceToggle.checked, true, '首次进入词典使用完整键盘');
   context.interfaceToggle.checked = false;
   context.interfaceToggle.change();
+  assert.equal(blurs, 4, 'Tab 选中的开关保留键盘焦点');
   assert.equal(storage.get('bbk4988.dictionaryInterfaceMode'), 'game');
   context.syncInterfaceMode();
   assert.equal(context.interfaceToggle.checked, false, '记录用户的词典界面选择');

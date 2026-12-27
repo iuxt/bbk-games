@@ -939,9 +939,9 @@ test('终曲 search toggles visible coordinates and delete opens the encounter d
 // 在页面脚本的启动点接入真实 WASM。DOM、帧调度和 localStorage 仅在沙箱内模拟。
 const flushPage = () => new Promise(resolve => setImmediate(resolve));
 const fmj = '伏魔记-1.3';
-async function gamePage() {
+async function gamePage({ home = false, storage = new Map(), indexedDB } = {}) {
   const mod = await createDictionary();
-  const storage = new Map(), elements = new Map();
+  const elements = new Map();
   const noop = () => {};
   function element() {
     return {
@@ -955,9 +955,19 @@ async function gamePage() {
     if (!elements.has(id)) elements.set(id, element());
     return elements.get(id);
   };
+  // 以已提交到画布的像素摘要代替 PNG 编码，保持暂停期间画布与核心相互独立。
+  const screen = byId('screen');
+  screen.getContext = () => ({
+    putImageData(image) {
+      const digest = createHash('sha256').update(image.data).digest('base64');
+      screen.toDataURL = () => 'data:image/png;base64,' + digest;
+    },
+  });
   const context = {
-    mod, Uint8Array, btoa, atob, console: { log: noop, warn: noop }, addEventListener: noop,
-    document: { ...element(), getElementById: byId, body: element(), documentElement: element(),
+    mod, Uint8Array, btoa, atob, indexedDB, TextDecoder, console: { log: noop, warn: noop }, addEventListener: noop,
+    BBK4988Skin: { mount: () => ({ layer: element(), show: noop }) },
+    ImageData: class { constructor(data) { this.data = data; } },
+    document: { ...element(), hidden: false, getElementById: byId, body: element(), documentElement: element(),
       createElement: element, createDocumentFragment: element },
     localStorage: { getItem: key => storage.get(key) ?? null,
       setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) },
@@ -971,8 +981,11 @@ async function gamePage() {
     picker.games = ['伏魔记-1.3', '扫雷', '搬运工'].map(id => ({ id, name: id }));
     global.ui = {
       select(id) { openPicker(); picker.selectedId = id; useSelectedGame(); },
-      closePicker, toggleDevicePower, handleAutoSave, captureState, resetCurrentGame,
-      importBackup(payload) { chooseImport(0); importSaveFile({ text: async () => JSON.stringify(payload) }); },
+      bootHome() { return loadHomeSystem(picker.request = {}); },
+      importDictionaryFile, persistNativeSave, scheduleNativeSaveIfDirty,
+      closePicker, toggleDevicePower, handleAutoSave, captureState, resetCurrentGame, openLocalGame, resetDevice,
+      openSaveManager, closeSaveManager, saveToSlot, loadFromSlot, render,
+      importBackup(payload, slot = 0) { chooseImport(slot); importSaveFile({ text: async () => JSON.stringify(payload) }); },
       get running() { return running; }, get asleep() { return deviceAsleep; },
       get rom() { return currentRom.id; }, get nativeId() { return nativeSaveRomId; },
       get fingerprint() { return currentRomFingerprint; },
@@ -980,6 +993,7 @@ async function gamePage() {
     };
   })(globalThis);`, context);
   const ui = context.ui;
+  if (home) return { ui, mod, context, storage, byId };
   ui.select(fmj);
   await flushPage();
   assert.equal(ui.rom, fmj);
@@ -1065,6 +1079,181 @@ test('关机后加载失败保留原电源状态，成功切换后重新调度�
   assert.equal(context.frames, before + 1);
 });
 
+test('画面拖入坏 GAM 后显示错误并继续运行原游戏，下次成功载入后清除错误', async () => {
+  const { ui, byId } = await gamePage();
+  const error = byId('game-drop-error');
+  byId('screen-wrapper').ondrop({
+    preventDefault() {},
+    dataTransfer: { files: [{ name: 'bad.gam', arrayBuffer: async () => new ArrayBuffer(4) }] },
+  });
+  await flushPage();
+  assert.equal(error.hidden, false);
+  assert.match(error.textContent, /无效|不受支持/);
+  assert.equal(ui.rom, fmj);
+  assert.ok(ui.running);
+  ui.select('扫雷');
+  await flushPage();
+  assert.equal(ui.rom, '扫雷');
+  assert.equal(error.hidden, true);
+});
+
+test('拖入空文件和过大文件时无需读取内容，也不打断已在加载的有效游戏', async () => {
+  const { ui, byId } = await gamePage();
+  const bytes = fs.readFileSync('eebbk/roms/扫雷.gam');
+  const valid = ui.openLocalGame({ name: '扫雷.gam', arrayBuffer: async () => bytes }, true);
+  for (const size of [0, 0x1e0001]) {
+    ui.openLocalGame({ size, name: 'bad.gam', arrayBuffer() { assert.fail('不应读取文件'); } }, false);
+    assert.match(byId('game-drop-error').textContent, /文件为空或超出词典容量/);
+  }
+  await valid;
+  assert.equal(ui.rom, globalThis.BBK4988Glue.romStorageId(bytes));
+  assert.equal(byId('game-picker-busy').hidden, true);
+  assert.equal(byId('game-drop-error').hidden, true);
+});
+
+test('本地 GAM 可通过拟真 RESET 和底栏原地重启，保留手动存档且不启用自动续玩', async () => {
+  const { ui, mod, storage, byId, context } = await gamePage();
+  const G = globalThis.BBK4988Glue;
+  const bytes = new Uint8Array(fs.readFileSync('eebbk/roms/扫雷.gam'));
+  const id = G.romStorageId(bytes);
+  await ui.openLocalGame({ name: '扫雷.gam', arrayBuffer: async () => bytes.buffer }, false);
+  const initial = ui.captureState().b64;
+  const button = byId('reset-game-btn');
+  const prompts = [];
+  context.confirm = msg => { prompts.push(msg); return true; };
+  context.location = { reload() { assert.fail('重置本地游戏不能刷新页面'); } };
+  context.fetch = () => assert.fail('重置本地游戏不能重新下载资源');
+  stepDictionaries(150, mod);
+  ui.saveToSlot(0);
+  const saved = ui.captureState().b64;
+  assert.notEqual(saved, initial);
+  for (const reset of [ui.resetDevice, button.onclick]) {
+    assert.equal(button.disabled, false);
+    reset();
+    await flushPage();
+    assert.match(prompts.at(-1), /重置当前游戏/);
+    assert.equal(ui.rom, id);
+    assert.equal(ui.nativeId, id);
+    assert.equal(ui.captureState().b64, initial);
+    assert.equal(storage.get(G.slotKey(id, 0)), saved);
+    assert.ok(ui.running);
+    stepDictionaries(90, mod);
+    ui.handleAutoSave();
+    assert.ok(G.resumeSnapshotKeys(id).every(key => !storage.has(key)));
+  }
+  assert.equal(prompts.length, 2);
+});
+
+test('重置时 Flash 读取失败保留原游戏运行状态、离开快照和检查点', async () => {
+  const { ui, storage, context, byId } = await gamePage();
+  const G = globalThis.BBK4988Glue;
+  ui.handleAutoSave();
+  const before = ui.captureState().b64;
+  storage.set(G.recoveryCheckpointKey(fmj), before);
+  const original = new Map(storage);
+  const alerts = [];
+  context.alert = msg => alerts.push(msg);
+  ui.nativeReader = async () => { throw new Error('读取失败'); };
+  ui.resetCurrentGame();
+  await flushPage();
+  assert.match(alerts[0], /读取失败/);
+  assert.equal(ui.captureState().b64, before);
+  assert.deepEqual(storage, original);
+  assert.equal(byId('reset-game-btn').disabled, false);
+  assert.ok(ui.running);
+});
+
+test('读档后暂停期间另存沿用所读截图，旧档无图时不截前一个画面，恢复渲染后使用新图', async () => {
+  const { ui, mod, storage, byId } = await gamePage();
+  const G = globalThis.BBK4988Glue;
+  const data = slot => storage.get(G.slotKey(fmj, slot));
+  const preview = slot => storage.get(G.slotScreenshotKey(fmj, slot));
+  ui.render();
+  ui.openSaveManager();
+  ui.saveToSlot(0);
+  ui.closeSaveManager();
+  stepDictionaries(150, mod);
+  ui.render();
+  ui.openSaveManager();
+  ui.saveToSlot(1);
+  assert.ok(preview(0) && preview(1) && preview(0) !== preview(1));
+  ui.loadFromSlot(0);
+  ui.saveToSlot(2);
+  assert.equal(data(2), data(0));
+  assert.equal(preview(2), preview(0));
+  storage.delete(G.slotScreenshotKey(fmj, 0));
+  ui.loadFromSlot(0);
+  ui.saveToSlot(2);
+  assert.equal(preview(2), undefined);
+  ui.closeSaveManager();
+  stepDictionaries(300, mod);
+  ui.render();
+  ui.openSaveManager();
+  ui.saveToSlot(2);
+  assert.equal(preview(2), byId('screen').toDataURL());
+  assert.notEqual(preview(2), preview(1));
+});
+
+test('导入合法备份覆盖已有槽位前须确认，取消保留全部数据，空槽和无效备份不询问', async () => {
+  const { ui, mod, storage, context } = await gamePage();
+  const G = globalThis.BBK4988Glue;
+  ui.render();
+  ui.saveToSlot(1);
+  const original = new Map(storage);
+  stepDictionaries(150, mod);
+  const data = ui.captureState().b64;
+  const payload = G.buildSavePayload(fmj, fmj, 0, data, undefined, '', ui.fingerprint);
+  const prompts = [];
+  context.confirm = msg => { prompts.push(msg); return false; };
+  ui.importBackup({ ...payload, romFingerprint: 'other' }, 1);
+  await flushPage();
+  assert.equal(prompts.length, 0);
+  ui.importBackup(payload, 1);
+  await flushPage();
+  assert.equal(prompts.length, 1);
+  assert.match(prompts[0], /槽 2/);
+  assert.deepEqual(storage, original);
+  ui.importBackup(payload, 2);
+  await flushPage();
+  assert.equal(prompts.length, 1);
+  assert.equal(storage.get(G.slotKey(fmj, 2)), data);
+  context.confirm = () => true;
+  ui.importBackup(payload, 1);
+  await flushPage();
+  assert.equal(storage.get(G.slotKey(fmj, 1)), data);
+  assert.equal(storage.has(G.slotScreenshotKey(fmj, 1)), false);
+});
+
+test('手动保存和备份导入遇到一次读取失败或确认期间槽位变化时都不能覆盖', async () => {
+  const { ui, context, mod, storage, byId } = await gamePage();
+  const G = globalThis.BBK4988Glue;
+  const key = G.slotKey(fmj, 0);
+  ui.saveToSlot(0);
+  stepDictionaries(40, mod);
+  const replacement = ui.captureState().b64;
+  const payload = G.buildSavePayload(fmj, fmj, 0, replacement, undefined, '', ui.fingerprint);
+  const get = context.localStorage.getItem;
+  for (const save of [() => ui.saveToSlot(0), () => ui.importBackup(payload)]) {
+    const original = new Map(storage);
+    context.localStorage.getItem = k => {
+      if (k !== key) return get(k);
+      context.localStorage.getItem = get;
+      throw new Error('temporary failure');
+    };
+    save();
+    await flushPage();
+    assert.match(byId('save-manager-error').textContent, /无法读取原存档/);
+    assert.deepEqual(storage, original);
+    stepDictionaries(40, mod);
+    const latest = ui.captureState().b64;
+    context.confirm = () => { storage.set(key, latest); return true; };
+    save();
+    await flushPage();
+    assert.match(byId('save-manager-error').textContent, /存档槽已更新/);
+    assert.equal(storage.get(key), latest);
+  }
+});
+
 test('导入前校验真实快照、版本和内容，拒绝时不替换槽位、时间戳或截图，也不试读到核心', async () => {
   const { ui, mod, storage, byId } = await gamePage();
   const G = globalThis.BBK4988Glue;
@@ -1104,4 +1293,160 @@ test('导入前校验真实快照、版本和内容，拒绝时不替换槽位�
     assert.equal(storage.get(key), data);
     assert.equal(ui.captureState().b64, live);
   }
+});
+
+// 两个独立 WASM 页面访问同一组浏览器存储。get 和 put 处在同一事务时，
+// 第二个页面必须看到第一个页面已提交的 Flash，不能用页面启动时的副本代替。
+function dictionaryStorage() {
+  const shared = { home: true, storage: new Map(), writes: 0 };
+  const db = {
+    transaction(store, mode) {
+      assert.equal(store, 'native-save-ram');
+      const tx = { objectStore: () => ({
+        get(id) {
+          assert.equal(id, '__home__');
+          const req = {};
+          queueMicrotask(() => {
+            if (shared.failRead || (mode === 'readwrite' && shared.failWrite)) {
+              shared.failRead = false;
+              req.error = new Error('read failed');
+              req.onerror?.();
+              tx.onabort?.();
+              return;
+            }
+            req.result = shared.record;
+            req.onsuccess?.();
+            tx.oncomplete();
+          });
+          return req;
+        },
+        put(record) {
+          assert.equal(mode, 'readwrite');
+          shared.writes++;
+          shared.record = record;
+        },
+      }) };
+      return tx;
+    },
+  };
+  shared.indexedDB = { open() {
+    const req = { result: db };
+    queueMicrotask(() => req.onsuccess());
+    return req;
+  } };
+  return shared;
+}
+
+function sampleBook(name) {
+  const content = Buffer.from('Test book ' + name);
+  return { name: name + '.txt', size: content.length, arrayBuffer: async () => content };
+}
+
+test('已打开的旧词典页不能覆盖其他页面新传入的图书，刷新后能接着传入', async () => {
+  const shared = dictionaryStorage();
+  const a = await gamePage(shared), b = await gamePage(shared);
+  for (const page of [a, b]) assert.equal(await page.ui.bootHome(), true);
+  await a.ui.importDictionaryFile(sampleBook('first'));
+  const original = shared.record;
+  assert.ok(Buffer.from(original.data).includes('Test book first'));
+  await b.ui.importDictionaryFile(sampleBook('second'));
+  assert.match(b.byId('dictionary-file-status').textContent, /其他页面.*刷新/);
+  assert.ok(b.byId('dictionary-import').disabled);
+  b.ui.handleAutoSave();
+  b.ui.scheduleNativeSaveIfDirty();
+  await flushPage();
+  assert.equal(shared.writes, 1);
+  assert.equal(shared.record, original);
+  assert.equal(shared.storage.has('sav/native-__home__'), false, '冲突镜像不能在下一次启动时复活');
+  const reopened = await gamePage(shared);
+  assert.equal(await reopened.ui.bootHome(), true);
+  await reopened.ui.importDictionaryFile(sampleBook('second'));
+  for (const name of ['first', 'second']) assert.ok(Buffer.from(shared.record.data).includes('Test book ' + name));
+});
+
+test('词典读事务中止不启动空白 Flash，也不写回，重试读回原书', async () => {
+  const shared = dictionaryStorage();
+  const original = await gamePage(shared);
+  await original.ui.bootHome();
+  await original.ui.importDictionaryFile(sampleBook('saved'));
+  shared.failRead = true;
+  const tab = await gamePage(shared);
+  assert.equal(await tab.ui.bootHome(), false);
+  assert.match(tab.byId('game-drop-error').textContent, /读取.*失败.*重试/);
+  assert.equal(tab.ui.running, false);
+  tab.ui.handleAutoSave();
+  tab.ui.scheduleNativeSaveIfDirty();
+  await flushPage();
+  assert.equal(shared.writes, 1);
+  assert.equal(await tab.ui.bootHome(), true);
+  assert.equal(tab.byId('game-drop-error').hidden, true);
+  await tab.ui.importDictionaryFile(sampleBook('saved'));
+  assert.match(tab.byId('dictionary-file-status').textContent, /已在词典中/);
+  assert.equal(shared.writes, 1);
+});
+
+test('只有同步镜像时，也拒绝旧标签页覆盖其他页面的更新', async () => {
+  const shared = { home: true, storage: new Map() };
+  const first = await gamePage(shared), stale = await gamePage(shared);
+  await first.ui.bootHome();
+  await stale.ui.bootHome();
+  await first.ui.importDictionaryFile(sampleBook('first'));
+  const mirror = shared.storage.get('sav/native-__home__');
+  assert.ok(mirror);
+  await stale.ui.importDictionaryFile(sampleBook('second'));
+  assert.match(stale.byId('dictionary-file-status').textContent, /其他页面/);
+  assert.equal(shared.storage.get('sav/native-__home__'), mirror);
+  shared.storage.delete('sav/native-__home__'); // 其他页面恢复出厂
+  await first.ui.importDictionaryFile(sampleBook('third'));
+  assert.match(first.byId('dictionary-file-status').textContent, /其他页面/);
+  assert.ok(!shared.storage.has('sav/native-__home__'));
+});
+
+test('从待写入的镜像启动后原页才完成提交，接续的新镜像仍能在下次刷新时恢复', async () => {
+  const shared = dictionaryStorage();
+  const first = await gamePage(shared);
+  await first.ui.bootHome();
+  await first.ui.importDictionaryFile(sampleBook('first'));
+  const committed = shared.record;
+  const key = 'sav/native-__home__';
+  shared.record = undefined;
+  shared.storage.set(key, JSON.stringify({
+    ...committed, version: 1, base: '', data: Buffer.from(committed.data).toString('base64'),
+  }));
+  const second = await gamePage(shared);
+  assert.equal(await second.ui.bootHome(), true);
+  shared.record = committed;
+  shared.storage.delete(key);
+  shared.failWrite = true;
+  await second.ui.importDictionaryFile(sampleBook('second'));
+  assert.ok(shared.storage.has(key));
+  const reopened = await gamePage(shared);
+  assert.equal(await reopened.ui.bootHome(), true);
+  for (const book of ['first', 'second']) {
+    await reopened.ui.importDictionaryFile(sampleBook(book));
+    assert.match(reopened.byId('dictionary-file-status').textContent, /已在词典中/);
+  }
+});
+
+test('陈旧页面在提交前退出留下的较新时间戳不能顶替已提交资料，异常长度不能作为空档启动', async () => {
+  const shared = dictionaryStorage();
+  const first = await gamePage(shared);
+  await first.ui.bootHome();
+  await first.ui.importDictionaryFile(sampleBook('winner'));
+  const record = shared.record;
+  const key = 'sav/native-__home__';
+  shared.storage.set(key, JSON.stringify({
+    version: 1, token: 'old:1', writer: 'old', base: '', sequence: 1, updatedAt: record.updatedAt + 1,
+    data: Buffer.alloc(0x200000).toString('base64'),
+  }));
+  const reloaded = await gamePage(shared);
+  assert.equal(await reloaded.ui.bootHome(), true);
+  await reloaded.ui.importDictionaryFile(sampleBook('winner'));
+  assert.match(reloaded.byId('dictionary-file-status').textContent, /已在词典中/);
+  shared.storage.delete(key);
+  shared.record = { ...record, data: record.data.slice(0, -1) };
+  const damaged = await gamePage(shared);
+  assert.equal(await damaged.ui.bootHome(), false);
+  assert.equal(damaged.ui.running, false);
+  assert.equal(shared.writes, 1);
 });

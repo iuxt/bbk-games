@@ -15,8 +15,8 @@
     <link rel="apple-touch-icon" href="/icons/icon-192.png">
     <link rel="manifest" href="/manifest.webmanifest">
     <link rel="stylesheet" href="../css/portal.css?v=4">
-    <link rel="stylesheet" href="style.css?v=41">
-    <link rel="stylesheet" href="dialog.css?v=8">
+    <link rel="stylesheet" href="style.css?v=42">
+    <link rel="stylesheet" href="dialog.css?v=9">
     <script src="/js/pwa.js" defer></script>
     <script src="../js/game-page.js?v=2"></script>
 </head>
@@ -36,6 +36,7 @@
             <span>朗文4988 · 159×96</span>
         </div>
 
+        <p id="game-drop-error" class="dialog-error" role="alert" hidden></p>
         <div id="game-screen-host">
             <section id="screen-wrapper" class="lcd-panel lcd-panel-screen" aria-label="模拟器画面">
                 <div class="screen-viewport">
@@ -76,11 +77,15 @@
         <p id="device-power-status" class="sr-only" role="status"></p>
 
         <div id="touchpad" aria-label="模拟器虚拟键盘">
-            <div id="dictionary-keys" class="kb-row dictionary-keys" role="group" aria-label="词典功能键" hidden>
-                <button class="btn" type="button" data-device-action="power"><span>开关</span></button>
-                <button class="btn" type="button" data-key="1"><span>目录</span></button>
-                <button class="btn" type="button" data-key="2"><span>双解</span></button>
-                <button class="btn" type="button" data-key="40"><span>中英符</span></button>
+            <div id="dictionary-keys" class="dictionary-keys" role="group" aria-label="词典键盘" hidden>
+                <div class="kb-row dictionary-shortcuts">
+                    <button class="btn" type="button" data-device-action="power"><span>开关</span></button>
+                    <button class="btn" type="button" data-key="1"><span>目录</span></button>
+                    <button class="btn" type="button" data-key="2"><span>双解</span></button>
+                    <button class="btn" type="button" data-key="3"><span>现汉</span></button>
+                    <button class="btn" type="button" data-key="40"><span>中英符</span></button>
+                </div>
+                <div id="dictionary-typing" role="group" aria-label="数字和字母"></div>
             </div>
             <div class="game-keys" role="group" aria-label="方向、翻页与输入键">
                 <div class="kb-row">
@@ -202,8 +207,8 @@
             <footer class="game-picker-actions">
                 <label class="device-button import-button" for="file-input">
                     导入 .gam
+                    <input id="file-input" class="sr-only" type="file" accept=".gam">
                 </label>
-                <input id="file-input" class="sr-only" type="file" accept=".gam">
                 <button id="game-picker-close" class="device-button" type="button">取消</button>
                 <button id="game-picker-use" class="device-button primary-button" type="button" disabled>
                     使用
@@ -236,7 +241,7 @@
                 <button id="save-manager-close" class="device-button" type="button">完成</button>
             </footer>
 
-            <input id="save-input" class="sr-only" type="file" accept=".json,application/json">
+            <input id="save-input" type="file" accept=".json,application/json" hidden>
         </section>
     </div>
 
@@ -246,6 +251,6 @@
 
     <script src="../js/fmj-guide.js?v=1"></script>
     <script src="device-skin.js?v=11"></script>
-    <script src="glue.js?v=45"></script>
+    <script src="glue.js?v=46"></script>
 </body>
 </html>

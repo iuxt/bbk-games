@@ -32,7 +32,7 @@
       /^[A-Za-z0-9+/]+={0,2}$/.test(value);
   }
 
-  // sys_state 结构见 src/web_main.c。web_load 只核对大小，不能在运行实例上试读备份。
+  // sys_state 结构见 src/web_main.c。导入前离线检查，不在运行实例上试读备份。
   function decodeSnapshot(snapshot, size, romFingerprint) {
     if (!snapshot) return null;
     try {
@@ -41,9 +41,11 @@
         snapshot = snapshot.startsWith('{') ? JSON.parse(snapshot) : { data: snapshot };
       }
       if (snapshot.romFingerprint !== undefined && snapshot.romFingerprint !== romFingerprint) return null;
-      if (!isValidBase64(snapshot.data) || snapshot.data.length !== Math.ceil(size / 3) * 4) return null;
+      const legacySize = 0x8000 + 43;
+      if (size !== legacySize && size !== legacySize + 28) return null;
+      if (!isValidBase64(snapshot.data) || snapshot.data.length > Math.ceil(size / 3) * 4) return null;
       const bytes = base64ToBytes(snapshot.data);
-      if (bytes.length !== size || size !== 0x8000 + 43) return null;
+      if (bytes.length !== size && bytes.length !== legacySize) return null;
       if (snapshot.checksum !== undefined && snapshot.checksum !== romStorageId(bytes)) return null;
 
       // 32 KiB RAM、8 字节 CPU（含对齐）、选页寄存器、16 个 12 位页号、Flash 命令与周期。
@@ -54,6 +56,14 @@
         if (state.getUint16(9 + 2 * i, true) > 0xfff) return null;
       }
       if (state.getUint8(41) > 3 || state.getUint8(42) > 5) return null;
+      if (bytes.length > legacySize) {
+        // 新版尾部保存 5 个硬件计数器、CPU 剩余周期和定时器相位。
+        const clock = new DataView(bytes.buffer, bytes.byteOffset + legacySize);
+        for (let i = 0; i < 4; i++) if (clock.getUint32(i * 4, true) > 0xff) return null;
+        const cycles = clock.getInt32(20, true); // 指令块跨帧时，下帧需扣除超出的周期。
+        if (clock.getUint32(16, true) > 0xfff || cycles < -Math.floor(4000000 / 60) || cycles > 400 ||
+            clock.getUint32(24, true) >= 400) return null;
+      }
       return bytes;
     } catch (err) {
       return null;
@@ -326,13 +336,37 @@
   const NATIVE_SAVE_DB = 'bbk-eebbk-saves';
   const NATIVE_SAVE_STORE = 'native-save-ram';
 
+  function nativeSaveVersion(record) {
+    if (!record) return '';
+    return record.token || 'legacy:' + (record.updatedAt || 0) + ':' + (record.sequence || 0);
+  }
+
+  function matchesNativeSave(record, guard) {
+    const version = nativeSaveVersion(record);
+    // 读到待提交的镜像后，原页面可以恰好提交了这个已装入的版本。
+    return version === guard.committed || version === guard.loadedMirror;
+  }
+
   /* 词典系统的原生 Flash 存档有两份：IndexedDB 主存 + localStorage 同步镜像，
      restoreNativeSave 取较新者，因此必须两处都删。只删 __home__ 这一条记录，
      其他游戏按各自 romId 隔离，不受影响。返回 Promise<boolean>：
      true 表示删除完成（或本来就没有记录可删）。 */
-  function deleteHomeNativeSave(indexedDBLike, storageLike) {
-    try { storageLike.removeItem(nativeSaveKey(HOME_ROM_ID)); } catch (e) {}
-    if (!indexedDBLike) return Promise.resolve(true);
+  function deleteHomeNativeSave(indexedDBLike, storageLike, guard) {
+    const key = nativeSaveKey(HOME_ROM_ID);
+    function checkMirror(remove) {
+      try {
+        if (guard) {
+          const pending = JSON.parse(storageLike.getItem(key) ?? 'null');
+          if (guard.conflict || ((pending || !indexedDBLike) && nativeSaveVersion(pending) !== guard.mirror)) {
+            guard.conflict = true;
+            return false;
+          }
+        }
+        if (remove) storageLike.removeItem(key);
+        return true;
+      } catch (e) { return false; }
+    }
+    if (!indexedDBLike) return Promise.resolve(checkMirror(true));
     return new Promise(function (resolve) {
       let req;
       try {
@@ -352,13 +386,24 @@
         const db = req.result;
         const finish = function (ok) {
           try { db.close(); } catch (e) {}
-          resolve(ok);
+          // 删除事务失败时保留唯一可能的恢复副本。
+          resolve(ok && checkMirror(true));
         };
         if (!db.objectStoreNames.contains(NATIVE_SAVE_STORE)) return finish(true);
         try {
           const tx = db.transaction(NATIVE_SAVE_STORE, 'readwrite');
-          tx.objectStore(NATIVE_SAVE_STORE).delete(HOME_ROM_ID);
-          tx.oncomplete = function () { finish(true); };
+          const store = tx.objectStore(NATIVE_SAVE_STORE);
+          if (guard) {
+            const read = store.get(HOME_ROM_ID);
+            read.onsuccess = function () {
+              if (!matchesNativeSave(read.result, guard) || !checkMirror(false)) {
+                guard.conflict = true;
+                return;
+              }
+              store.delete(HOME_ROM_ID);
+            };
+          } else store.delete(HOME_ROM_ID);
+          tx.oncomplete = function () { finish(!guard?.conflict); };
           tx.onerror = function () { finish(false); };
           tx.onabort = function () { finish(false); };
         } catch (e) {
@@ -366,7 +411,11 @@
         }
       };
       req.onerror = function () { resolve(false); };
-      req.onblocked = function () { resolve(false); };
+      req.onblocked = function () {
+        // 用户可能已继续使用设备，迟到的打开请求不能再删除资料。
+        req.onsuccess = function () { req.result.close(); };
+        resolve(false);
+      };
     });
   }
 
@@ -533,6 +582,7 @@
   const gameList         = document.getElementById('game-list');
   const gameCount        = document.getElementById('game-count');
   const gamePickerError  = document.getElementById('game-picker-error');
+  const gameDropError    = document.getElementById('game-drop-error');
   const gamePickerBusy   = document.getElementById('game-picker-busy');
   const gamePickerSearch = document.getElementById('game-picker-search');
   const fileInput        = document.getElementById('file-input');
@@ -549,6 +599,7 @@
   const dictRow          = document.getElementById('dict-row');
   const dictionarySpeakKey = document.getElementById('dictionary-speak');
   const dictionaryKeys = document.getElementById('dictionary-keys');
+  const dictionaryTyping = document.getElementById('dictionary-typing');
   const touchShift = document.getElementById('touch-shift');
   const dictionaryFileButton = document.getElementById('dictionary-import');
   const dictionaryFileInput = document.getElementById('dictionary-file');
@@ -600,7 +651,8 @@
      每个 ROM 在 IndexedDB 中只有一份，由游戏自身决定内部槽位。
      库名/表名 NATIVE_SAVE_DB / NATIVE_SAVE_STORE 定义在上方纯函数区。 */
   let nativeSaveDbPromise = null;
-  let nativeSaveStorageDisabled = false;
+  // 每次装入一份 Flash 都有独立的写入者和版本。延迟提交只更新自己的会话。
+  let nativeSaveGuard = null;
   let nativeSaveRomId = '';
   let nativeSaveSession = 0;
   let nativeSavePersistedRevision = 0;
@@ -632,12 +684,7 @@
 
   /* ---------- IndexedDB native save helpers ---------- */
   function openNativeSaveDb() {
-    if (nativeSaveStorageDisabled) return Promise.reject(new Error('IndexedDB 不可用'));
     if (nativeSaveDbPromise) return nativeSaveDbPromise;
-    if (!global.indexedDB) {
-      nativeSaveStorageDisabled = true;
-      return Promise.reject(new Error('浏览器不支持 IndexedDB'));
-    }
     nativeSaveDbPromise = new Promise(function (resolve, reject) {
       const req = global.indexedDB.open(NATIVE_SAVE_DB, 1);
       req.onupgradeneeded = function () {
@@ -646,12 +693,19 @@
           db.createObjectStore(NATIVE_SAVE_STORE, { keyPath: 'romId' });
         }
       };
-      req.onsuccess = function () { resolve(req.result); };
+      req.onsuccess = function () {
+        const db = req.result;
+        db.onclose = function () { nativeSaveDbPromise = null; };
+        db.onversionchange = function () { db.close(); nativeSaveDbPromise = null; };
+        resolve(db);
+      };
       req.onerror = function () { reject(req.error || new Error('存档数据库打开失败')); };
-      req.onblocked = function () { reject(new Error('存档数据库升级被阻止')); };
+      req.onblocked = function () {
+        req.onsuccess = function () { req.result.close(); };
+        reject(new Error('存档数据库升级被阻止'));
+      };
     }).catch(function (err) {
       nativeSaveDbPromise = null;
-      nativeSaveStorageDisabled = true;
       console.warn('Native save storage unavailable:', err);
       throw err;
     });
@@ -659,34 +713,45 @@
   }
 
   function readNativeSaveRecord(romId) {
-    if (!romId || nativeSaveStorageDisabled) return Promise.resolve(null);
+    // 没有 IndexedDB 的环境沿用同步镜像。已支持但打开或读取失败时，
+    // 不可把失败当作「首次开机」，否则下一帧会把出厂 Flash 写回原记录。
+    if (!global.indexedDB) return Promise.resolve(null);
     return openNativeSaveDb().then(function (db) {
       return new Promise(function (resolve, reject) {
         const tx = db.transaction(NATIVE_SAVE_STORE, 'readonly');
         const req = tx.objectStore(NATIVE_SAVE_STORE).get(romId);
-        req.onsuccess = function () { resolve(req.result || null); };
+        tx.oncomplete = function () { resolve(req.result || null); };
+        tx.onabort = function () { reject(tx.error || new Error('读取原生存档已取消')); };
         req.onerror = function () { reject(req.error || new Error('读取原生存档失败')); };
       });
-    }).catch(function (err) {
-      console.warn('Native save read failed:', err);
-      return null;
     });
   }
 
-  function writeNativeSaveRecord(romId, bytes, updatedAt, sequence) {
-    if (!romId || nativeSaveStorageDisabled) return Promise.resolve(false);
+  function writeNativeSaveRecord(romId, bytes, updatedAt, sequence, guard, token) {
+    if (!global.indexedDB || guard.conflict) return Promise.resolve(false);
     // captureNativeSave 已从 WASM 复制出独立快照，只有子视图需要再截取。
     const data = bytes.byteLength === bytes.buffer.byteLength
       ? bytes.buffer : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
     return openNativeSaveDb().then(function (db) {
       return new Promise(function (resolve, reject) {
         const tx = db.transaction(NATIVE_SAVE_STORE, 'readwrite');
-        tx.objectStore(NATIVE_SAVE_STORE).put({
-          romId: romId,
-          data: data,
-          updatedAt, sequence
-        });
-        tx.oncomplete = function () { resolve(true); };
+        const store = tx.objectStore(NATIVE_SAVE_STORE);
+        // 比较和写入必须在同一读写事务中进行，另一标签页不能插入一次提交。
+        const req = store.get(romId);
+        req.onsuccess = function () {
+          if (!matchesNativeSave(req.result, guard)) {
+            guard.conflict = true;
+            return;
+          }
+          store.put({ romId, data, updatedAt, sequence, token, writer: guard.writer });
+        };
+        tx.oncomplete = function () {
+          if (!guard.conflict) {
+            guard.committed = token;
+            guard.loadedMirror = undefined;
+          }
+          resolve(!guard.conflict);
+        };
         tx.onerror = function () { reject(tx.error || new Error('写入原生存档失败')); };
         tx.onabort = function () { reject(tx.error || new Error('写入原生存档已取消')); };
       });
@@ -700,31 +765,32 @@
      browsers disable IndexedDB entirely. Keep a synchronous per-ROM mirror so a game save
      is durable before the next frame/pagehide returns. IndexedDB remains the binary copy. */
   function readNativeSaveFallback(romId) {
-    if (!romId) return null;
-    try {
-      const record = JSON.parse(readLS(BBK.nativeSaveKey(romId)) || 'null');
-      if (!record || record.version !== 1 || !BBK.isValidBase64(record.data)) return null;
-      return {
-        romId: romId,
-        data: record.data,
-        updatedAt: Number(record.updatedAt) || 0,
-        sequence: Number(record.sequence) || 0
-      };
-    } catch (err) {
-      return null;
-    }
+    const raw = localStorage.getItem(BBK.nativeSaveKey(romId));
+    if (raw == null) return null;
+    const record = JSON.parse(raw);
+    if (record?.version !== 1 || !BBK.isValidBase64(record.data)) throw new Error('同步镜像格式无效');
+    return record;
   }
 
-  function writeNativeSaveFallback(romId, bytes, updatedAt, sequence, token) {
-    if (!romId) return false;
+  function writeNativeSaveFallback(romId, bytes, updatedAt, sequence, token, guard) {
     try {
+      // 不覆盖其他页面尚未提交或仅保存在 localStorage 的进度。
+      const pending = readNativeSaveFallback(romId);
+      if ((pending || !global.indexedDB) && nativeSaveVersion(pending) !== guard.mirror) {
+        guard.conflict = true;
+        return false;
+      }
       localStorage.setItem(BBK.nativeSaveKey(romId), JSON.stringify({
         version: 1,
         updatedAt: updatedAt,
         sequence,
         token: token,
+        writer: guard.writer,
+        base: guard.committed,
+        loadedMirror: guard.loadedMirror,
         data: BBK.bytesToBase64(bytes)
       }));
+      guard.mirror = token;
       return true;
     } catch (err) {
       console.warn('Native save local mirror failed:', err);
@@ -744,7 +810,9 @@
   }
 
   function setCurrentRom(id, name) {
+    gameDropError.hidden = true;
     currentRom = { id: id || '', name: name || '电子词典模拟器' };
+    pendingScreenPreview = '';
     writeLS('currentRomId', currentRom.id);
     writeLS('currentRomName', currentRom.name);
     currentGameName.textContent = currentRom.name;
@@ -757,15 +825,32 @@
     resetGameBtn.textContent = dictionarySystem ? '恢复出厂' : '重置游戏';
     resetGameBtn.title = dictionarySystem
       ? '删除电子词典系统在浏览器中的数据并恢复出厂状态（不影响其他游戏存档）'
-      : '清除自动续玩的运行进度并冷启动当前游戏';
-    resetGameBtn.disabled = dictionarySystem ? false : !BBK.shouldAutosave(currentRom.id);
+      : '重新启动当前游戏，保留游戏内存档和三个存档槽';
+    resetGameBtn.disabled = dictionarySystem ? false : !currentRomData;
     syncTouchpadMode();
     syncInterfaceMode();
+  }
+
+  /* 简化界面也能查词、选字。复用实体键盘映射和触屏事件委托。 */
+  function mountDictionaryTyping() {
+    for (const labels of ['1234567890', 'QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM']) {
+      const row = document.createElement('div');
+      for (const label of labels) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn';
+        button.dataset.key = String(letterKey(label));
+        button.textContent = label;
+        row.appendChild(button);
+      }
+      dictionaryTyping.appendChild(row);
+    }
   }
 
   /* 根据词典 / 游戏模式切换触屏按键。 */
   function syncTouchpadMode() {
     const dictMode = BBK.isDictionarySystem(currentRom.id);
+    if (dictMode && !dictionaryTyping.childElementCount) mountDictionaryTyping();
     if (dictRow) dictRow.hidden = !dictMode;
     dictionarySpeakKey.hidden = !dictMode;
     dictionaryKeys.hidden = !dictMode;
@@ -783,9 +868,9 @@
   }
 
   /* ---------- Picker error / busy ---------- */
-  function setPickerError(msg) {
-    gamePickerError.textContent = msg || '';
-    gamePickerError.hidden = !msg;
+  function setGameError(msg, target = gamePickerError) {
+    target.textContent = msg || '';
+    target.hidden = !msg;
   }
   function setPickerBusy(busy, msg) {
     gamePickerBusy.querySelector('span').textContent = msg || '游戏载入中…';
@@ -866,12 +951,10 @@
   }
 
   function loadCatalog() {
-    fetch('roms/catalog.json')
+    return fetch('roms/catalog.json')
       .then(function (r) { if (!r.ok) throw new Error('目录读取失败'); return r.json(); })
       .then(function (games) {
         picker.games = BBK.buildPickerGames(games);
-        picker.query = '';
-        if (gamePickerSearch) gamePickerSearch.value = '';
         picker.selectedId = currentRom.id && picker.games.some(function (g) { return g.id === currentRom.id; })
           ? currentRom.id : '';
         if (!gamePicker.hidden) applyFilter();
@@ -889,7 +972,7 @@
     if (runtimeScriptPromise) return runtimeScriptPromise;
     runtimeScriptPromise = new Promise(function (resolve, reject) {
       const script = document.createElement('script');
-      script.src = 'gam4988.js?v=14';
+      script.src = 'gam4988.js?v=15';
       script.async = true;
       script.onload = function () { resolve(); };
       script.onerror = function () { reject(new Error('模拟器核心下载失败')); };
@@ -920,7 +1003,7 @@
       .then(function () {
         return global.Gam4988Module({
           locateFile: function (path) {
-            return path === 'gam4988.wasm' ? 'gam4988.wasm?v=14' : path;
+            return path === 'gam4988.wasm' ? 'gam4988.wasm?v=15' : path;
           },
           onDictionarySpeech: speakDictionaryWord,
           onSpeaker: playSpeakerNotes,
@@ -987,7 +1070,7 @@
 
   function autosaveCurrent() {
     flushRecoveryCheckpoints();
-    if (!BBK.shouldAutosave(currentRom.id)) return;  // home / local / 空 都不持久化
+    if (nativeSaveGuard?.conflict || !BBK.shouldAutosave(currentRom.id)) return;
     const cap = captureStateBytes();
     if (!cap) return;
     const key = BBK.autosaveKey(currentRom.id);
@@ -1007,7 +1090,7 @@
     recoveryWriteTimer = null;
     const pending = pendingRecoveryCheckpoints;
     pendingRecoveryCheckpoints = [];
-    if (!pending.length) return;
+    if (!pending.length || nativeSaveGuard?.conflict) return;
     const romId = pending[0].romId;
     const key = BBK.recoveryCheckpointKey(romId);
     let previous = readLS(key);
@@ -1023,7 +1106,7 @@
   }
 
   function checkpointBeforeInput() {
-    if (!recoveryCheckpointReady || !BBK.shouldAutosave(currentRom.id)) return;
+    if (!recoveryCheckpointReady || nativeSaveGuard?.conflict || !BBK.shouldAutosave(currentRom.id)) return;
     const cap = captureStateBytes();
     if (!cap) return;
     const latest = pendingRecoveryCheckpoints[pendingRecoveryCheckpoints.length - 1];
@@ -1054,27 +1137,33 @@
   }
 
   function resetCurrentGame() {
-    if (!BBK.shouldAutosave(currentRom.id) || !currentRomData) return;
-    if (!global.confirm('重置当前游戏？\n\n将清除自动续玩的运行进度并重新启动游戏；游戏内存档和“存档管理”中的三个槽位会保留。')) return;
+    if (!currentRomData || exited || suppressSnapshotAutosave || nativeSaveGuard?.conflict) return;
+    if (!global.confirm('重置当前游戏？\n\n将丢弃未保存的进度并重新启动游戏。游戏内存档和“存档管理”中的三个槽位会保留。')) return;
     /* 重置期间禁止可见性变化把旧运行状态重新写回；直接复用内存中的 ROM
        重新初始化当前游戏，不刷新页面，也不重新请求 ROM / wasm / 固件。 */
     suppressSnapshotAutosave = true;
     clearPressedKeys();
-    clearResumeSnapshots(currentRom.id);
     resetGameBtn.disabled = true;
     loadGame(currentRomData, currentRom.name, currentRom.id)
+      .then(function (loaded) {
+        // 只有在重新加载成功后才能删除旧进度。本地导入的 ROM 不做自动续玩。
+        if (loaded && BBK.shouldAutosave(currentRom.id)) {
+          clearResumeSnapshots(currentRom.id);
+          recoveryNeedsInitialCheckpoint = true;
+        }
+      })
       .catch(function (err) {
         console.warn('reset game failed:', err);
-        fatalError('重置失败', (err && err.message) ? err.message : String(err));
+        global.alert('重置失败：' + (err?.message || String(err)));
       })
       .finally(function () {
         suppressSnapshotAutosave = false;
-        resetGameBtn.disabled = !BBK.shouldAutosave(currentRom.id) || !currentRomData;
+        resetGameBtn.disabled = exited || !currentRomData || !!nativeSaveGuard?.conflict;
       });
   }
 
   function restoreFactory() {
-    if (!BBK.isDictionarySystem(currentRom.id)) return;
+    if (!gameLoaded || !BBK.isDictionarySystem(nativeSaveRomId) || nativeSaveGuard?.conflict) return;
     if (!global.confirm('恢复出厂设置？\n\n' +
         '将删除电子词典系统保存在浏览器里的全部数据（系统设置、后期加入的文件等），重新开机后回到出厂状态，内置游戏与下载文件恢复初始状态。\n' +
         '其他游戏的存档不受影响。')) return;
@@ -1085,12 +1174,16 @@
     /* 等可能仍在飞行中的 IndexedDB 写入落定，再删除 __home__ 的两处存档记录并重载。 */
     nativeSaveWriteChain = nativeSaveWriteChain
       .catch(function () {})
-      .then(function () { return BBK.deleteHomeNativeSave(global.indexedDB, global.localStorage); })
+      .then(function () {
+        return !nativeSaveGuard.conflict && BBK.deleteHomeNativeSave(global.indexedDB, global.localStorage, nativeSaveGuard);
+      })
+      .catch(function () { return false; })
       .then(function (ok) {
         if (!ok) {
           nativeSaveResetPending = false;
-          resetGameBtn.disabled = false;
-          global.alert('恢复出厂失败：本地存档删除未完成，请重试。');
+          if (nativeSaveGuard.conflict) reportNativeSaveConflict();
+          else resetGameBtn.disabled = false;
+          global.alert(nativeSaveGuard.conflict ? SAVE_CONFLICT : '恢复出厂失败：本地存档删除未完成，请重试。');
           return;
         }
         removeLS(DICTIONARY_CLOCK_KEY);
@@ -1261,7 +1354,8 @@
         .replace(/[\x00-\x20\x7f]+/g, ' ').replace(/\s+([.,!?;:])/g, '$1').replace(/\.{2,}/g, '.').trim()
       : passage ? raw.replace(/[\x00-\x09\x0b-\x0c\x0e-\x20\ufffd]+/g, ' ').trim()
         : raw.split(',')[0].replace(/=|^[*#]|\d+$/g, '').trim();
-    if (!(passage ? /\p{L}/u : dialogue ? /^[A-Za-z0-9][ -~]*$/ : /^[A-Za-z][A-Za-z .'-]*$/).test(word)) return;
+    // 朗文一万 includes headwords such as "911 candidate".
+    if (!(passage ? /\p{L}/u : dialogue ? /^[A-Za-z0-9][ -~]*$/ : /^[A-Za-z0-9][A-Za-z0-9 .'-]*$/).test(word)) return;
 
     // Keep long articles in short utterances and split at a word or punctuation when possible.
     const chunks = passage
@@ -1330,8 +1424,13 @@
     // autosave-reload：运行游戏中切换回词典
     setPickerBusy(true, '切换中…');
     autosaveCurrent();
-    persistNativeSave().then(function () {
+    persistNativeSave().then(function (saved) {
       if (request !== picker.request) return;
+      if (saved === false) {
+        setPickerBusy(false);
+        setGameError(nativeSaveGuard?.conflict ? SAVE_CONFLICT : '当前资料尚未保存，请稍后再试。');
+        return;
+      }
       setCurrentRom(BBK.HOME_ROM_ID, BBK.HOME_ROM.name);
       location.reload();
     });
@@ -1350,7 +1449,7 @@
       location.reload();
       return;
     }
-    setPickerError('');
+    setGameError('');
     setPickerBusy(true, '游戏载入中…');
     gamePickerUse.disabled = true;
 
@@ -1368,11 +1467,11 @@
         setPickerBusy(false);
         closePicker();
       })
-      .catch(function () {
+      .catch(function (err) {
         if (request !== picker.request) return;
         setPickerBusy(false);
         updateSelection();
-        setPickerError('游戏载入失败，请检查网络后重试。');
+        setGameError(err.message || '游戏载入失败，请检查网络后重试。');
       });
   }
 
@@ -1388,12 +1487,13 @@
   function openPicker() {
     pauseEmulator();
     setPickerBusy(false);
-    setPickerError('');
+    setGameError('');
+    composing = false;
+    picker.query = '';
+    if (gamePickerSearch) gamePickerSearch.value = '';
     if (picker.games.length) {
       picker.selectedId = picker.games.some(function (g) { return g.id === currentRom.id; })
         ? currentRom.id : '';
-      picker.query = '';
-      if (gamePickerSearch) gamePickerSearch.value = '';
       applyFilter();
     }
     picker.opener = document.activeElement;
@@ -1412,11 +1512,6 @@
     if (picker.opener && picker.opener.focus) picker.opener.focus();
     navigatingPageControls = false;
     resumeEmulator();
-  }
-
-  function isMappedGameKey(event) {
-    const k = event && (event.keyCode || event.which);
-    return k === 13 || k === 27 || k === 32 || k === 37 || k === 38 || k === 39 || k === 40;
   }
 
   /* ---------- Save manager: status messages ---------- */
@@ -1512,8 +1607,11 @@
   }
 
   /* ---------- Save manager: slot actions ---------- */
+  // 读档时画布仍停在读档前。首次重绘前使用原槽截图，无图时留空。
+  let pendingScreenPreview = '';
   function captureScreenPreview() {
     if (!started || exited || !canvas.width || !canvas.height) return '';
+    if (pendingScreenPreview !== null) return pendingScreenPreview;
     try {
       const screenshot = canvas.toDataURL('image/png');
       return BBK.isValidScreenshotDataUrl(screenshot) ? screenshot : '';
@@ -1526,9 +1624,8 @@
   function saveToSlot(slot) {
     const cap = captureState();
     if (!cap) { setSaveMsg('error', '没有可保存的游戏进度。'); return; }
-    if (readSlot(slot) && !confirm('覆盖存档槽 ' + (slot + 1) + ' 的现有存档？')) return;
     try {
-      writeSlot(slot, cap.b64, String(Date.now()), captureScreenPreview());
+      if (!writeSlot(slot, cap.b64, captureScreenPreview())) return;
       renderSaveSlots();
       setSaveMsg('status', '当前进度已保存到槽位 ' + (slot + 1) + '。');
     } catch (err) {
@@ -1540,6 +1637,7 @@
     const b64 = readSlot(slot);
     if (!b64) return;
     if (restoreState(b64)) {
+      pendingScreenPreview = readSlotScreenshot(slot);
       setSaveMsg('status', '已读取槽位 ' + (slot + 1) + ' 的存档。');
     } else {
       setSaveMsg('error', '读取失败：设备未运行或存档数据损坏。');
@@ -1596,12 +1694,7 @@
       if (!Module || !gameLoaded || !BBK.decodeSnapshot(parsed.payload, Module._web_save_size(), currentRomFingerprint)) {
         throw new Error('备份数据损坏或与当前游戏版本不匹配，原存档已保留。');
       }
-      writeSlot(
-        target.slot,
-        parsed.payload.data,
-        String(Date.now()),
-        parsed.payload.screenshot || ''
-      );
+      if (!writeSlot(target.slot, parsed.payload.data, parsed.payload.screenshot || '', true)) return;
       renderSaveSlots();
       setSaveMsg('status', '备份已导入到槽位 ' + (target.slot + 1) + '。');
     }).catch(function (e) {
@@ -1650,6 +1743,7 @@
       );
     }
     ctx.putImageData(screenImg, 0, 0);
+    pendingScreenPreview = null;
   }
 
   function dialogIsOpen() {
@@ -1727,7 +1821,8 @@
   }
 
   function saveDictionaryClock() {
-    if (!dictionaryClockReady || nativeSaveResetPending || !BBK.isDictionarySystem(nativeSaveRomId)) return;
+    if (!dictionaryClockReady || nativeSaveResetPending || nativeSaveGuard?.conflict ||
+        !BBK.isDictionarySystem(nativeSaveRomId)) return;
     const now = Date.now();
     advanceDictionaryClock(now);
     const offset = dictionaryClockOffset(now);
@@ -1791,7 +1886,7 @@
 
   function resetDevice() {
     if (dialogIsOpen()) return;
-    if (BBK.shouldAutosave(currentRom.id)) {
+    if (BBK.saveManagerEnabledFor(currentRom.id)) {
       resetCurrentGame();
     } else if (global.confirm('重新启动电子词典？')) {
       location.reload();
@@ -1897,6 +1992,8 @@
   function persistNativeSave() {
     /* 恢复出厂流程进行中（或已完成待刷新）：不再把内存中的 Flash 写回存储。 */
     if (nativeSaveResetPending) return nativeSaveWriteChain;
+    const guard = nativeSaveGuard;
+    if (guard?.conflict) return Promise.resolve(false);
     const cap = captureNativeSave();
     if (!cap) return nativeSaveWriteChain;
     const updatedAt = Date.now();
@@ -1905,15 +2002,18 @@
     // 写入期间跳过同一会话的同一版 Flash，不在重试记录中保留 2 MiB 的快照。
     const attempt = { session: cap.session, revision: cap.revision, retryAt: Infinity };
     nativeSaveAttempt = attempt;
-    const mirrorToken = updatedAt + ':' + cap.session + ':' + cap.revision + ':' + sequence;
-    const mirrored = writeNativeSaveFallback(cap.romId, cap.bytes, updatedAt, sequence, mirrorToken);
-    if (mirrored && nativeSaveRomId === cap.romId && nativeSaveSession === cap.session) {
-      nativeSavePersistedRevision = cap.revision;
-    }
+    const mirrorToken = guard.writer + ':' + sequence;
+    const mirrored = writeNativeSaveFallback(cap.romId, cap.bytes, updatedAt, sequence, mirrorToken, guard);
+    if (mirrored) nativeSavePersistedRevision = cap.revision;
     nativeSaveWriteChain = nativeSaveWriteChain
       .catch(function () {})
-      .then(function () { return writeNativeSaveRecord(cap.romId, cap.bytes, updatedAt, sequence); })
+      .then(function () { return writeNativeSaveRecord(cap.romId, cap.bytes, updatedAt, sequence, guard, mirrorToken); })
       .then(function (written) {
+        if (mirrored && (written || guard.conflict)) removeNativeSaveFallback(cap.romId, mirrorToken);
+        if (guard.conflict) {
+          if (guard === nativeSaveGuard) reportNativeSaveConflict();
+          return false;
+        }
         if (nativeSaveAttempt === attempt && nativeSaveSession === cap.session) {
           if (written || mirrored) {
             nativeSavePersistedRevision = cap.revision;
@@ -1923,14 +2023,13 @@
             attempt.retryAt = Date.now() + 5000;
           }
         }
-        if (written && mirrored) removeNativeSaveFallback(cap.romId, mirrorToken);
         return written || mirrored;
       });
     return nativeSaveWriteChain;
   }
 
   function scheduleNativeSaveIfDirty() {
-    if (exited || !gameLoaded || !Module || !nativeSaveRomId) return;
+    if (exited || !gameLoaded || !Module || !nativeSaveRomId || nativeSaveGuard?.conflict) return;
     const revision = Module._web_save_ram_revision() >>> 0;
     if (revision === nativeSavePersistedRevision) return;
     if (nativeSaveAttempt?.session === nativeSaveSession && nativeSaveAttempt.revision === revision &&
@@ -1938,32 +2037,64 @@
     persistNativeSave();
   }
 
-  function readNativeSave(romId) {
+  const SAVE_CONFLICT = '其他页面已更新资料，本页已停止保存。请刷新后再操作。';
+
+  function reportNativeSaveConflict() {
+    setGameError(SAVE_CONFLICT, gameDropError);
+    resetGameBtn.disabled = true;
+    if (BBK.isDictionarySystem(nativeSaveRomId)) {
+      setGameError(SAVE_CONFLICT, dictionaryFileStatus);
+      dictionaryFileButton.disabled = true;
+    }
+  }
+
+  function readNativeSave(romId, expected = BBK.isDictionarySystem(romId) ? 0x200000 : 0x14000) {
     return nativeSaveWriteChain.catch(function () {}).then(function () {
       return readNativeSaveRecord(romId);
     }).then(function (indexedRecord) {
       const fallback = readNativeSaveFallback(romId);
-      if (!fallback) return indexedRecord;
-      const time = indexedRecord?.updatedAt || 0;
-      if (!indexedRecord || fallback.updatedAt > time ||
-          (fallback.updatedAt === time && fallback.sequence >= (indexedRecord.sequence || 0))) return fallback;
-      return indexedRecord;
+      const guard = {
+        writer: Date.now() + '-' + Math.random().toString(36).slice(2),
+        committed: nativeSaveVersion(indexedRecord),
+        mirror: nativeSaveVersion(fallback),
+        conflict: false
+      };
+      let record = indexedRecord;
+      if (fallback) {
+        // 若页面在事务完成前关闭，镜像只能接续它读过的版本或本页在排队时
+        // 刚提交的中间版本。其他页面的陈旧镜像不能凭较新的时间戳胜出。
+        const time = indexedRecord?.updatedAt || 0;
+        const newer = fallback.base === undefined
+          ? !indexedRecord || fallback.updatedAt > time ||
+            (fallback.updatedAt === time && fallback.sequence >= (indexedRecord.sequence || 0))
+          : fallback.base === guard.committed || fallback.loadedMirror === guard.committed ||
+            (fallback.writer === indexedRecord?.writer && fallback.sequence > indexedRecord?.sequence);
+        if (!global.indexedDB || newer) {
+          record = fallback;
+          guard.loadedMirror = fallback.token;
+          if (!global.indexedDB && fallback.base) guard.committed = fallback.base;
+        }
+      }
+      // 在切换 ROM、改动当前设备前检查长度，损坏的记录也不能当作空档。
+      const bytes = !record ? null : typeof record.data === 'string'
+        ? BBK.base64ToBytes(record.data) : new Uint8Array(record.data);
+      if (bytes && bytes.length !== expected) throw new Error('原生存档长度异常');
+      return { romId, bytes, guard };
+    }).catch(function (err) {
+      console.warn('Native save read failed:', err);
+      throw new Error('读取本地资料失败，已保留原有资料。请重试。');
     });
   }
 
   function restoreNativeSave(record) {
-    if (!record || record.romId !== nativeSaveRomId) return;
-    const bytes = typeof record.data === 'string'
-      ? BBK.base64ToBytes(record.data) : new Uint8Array(record.data);
-    const expected = Module._web_save_ram_size();
-    if (bytes.byteLength !== expected) {
-      console.warn('Ignored native save with unexpected size:', bytes.byteLength, 'expected', expected);
-      return;
-    }
-    const ptr = Module._malloc(expected);
+    nativeSaveGuard = record?.guard;
+    if (!record?.bytes || record.romId !== nativeSaveRomId) return;
+    const bytes = record.bytes;
+    const ptr = Module._malloc(bytes.length);
     try {
       Module.HEAPU8.set(bytes, ptr);
-      if (Module._web_load_save_ram(ptr, expected)) nativeSavePersistedRevision = 0;
+      if (!Module._web_load_save_ram(ptr, bytes.length)) throw new Error('恢复本地资料失败。');
+      nativeSavePersistedRevision = 0;
     } finally {
       Module._free(ptr);
     }
@@ -1983,6 +2114,11 @@
       gameLoaded = true;
       startEmulator();
       return true;
+    }).catch(function (err) {
+      if (request !== picker.request) return false;
+      setGameError(err.message, request.fromPicker ? gamePickerError : gameDropError);
+      if (request.fromPicker) setPickerBusy(false);
+      return false;
     });
   }
 
@@ -1994,12 +2130,15 @@
     saveDictionaryClock();
 
     // 完成所有异步 I/O 后再替换核心，避免关闭选择器或切换选择后旧请求仍篡改当前游戏。
-    return persistNativeSave().then(function () {
-      if (request === picker.request) return readNativeSave(romId);
+    return persistNativeSave().then(function (saved) {
+      if (request !== picker.request) return;
+      if (saved === false) throw new Error(nativeSaveGuard?.conflict ? SAVE_CONFLICT : '当前资料尚未保存，请稍后再试。');
+      return readNativeSave(romId);
     }).then(function (record) {
       if (request !== picker.request || exited) return false;
       const size = data.byteLength;
       const ptr = Module._malloc(size);
+      if (!ptr) throw new Error('载入游戏时内存不足。');
       let loaded = false;
       try {
         Module.HEAPU8.set(new Uint8Array(data), ptr);
@@ -2007,10 +2146,7 @@
       } finally {
         Module._free(ptr);
       }
-      if (!loaded) {
-        resumeEmulator();
-        throw new Error('ROM 文件无效或格式不受支持');
-      }
+      if (!loaded) throw new Error('ROM 文件无效或格式不受支持');
 
       currentRomData = data.slice(0);
       currentRomFingerprint = BBK.romStorageId(new Uint8Array(data));
@@ -2028,6 +2164,9 @@
       resumeEmulator();
       console.log('Loaded game:', name, '(' + (size / 1024).toFixed(1) + ' KB)');
       return true;
+    }).catch(function (err) {
+      if (request === picker.request) resumeEmulator();
+      throw err;
     });
   }
 
@@ -2063,26 +2202,36 @@
   function readSlot(slot) {
     return currentRom.id ? readLS(BBK.slotKey(currentRom.id, slot)) : '';
   }
-  function writeSlot(slot, b64, ts, screenshot) {
+  function writeSlot(slot, b64, screenshot, imported = false) {
     const key = BBK.slotKey(currentRom.id, slot);
     const keys = [key, key + '.ts', BBK.slotScreenshotKey(currentRom.id, slot)];
-    const values = [b64, ts, BBK.isValidScreenshotDataUrl(screenshot) ? screenshot : null];
+    // 列表读取失败可以暂时留空，覆盖前必须确认实际内容，不能把读取失败当作空槽。
     let previous;
     try {
       previous = keys.map(function (k) { return localStorage.getItem(k); });
+    } catch (err) {
+      throw new Error('无法读取原存档，已停止写入。请重试。');
+    }
+    if (previous[0]) {
+      const prefix = imported ? '用导入的备份覆盖' : '覆盖';
+      if (!confirm(prefix + '存档槽 ' + (slot + 1) + ' 的现有存档？')) return false;
+      if (keys.some((k, i) => localStorage.getItem(k) !== previous[i]))
+        throw new Error('确认期间存档槽已更新，已停止写入。请重新查看存档。');
+    }
+    const values = [b64, String(Date.now()), BBK.isValidScreenshotDataUrl(screenshot) ? screenshot : null];
+    try {
       keys.forEach(function (k, i) {
         if (values[i] === null) localStorage.removeItem(k);
         else localStorage.setItem(k, values[i]);
       });
+      return true;
     } catch (err) {
-      if (previous) {
-        try {
-          keys.forEach(function (k) { localStorage.removeItem(k); });
-          keys.forEach(function (k, i) {
-            if (previous[i] !== null) localStorage.setItem(k, previous[i]);
-          });
-        } catch (rollbackError) { console.warn('存档回滚失败:', rollbackError); }
-      }
+      try {
+        keys.forEach(function (k) { localStorage.removeItem(k); });
+        keys.forEach(function (k, i) {
+          if (previous[i] !== null) localStorage.setItem(k, previous[i]);
+        });
+      } catch (rollbackError) { console.warn('存档回滚失败:', rollbackError); }
       throw new Error('存档写入失败：浏览器存储空间不足或存储被禁用，请导出备份后重试。');
     }
   }
@@ -2110,17 +2259,18 @@
       setPickerBusy(false);
     }
     picker.selectedId = card.dataset.romId || '';
-    setPickerError('');
+    setGameError('');
     updateSelection();
   });
 
   if (gamePickerSearch) {
     let filterRaf = 0;
     function scheduleFilter() {
-      if (filterRaf) cancelAnimationFrame(filterRaf);
+      // 目录到达前也保留已提交的查询，避免覆盖加载中或加载失败的提示。
+      picker.query = gamePickerSearch.value.trim().toLowerCase();
+      if (!picker.games.length || filterRaf) return;
       filterRaf = requestAnimationFrame(function () {
         filterRaf = 0;
-        picker.query = gamePickerSearch.value.trim().toLowerCase();
         applyFilter();
       });
     }
@@ -2138,10 +2288,6 @@
   gamePicker.addEventListener('click', function (e) {
     if (e.target === e.currentTarget) closePicker();
   });
-  gamePicker.addEventListener('keydown', function (e) {
-    if (isMappedGameKey(e)) e.stopPropagation();
-    if (e.key === 'Escape') { e.preventDefault(); closePicker(); }
-  });
   [gamePickerOpen, gamePicker].forEach(function (el) {
     el.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
     el.addEventListener('pointerup', function (e) { e.stopPropagation(); });
@@ -2152,10 +2298,6 @@
   saveManagerClose.addEventListener('click', closeSaveManager);
   saveManager.addEventListener('click', function (e) {
     if (e.target === e.currentTarget) closeSaveManager();
-  });
-  saveManager.addEventListener('keydown', function (e) {
-    if (isMappedGameKey(e)) e.stopPropagation();
-    if (e.key === 'Escape') { e.preventDefault(); closeSaveManager(); }
   });
   [saveManagerOpen, saveManager].forEach(function (el) {
     el.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
@@ -2194,8 +2336,15 @@
   });
 
   function openLocalGame(file, fromPicker) {
-    if (exited) { setPickerError('设备已关机，请重新开机后再导入。'); return; }
+    const errorTarget = fromPicker ? gamePickerError : gameDropError;
+    if (exited) { setGameError('设备已关机，请重新开机后再导入。', errorTarget); return; }
+    // 与核心 valid_game 的容量限制保持一致，避免为过大的拖入文件分配 WASM 内存。
+    if (file.size === 0 || file.size > 0x1e0000) {
+      setGameError('文件为空或超出词典容量。', errorTarget);
+      return;
+    }
     const request = picker.request = { fromPicker };
+    setGameError('', errorTarget);
     if (fromPicker) setPickerBusy(true, '正在启动…');
     return Promise.all([file.arrayBuffer(), ensureModule()]).then(function ([data]) {
       if (request !== picker.request) return;
@@ -2208,10 +2357,8 @@
       }
     }).catch(function (err) {
       if (request !== picker.request) return;
-      if (fromPicker) {
-        setPickerBusy(false);
-        setPickerError(err.message || '游戏载入失败。');
-      } else console.warn('游戏载入失败', err);
+      if (fromPicker) setPickerBusy(false);
+      setGameError(err.message || '游戏载入失败。', errorTarget);
     });
   }
 
@@ -2264,7 +2411,7 @@
   }
 
   async function importDictionaryFile(file) {
-    if (dictionaryImportPending) return;
+    if (dictionaryImportPending || nativeSaveGuard?.conflict) return;
     const session = nativeSaveSession;
     if (exited || !started || !gameLoaded || nativeSaveResetPending ||
         !BBK.isDictionarySystem(nativeSaveRomId)) return;
@@ -2274,7 +2421,7 @@
     dictionaryFileStatus.hidden = false;
     try {
       const bytes = await dictionaryFileBytes(file);
-      if (nativeSaveSession !== session || exited || nativeSaveResetPending) return;
+      if (nativeSaveSession !== session || exited || nativeSaveResetPending || nativeSaveGuard?.conflict) return;
       const ptr = Module._malloc(bytes.length);
       if (!ptr) throw new Error('词典内存不足。');
       let result;
@@ -2288,7 +2435,7 @@
       if (result === -2) throw new Error('词典空间不足，可在「存储」里删除旧资料或整理碎片。');
       if (result === -3) throw new Error('词典正在使用存储，请稍后重试。');
       const saved = await persistNativeSave();
-      if (nativeSaveSession !== session || nativeSaveResetPending) return;
+      if (nativeSaveSession !== session || nativeSaveResetPending || nativeSaveGuard?.conflict) return;
       const place = /\.gam$/i.test(file.name) ? '游戏' : '下载 → 电子图书';
       const message = result === 0 ? '此文件已在词典中' : '已传入';
       dictionaryFileStatus.textContent = message + '，可在「' + place + '」中打开。' +
@@ -2297,7 +2444,7 @@
       if (nativeSaveSession === session && !nativeSaveResetPending) dictionaryFileStatus.textContent = err.message;
     } finally {
       dictionaryImportPending = false;
-      dictionaryFileButton.disabled = false;
+      dictionaryFileButton.disabled = !!nativeSaveGuard?.conflict;
     }
   }
 
@@ -2379,6 +2526,8 @@
   }
   interfaceToggle.addEventListener('change', function() {
     setInterfaceMode(interfaceToggle.checked ? 'realistic' : 'game', interfaceStorageKey());
+    // 鼠标和触摸切换后将按键还给模拟器，Tab 选中的开关保留原生键盘操作。
+    if (!navigatingPageControls) interfaceToggle.blur();
   });
 
   /* ---------- Touchpad + physical keyboard ---------- */
@@ -2454,11 +2603,33 @@
     });
   });
 
+  // 重绘槽位、过滤游戏后原按钮可能已经不在 DOM 里，在 document 层处理失焦和 Esc。
+  function handleDialogKey(e, dialog) {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      if (dialog === gamePicker) closePicker();
+      else closeSaveManager();
+      return;
+    }
+    if (e.key !== 'Tab') return;
+    const controls = Array.from(dialog.querySelectorAll('button:enabled, input:enabled, summary'))
+      .filter(el => el.tabIndex >= 0 && el.getClientRects().length);
+    const first = controls[0], last = controls[controls.length - 1];
+    if (!controls.includes(e.target) || e.target === (e.shiftKey ? first : last)) {
+      e.preventDefault();
+      (e.shiftKey ? last : first)?.focus();
+    }
+  }
+
   document.addEventListener('keydown', function(e) {
     const dictionary = BBK.isDictionarySystem(currentRom.id);
     if (e.key !== 'Control') dictionaryControlPending = false;
     if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
     if ((e.ctrlKey && e.key !== 'Control') || e.altKey || e.metaKey) return;
+    if (!gamePicker.hidden || !saveManager.hidden) {
+      handleDialogKey(e, gamePicker.hidden ? saveManager : gamePicker);
+      return;
+    }
     if (e.key === 'Tab') {
       navigatingPageControls = true;
       return;
@@ -2572,6 +2743,7 @@
           removeLS('currentRomName');
           setCurrentRom('', '');
         }
+        if (!exited) setGameError(e.message || '游戏载入失败，请重试。', gameDropError);
       });
   }
   // placeholder：不下载模拟器运行时，保持占位画面。

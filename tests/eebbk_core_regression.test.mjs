@@ -31,6 +31,7 @@ for (const { entry, text, interval, result } of [
   { entry: [0x02, 0x2f], text: "apple", interval: 12, result: "ap=ple" }, // 双解
   { entry: [0x02, 0x2f], text: "hug", interval: 0, result: "hug" },
   { entry: [0x02, 0x2f], text: "computer", interval: 12, result: "*com=put=er" },
+  { entry: [0x02, 0x2f], text: "about", interval: 12, result: "*a=bout1" }, // 词头含音节分隔和同形词序号
   { entry: [0x0b], text: "shi", interval: 0, result: "时" }, // 现代汉语
 ]) {
   test(`词典连续输入 ${text} 时保留全部字母，查询并朗读正确词条`, async () => {
@@ -46,6 +47,55 @@ for (const { entry, text, interval, result } of [
     press(mod, 0x2f);
     press(mod, 0x31);
     assert.deepEqual(spoken, [result]);
+  });
+}
+
+test("现代汉语在查词途中按发音，等到固件处理该键时只读一次新词条", async () => {
+  const spoken = [];
+  const mod = await createDictionary({
+    onDictionarySpeech(bytes) { spoken.push(new TextDecoder("gb18030").decode(bytes)); },
+  });
+  bootDictionaries(mod);
+  for (const key of [0x0b, 0x19, 0x1d, 0x17, 0x09]) press(mod, key); // 4 → shi → 时
+  press(mod, 0x2f, 12);
+  press(mod, 0x31);
+  assert.deepEqual(spoken, ["时"]);
+  press(mod, 0x31);
+  assert.deepEqual(spoken, ["时", "时"]);
+  press(mod, 0x2e);
+  press(mod, 0x2f, 12);
+  press(mod, 0x31, 1);
+  press(mod, 0x2e);
+  assert.deepEqual(spoken, ["时", "时"], "跳出应取消查词期间排队的发音");
+});
+
+for (const [name, entry, first, next] of [
+  ["朗文英汉", [0x08], "A,a", "A"],
+  ["双解快捷键", [0x02, 0x2f], "A,a", "A"],
+  ["西文词典", [0x0f], "AA制", "ABC"],
+]) {
+  test(`${name} 退到词典首条边界后发音和复读仍取显示词头`, async () => {
+    const spoken = [];
+    const mod = await createDictionary({
+      onDictionarySpeech(bytes) { spoken.push(new TextDecoder("gb18030").decode(bytes)); },
+    });
+    bootDictionaries(mod);
+    for (const key of [...entry, 0x18]) press(mod, key);
+    press(mod, 0x2f, 0); // 查询与发音连续入队
+    press(mod, 0x31);
+    assert.deepEqual(spoken.splice(0), [first]);
+    press(mod, 0x37);
+    press(mod, 0x31);
+    assert.deepEqual(spoken.splice(0), [first]);
+    press(mod, 0x30);
+    assert.deepEqual(spoken.splice(0), [first, first, first]);
+    press(mod, 0x39);
+    press(mod, 0x31);
+    assert.deepEqual(spoken.splice(0), [next]);
+    press(mod, 0x2e); // 退回上一个词条
+    press(mod, 0x2e); // 退回索引
+    press(mod, 0x31);
+    assert.deepEqual(spoken, [], "返回索引后不应朗读残留的词头");
   });
 }
 

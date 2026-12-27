@@ -16,6 +16,7 @@ function harness() {
   const context = vm.createContext({
     BBK: { ...G, snapshotRecord(...args) { work.push('encode'); return G.snapshotRecord(...args); } },
     currentRom: { id: 'test-game' }, currentRomFingerprint: 'test-fingerprint', recoveryCheckpointReady: true,
+    nativeSaveGuard: { conflict: false },
     recoveryHasRendered: false, recoveryNeedsInitialCheckpoint: false,
     readLS(key) { work.push('read'); return storage.get(key) || ''; },
     writeLS(key, value) { work.push('write'); storage.set(key, value); },
@@ -36,6 +37,15 @@ function harness() {
   }
   return { context, storage, timers, work, state, checkpoint, run: code => vm.runInContext(code, context) };
 }
+
+test('发现跨页写入冲突后，旧页面也停止覆盖自动快照和待写检查点', () => {
+  const h = harness();
+  h.context.captureStateBytes = () => ({ bytes: h.state });
+  h.run('checkpointBeforeInput(); nativeSaveGuard.conflict = true; autosaveCurrent()');
+  h.run('recoveryCheckpointReady = true; checkpointBeforeInput(); flushRecoveryCheckpoints()');
+  assert.equal(h.storage.size, 0);
+  assert.equal(h.timers.size, 0);
+});
 
 test('input captures pre-key bytes without encoding/storage, and batches the latest two distinct checkpoints', () => {
   const h = harness();

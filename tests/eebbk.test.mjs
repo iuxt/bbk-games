@@ -356,11 +356,12 @@ function makeFakeHomeSaveStorage({ withStore = true, openFails = false } = {}) {
             close() { this.closed = true; },
         },
     };
-    env.storage = { removeItem(key) { env.removedKeys.push(key); } };
+    env.storage = { getItem() { return env.mirror; }, removeItem(key) { env.removedKeys.push(key); } };
     env.db.transaction = function (name, mode) {
         env.txArgs = [name, mode];
-        const tx = { objectStore: () => ({ delete: (id) => env.deletedIds.push(id) }) };
-        queueMicrotask(() => { if (tx.oncomplete) tx.oncomplete(); });
+        const req = { result: env.record };
+        const tx = { objectStore: () => ({ get: () => req, delete: (id) => env.deletedIds.push(id) }) };
+        queueMicrotask(() => { req.onsuccess?.(); tx.oncomplete?.(); });
         return tx;
     };
     env.indexedDB = {
@@ -404,10 +405,35 @@ test("deleteHomeNativeSave：无 indexedDB 时仍清镜像并成功", async () =
     assert.equal(env.openArgs, null, "不应尝试打开数据库");
 });
 
-test("deleteHomeNativeSave：打开数据库失败返回 false（镜像已清）", async () => {
+test("deleteHomeNativeSave：打开数据库失败时保留同步镜像", async () => {
     const env = makeFakeHomeSaveStorage({ openFails: true });
     assert.equal(await G.deleteHomeNativeSave(env.indexedDB, env.storage), false);
-    assert.deepEqual(env.removedKeys, ["sav/native-__home__"]);
+    assert.deepEqual(env.removedKeys, []);
+});
+
+test("恢复出厂被阻塞后即使数据库稍后可用，也不能延迟删除资料", async () => {
+    const env = makeFakeHomeSaveStorage();
+    const request = { result: env.db };
+    const reset = G.deleteHomeNativeSave({ open: () => request }, env.storage);
+    request.onblocked();
+    assert.equal(await reset, false);
+    request.onsuccess();
+    assert.ok(env.db.closed);
+    assert.deepEqual(env.deletedIds, []);
+    assert.deepEqual(env.removedKeys, []);
+});
+
+test("恢复出厂前重新核对两处版本，不删除其他标签页更新的资料", async () => {
+    for (const changed of ["主存", "镜像", "排队时冲突", "无变化"]) {
+        const env = makeFakeHomeSaveStorage();
+        env.mirror = JSON.stringify({ token: changed === "镜像" ? "b:3" : "a:2" });
+        env.record = { token: changed === "主存" ? "b:3" : "a:1" };
+        const guard = { committed: "a:1", mirror: "a:2", conflict: changed === "排队时冲突" };
+        const ok = await G.deleteHomeNativeSave(env.indexedDB, env.storage, guard);
+        assert.equal(ok, changed === "无变化");
+        assert.deepEqual(env.deletedIds, ok ? ["__home__"] : []);
+        assert.deepEqual(env.removedKeys, ok ? ["sav/native-__home__"] : []);
+    }
 });
 
 test("恢复出厂：武装写回抑制 → 等写入链落定 → 删除 __home__ → 重载", () => {

@@ -486,8 +486,39 @@
     flex: 1 1 0;
 }
 
+#touchpad .dictionary-shortcuts {
+    gap: 4px;
+    margin-bottom: 8px;
+}
+
+#touchpad .dictionary-shortcuts .btn {
+    min-height: 40px;
+    font-size: 13px;
+}
+
+#dictionary-typing > div {
+    --key-gap: 4px;
+    display: flex;
+    justify-content: center;
+    gap: var(--key-gap);
+    margin-top: 4px;
+}
+
+/* 各行沿用数字行的十键宽度，短行居中。 */
+#dictionary-typing .btn {
+    width: calc((100% - 9 * var(--key-gap)) / 10);
+    min-height: 38px;
+    padding: 0 0 3px;
+    border-radius: 6px;
+}
+
 #touchpad .btn small {
     font: 500 12px/1.2 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+@media (max-width: 350px) {
+    #dictionary-typing > div { --key-gap: 2px; }
+    #touchpad .btn small { font-size: 11px; }
 }
 
 #touchpad .direction-key {

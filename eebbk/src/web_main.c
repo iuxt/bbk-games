@@ -1,5 +1,6 @@
 #include <stdarg.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 #include <stdlib.h>
@@ -88,6 +89,7 @@
 #define AUTO_POWER_DELAY 0x2027
 #define AUTO_POWER_COUNT 0x2028
 #define DICTIONARY_HEADWORD 0x3a74
+#define ENGLISH_ENTRY_TEXT 0x2df0
 #define HEADWORD_CAPACITY 64
 #define DIALOGUE_TEXT_START 0x1800
 #define DIALOGUE_TEXT_LIMIT 0x2000
@@ -140,13 +142,14 @@ static uint8_t key_queue_head = 0;
 static uint8_t key_queue_size = 0;
 static uint8_t saved_headword[HEADWORD_CAPACITY];
 static bool dialogue_speech_requested;
+static bool speech_cancelled;
 static unsigned headword_fallback_frames, headword_fallback_repeats;
 static unsigned melody_counter;
 static unsigned melody_ticks;
 static unsigned speaker_voice[2];
 static bool key_tone_irq;
 static bool key_tone_active;
-static struct {
+static struct frame_timing {
     uint32_t timers[5];
     int32_t cycles;
     uint32_t ticked;
@@ -163,6 +166,7 @@ static uint16_t mem_readx16(uint16_t addr);
 static uint16_t mem_read16_wrapped(uint16_t addr);
 static void mem_write(uint16_t addr, uint8_t val);
 static bool firmware_call(uint16_t caller, uint16_t target);
+static void dictionary_speech_key(uint8_t key);
 
 #define READ8(addr)       mem_read(addr)
 #define READX8(addr)      mem_readx(addr)
@@ -224,6 +228,7 @@ static void reset_peripherals(void)
     speaker_voice[0] = speaker_voice[1] = 0;
     key_tone_irq = key_tone_active = false;
     dialogue_speech_requested = false;
+    speech_cancelled = false;
     headword_fallback_frames = headword_fallback_repeats = 0;
 }
 
@@ -292,7 +297,7 @@ static void speak_text(const uint8_t *text, size_t length, enum speech_format fo
                        bool interrupt, bool american)
 {
     unsigned volume = sys.ram[0x2059];
-    if (!length || !volume) return;
+    if (!length || !volume || speech_cancelled) return;
     EM_ASM({
         if (Module.onDictionarySpeech)
             Module.onDictionarySpeech(HEAPU8.subarray($0, $0 + $1), $2, $3, $4, $5, $6);
@@ -382,9 +387,33 @@ static void speak_buffered_text(const uint8_t *text, size_t limit)
 
 static bool english_entry_open(void)
 {
-    /* The common English entry viewer installs this pair of text controls.
-       The headword itself can remain in RAM after returning to the index. */
-    return sys.bk_tab[9] == 0xfec && ram_word(0x1741) == 0x2806 && ram_word(0x1747) == 0x2df0;
+    /* Entering from the menu and using the 双解 shortcut place the same
+       viewer controls eight bytes apart. The title outlives the viewer. */
+    return sys.bk_tab[9] == 0xfec &&
+           ((ram_word(0x1741) == 0x2806 && ram_word(0x1747) == ENGLISH_ENTRY_TEXT) ||
+            (ram_word(0x1739) == 0x2806 && ram_word(0x173f) == ENGLISH_ENTRY_TEXT));
+}
+
+static void read_entry_headword(void)
+{
+    /* The first/last entry alert and speed dialog reuse $3a74 as bitmap
+       scratch space. Read the title between the viewer's two $09 markers. */
+    const uint8_t *title = sys.ram + ENGLISH_ENTRY_TEXT;
+    if (*title++ != 0x09) return;
+    size_t length = 0;
+    while (length < HEADWORD_CAPACITY - 1) {
+        uint8_t ch = *title++;
+        if (ch == 0x09) {
+            saved_headword[length] = 0;
+            return;
+        }
+        if (ch == 0x05) ch = '='; /* syllable break */
+        if (ch < 0x20) break;
+        if (ch == 0xfe && *title >= 0xea && *title <= 0xf2)
+            ch = '1' + (*title++ - 0xea); /* numbered homograph */
+        saved_headword[length++] = ch;
+    }
+    saved_headword[0] = 0;
 }
 
 static void speak_headword(const uint8_t *word, unsigned repeats)
@@ -393,10 +422,10 @@ static void speak_headword(const uint8_t *word, unsigned repeats)
     if (!end) return;
     enum speech_format format = SPEECH_WORD;
     for (const uint8_t *ch = word; ch < end; ch += 1) {
+        if (*ch < 0x20) return;
         if (*ch < 0x80) continue;
         /* The common word viewer also hosts mixed GBK titles such as SIM卡. */
         format = SPEECH_PASSAGE;
-        break;
     }
     for (unsigned i = 0; i < repeats; i += 1)
         speak_text(word, end - word, format, false, false);
@@ -530,8 +559,8 @@ static bool firmware_call(uint16_t caller, uint16_t target)
                    document_addr >= VOCABULARY_ROM_START && document_addr < VOCABULARY_ROM_LIMIT) {
             speak_rom_text(document_addr, VOCABULARY_ROM_LIMIT, true);
         } else {
-            const uint8_t *headword = sys.ram[DICTIONARY_HEADWORD] ?
-                                      sys.ram + DICTIONARY_HEADWORD : saved_headword;
+            const uint8_t *headword = saved_headword[0] ?
+                                      saved_headword : sys.ram + DICTIONARY_HEADWORD;
             headword_fallback_frames = 0;
             speak_headword(headword, 1);
         }
@@ -665,6 +694,14 @@ static uint8_t ram_read(uint16_t addr)
 static void ram_write(uint16_t addr, uint8_t val)
 {
     uint8_t old_channel = sys.ram[_PB] >> 6;
+    /* Only decode the viewer when the firmware consumes the key. A lookup
+       may still be filling its text buffer when the browser queues 0.
+       The firmware increments Bottom, then masks it back to four bits. */
+    if (addr == _KeyBuffBottom && native_device()) {
+        uint8_t bottom = sys.ram[_KeyBuffBottom];
+        if (bottom < 16 && bottom != sys.ram[_KeyBuffTop] && val == bottom + 1)
+            dictionary_speech_key(sys.ram[_KeyBuffer + bottom]);
+    }
     sys.ram[addr] = val;
     if (addr == _MTCT) {
         melody_counter = val;
@@ -680,8 +717,6 @@ static void ram_write(uint16_t addr, uint8_t val)
         }
     }
     if (addr == _ML1D || (addr == _AUDCON && !(val & 0x80))) key_tone_active = false;
-    if (addr == DICTIONARY_HEADWORD && val != 0)
-        saved_headword[0] = 0;
     if (addr == _PB && old_channel != (val >> 6)) {
         /* A4988 uses PB[7:6] to select one of four 4/6 MiB dictionary banks. */
         for (int i = 1; i < 16; i += 1)
@@ -1105,20 +1140,30 @@ enum _key {
     KEY_PGDN       = 0x3b,
 };
 
+static void dictionary_speech_key(uint8_t key)
+{
+    saved_headword[0] = 0;
+    headword_fallback_frames = 0;
+    if (!sys.ram[0x2059] || (key != KEY_0 && key != KEY_9)) return;
+    if (english_entry_open()) {
+        read_entry_headword();
+        /* Give native playback priority for entries with recordings. */
+        headword_fallback_frames = 6;
+        headword_fallback_repeats = key == KEY_9 ? 3 : 1;
+    } else if (key == KEY_0) {
+        speak_open_dictionary_text();
+    }
+}
+
 static void sys_keydown(uint8_t key)
 {
     bool dictionary = native_device();
     if (key == 0 ? !dictionary : dictionary && (sys.ram[SYSTEM_EVENTS] & SYSTEM_SLEEPING)) return;
     if (dictionary) {
+        /* The browser cancels immediately, even if an earlier pronunciation
+           key is still waiting behind a slow lookup in the firmware ring. */
+        speech_cancelled = key == KEY_EXIT || key == KEY_HOME_MENU || key == KEY_ON_OFF;
         dialogue_speech_requested = key == KEY_0 || key == KEY_LEFT || key == KEY_RIGHT;
-        if (key == KEY_0 && sys.ram[0x2059]) speak_open_dictionary_text();
-        headword_fallback_frames = 0;
-        if ((key == KEY_0 || key == KEY_9) && sys.ram[0x2059] && english_entry_open()) {
-            /* Some displayed English entries carry no recording. Give the
-               firmware priority, then read the headword if it never calls the DSP. */
-            headword_fallback_frames = 6;
-            headword_fallback_repeats = key == KEY_9 ? 3 : 1;
-        }
         sys.ram[AUTO_POWER_COUNT] = sys.ram[AUTO_POWER_DELAY];
         /* The Web already delivers a debounced key to the firmware buffer.
            Mirror the native keypad interrupt's melody start as well. */
@@ -1130,10 +1175,6 @@ static void sys_keydown(uint8_t key)
             ram_write(_MTCT, 0xfe);
         }
     }
-    /* The speed chooser reuses the RAM occupied by the displayed headword. */
-    if (!sys.game_loaded && key == KEY_7 && sys.ram[DICTIONARY_HEADWORD])
-        memcpy(saved_headword, sys.ram + DICTIONARY_HEADWORD, sizeof(saved_headword));
-
     sys.ram[_SYSCON] &= 0xf7;
     sys.ram[_KEYCODE] = key | 0x80;
     sys.ram[_ISR] |= 0x80;
@@ -1588,7 +1629,7 @@ int web_run_frame(void)
     sys_step();
     if (native_device()) {
         if (headword_fallback_frames && --headword_fallback_frames == 0 && english_entry_open())
-            speak_headword(sys.ram + DICTIONARY_HEADWORD, headword_fallback_repeats);
+            speak_headword(saved_headword, headword_fallback_repeats);
         output_speaker();
     }
     if (rendered_lcd_voltage != lcd_voltage())
@@ -1753,6 +1794,8 @@ struct __attribute__((packed)) sys_state {
     uint16_t bk_tab[16];
     uint8_t flash_cmd;
     uint8_t flash_cycles;
+    /* Append to the original wire layout. Older saves omit this suffix. */
+    struct frame_timing clock;
 };
 
 EMSCRIPTEN_KEEPALIVE
@@ -1772,15 +1815,26 @@ void web_save(uint8_t *buf)
         state.bk_tab[i] = sys.bk_tab[i];
     state.flash_cmd = sys.flash_cmd;
     state.flash_cycles = sys.flash_cycles;
+    state.clock = timing;
     memcpy(buf, &state, sizeof(state));
 }
 
 EMSCRIPTEN_KEEPALIVE
 int web_load(const uint8_t *buf, size_t size)
 {
-    if (buf == NULL || size != sizeof(struct sys_state)) return 0;
-    struct sys_state state;
+    const size_t legacy_size = offsetof(struct sys_state, clock);
+    if (buf == NULL || (size != sizeof(struct sys_state) && size != legacy_size)) return 0;
+    struct sys_state state = {0};
     memcpy(&state, buf, size);
+    /* The four ST counters are 8-bit, CT is 12-bit. One timer tick spans
+       400 CPU cycles in this Web build. Check before mutating the machine. */
+    for (int i = 0; i < 4; ++i)
+        if (state.clock.timers[i] > 0xff) return 0;
+    /* s6502_exec checks the budget at instruction-block exits. A block can
+       overshoot the frame, leaving a signed debt smaller than one frame. */
+    if (state.clock.timers[4] > 0xfff || state.clock.cycles < -(4000000 / 60) ||
+        state.clock.cycles > 400 || state.clock.ticked >= 400) return 0;
+    timing = state.clock;
     memcpy(sys.ram, &state.ram, sizeof(sys.ram));
     sys.cpu = state.cpu;
     sys.bk_sel = state.bk_sel;

@@ -12,6 +12,14 @@ function fn(name) {
   return source.slice(start, i);
 }
 
+function requestFor(result) {
+  const req = { result };
+  queueMicrotask(() => req.onsuccess?.());
+  return req;
+}
+
+const newGuard = () => ({ writer: 'test', committed: '', mirror: '', conflict: false });
+
 test('Base64 原生和兼容路径都只编码视图内的字节，分段边界不产生多余填充', () => {
   for (const native of [false, true]) {
     class Bytes extends Uint8Array {}
@@ -42,7 +50,7 @@ test('Flash 未变时跳过分配，变更时 IndexedDB 复用与 WASM 隔离的
   let revision = 3, allocated = 0, stored;
   const db = {
     transaction() {
-      const tx = { objectStore: () => ({ put(record) {
+      const tx = { objectStore: () => ({ get: () => requestFor(null), put(record) {
         stored = record.data;
         queueMicrotask(() => tx.oncomplete());
       } }) };
@@ -51,7 +59,7 @@ test('Flash 未变时跳过分配，变更时 IndexedDB 复用与 WASM 隔离的
   };
   const context = {
     Uint8Array, exited: false, gameLoaded: true, nativeSaveRomId: 'game', nativeSaveSession: 1,
-    nativeSavePersistedRevision: 3, nativeSaveStorageDisabled: false, NATIVE_SAVE_STORE: 'flash',
+    nativeSavePersistedRevision: 3, global: { indexedDB: {} }, NATIVE_SAVE_STORE: 'flash',
     openNativeSaveDb: async () => db,
     Module: {
       HEAPU8: heap, _web_save_ram_revision: () => revision, _web_save_ram_size: () => 4,
@@ -60,16 +68,16 @@ test('Flash 未变时跳过分配，变更时 IndexedDB 复用与 WASM 隔离的
       _free() { heap.fill(0); },
     },
   };
-  vm.runInNewContext([fn('captureNativeSave'), fn('writeNativeSaveRecord')].join('\n'), context);
+  vm.runInNewContext([fn('captureNativeSave'), fn('nativeSaveVersion'), fn('matchesNativeSave'), fn('writeNativeSaveRecord')].join('\n'), context);
   assert.equal(context.captureNativeSave(), null);
   assert.equal(allocated, 0);
   revision++;
   const { bytes } = context.captureNativeSave();
   assert.equal(allocated, 4);
   assert.deepEqual([...bytes], [1, 2, 3, 4]);
-  assert.ok(await context.writeNativeSaveRecord('game', bytes, 1, 1));
+  assert.ok(await context.writeNativeSaveRecord('game', bytes, 1, 1, newGuard(), 'test:1'));
   assert.equal(stored, bytes.buffer);
-  assert.ok(await context.writeNativeSaveRecord('game', bytes.subarray(1, 3), 2, 2));
+  assert.ok(await context.writeNativeSaveRecord('game', bytes.subarray(1, 3), 2, 2, newGuard(), 'test:2'));
   assert.deepEqual([...new Uint8Array(stored)], [2, 3]);
 });
 
@@ -156,7 +164,7 @@ test('排队的 Flash 写入保留采集时间，同毫秒保存和刷新也恢�
     const queue = [], storage = new Map();
     const db = {
       transaction() {
-        const tx = { objectStore: () => ({ put: record => queue.push(() => {
+        const tx = { objectStore: () => ({ get: () => requestFor(committed), put: record => queue.push(() => {
           committed = record;
           tx.oncomplete();
         }) }) };
@@ -170,13 +178,14 @@ test('排队的 Flash 写入保留采集时间，同毫秒保存和刷新也恢�
         openNativeSaveDb: async () => db, readNativeSaveRecord: async () => committed,
         captureNativeSave: () => ({ bytes: Uint8Array.of(revision), revision, session: 1, romId: 'game' }),
         nativeSaveRomId: 'game', nativeSaveSession: 1, nativeSavePersistedRevision: 0,
-        nativeSaveResetPending: false, nativeSaveStorageDisabled: false, nativeSaveMirrorSequence: 0,
+        nativeSaveResetPending: false, global: { indexedDB: {} }, nativeSaveMirrorSequence: 0,
+        nativeSaveGuard: newGuard(),
         nativeSaveAttempt: null,
         nativeSaveWriteChain: Promise.resolve(),
         Module: { HEAPU8: new Uint8Array(1), _web_save_ram_size: () => 1, _web_load_save_ram: () => true,
           _malloc: () => 0, _free() {} },
       });
-      vm.runInContext(['persistNativeSave', 'writeNativeSaveFallback', 'writeNativeSaveRecord',
+      vm.runInContext(['persistNativeSave', 'nativeSaveVersion', 'matchesNativeSave', 'writeNativeSaveFallback', 'writeNativeSaveRecord',
         'removeNativeSaveFallback', 'readLS', 'readNativeSaveFallback', 'readNativeSave', 'restoreNativeSave']
         .map(fn).join('\n'), context);
       return context;
@@ -197,7 +206,7 @@ test('排队的 Flash 写入保留采集时间，同毫秒保存和刷新也恢�
     assert.equal(committed.sequence, 2);
     // 模拟第 3 版事务尚未提交时重开页面。
     const reader = page();
-    reader.restoreNativeSave(await reader.readNativeSave('game'));
+    reader.restoreNativeSave(await reader.readNativeSave('game', 1));
     assert.equal(reader.Module.HEAPU8[0], 3);
     queue.shift()();
     await writer.nativeSaveWriteChain;
@@ -213,7 +222,7 @@ test('两处存储均失败时限制相同 Flash 的自动重试，新进度、�
     Uint8Array, Date: { now: () => now }, exited: false, gameLoaded: true,
     nativeSaveRomId: '__home__', nativeSaveSession: 1, nativeSaveResetPending: false,
     nativeSavePersistedRevision: 0, nativeSaveAttempt: null, nativeSaveMirrorSequence: 0,
-    nativeSaveWriteChain: Promise.resolve(),
+    nativeSaveWriteChain: Promise.resolve(), nativeSaveGuard: newGuard(),
     Module: {
       HEAPU8: new Uint8Array(1), _web_save_ram_revision: () => revision, _web_save_ram_size: () => 1,
       _malloc: () => 0, _free() {}, _web_save_ram() { copies++; },

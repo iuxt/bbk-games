@@ -181,6 +181,11 @@
     justify-self: start;
 }
 
+.import-button:focus-within {
+    outline: 3px solid var(--focus);
+    outline-offset: 3px;
+}
+
 .primary-button {
     background: var(--accent);
     box-shadow: inset 0 -4px 0 #7d3a2f;
