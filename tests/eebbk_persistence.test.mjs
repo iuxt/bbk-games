@@ -12,6 +12,67 @@ function fn(name) {
   return source.slice(start, i);
 }
 
+test('Base64 原生和兼容路径都只编码视图内的字节，分段边界不产生多余填充', () => {
+  for (const native of [false, true]) {
+    class Bytes extends Uint8Array {}
+    let calls = 0;
+    Bytes.prototype.toBase64 = native ? function () {
+      calls++;
+      return Buffer.from(this).toString('base64');
+    } : undefined;
+    Bytes.fromBase64 = native ? str => {
+      calls++;
+      return new Bytes(Buffer.from(str, 'base64'));
+    } : undefined;
+    const context = { Uint8Array: Bytes, global: { btoa, atob } };
+    vm.runInNewContext([fn('bytesToBase64'), fn('base64ToBytes')].join('\n'), context);
+    const data = Bytes.from({ length: 0x14000 + 4 }, (_, i) => i % 256);
+    for (const size of [12287, 12288, 12289, 0x14000]) {
+      const bytes = data.subarray(2, 2 + size);
+      const encoded = context.bytesToBase64(bytes);
+      assert.equal(encoded, Buffer.from(bytes).toString('base64'));
+      assert.deepEqual(context.base64ToBytes(encoded), bytes);
+    }
+    assert.equal(calls, native ? 8 : 0);
+  }
+});
+
+test('Flash 未变时跳过分配，变更时 IndexedDB 复用与 WASM 隔离的快照', async () => {
+  const heap = new Uint8Array(8);
+  let revision = 3, allocated = 0, stored;
+  const db = {
+    transaction() {
+      const tx = { objectStore: () => ({ put(record) {
+        stored = record.data;
+        queueMicrotask(() => tx.oncomplete());
+      } }) };
+      return tx;
+    },
+  };
+  const context = {
+    Uint8Array, exited: false, gameLoaded: true, nativeSaveRomId: 'game', nativeSaveSession: 1,
+    nativeSavePersistedRevision: 3, nativeSaveStorageDisabled: false, NATIVE_SAVE_STORE: 'flash',
+    openNativeSaveDb: async () => db,
+    Module: {
+      HEAPU8: heap, _web_save_ram_revision: () => revision, _web_save_ram_size: () => 4,
+      _malloc(size) { allocated += size; return 2; },
+      _web_save_ram(ptr) { heap.set([1, 2, 3, 4], ptr); },
+      _free() { heap.fill(0); },
+    },
+  };
+  vm.runInNewContext([fn('captureNativeSave'), fn('writeNativeSaveRecord')].join('\n'), context);
+  assert.equal(context.captureNativeSave(), null);
+  assert.equal(allocated, 0);
+  revision++;
+  const { bytes } = context.captureNativeSave();
+  assert.equal(allocated, 4);
+  assert.deepEqual([...bytes], [1, 2, 3, 4]);
+  assert.ok(await context.writeNativeSaveRecord('game', bytes, 1, 1));
+  assert.equal(stored, bytes.buffer);
+  assert.ok(await context.writeNativeSaveRecord('game', bytes.subarray(1, 3), 2, 2));
+  assert.deepEqual([...new Uint8Array(stored)], [2, 3]);
+});
+
 function harness(failKey) {
   const storage = new Map();
   const messages = [];
@@ -58,13 +119,15 @@ test('optional localStorage writes expose failure to their caller', () => {
   assert.equal(h.run("writeLS('test', 'value')"), false);
 });
 
-test('firmware parts write directly into wasm and release the allocation on truncated downloads', async () => {
+test('分段固件只释放旧核心的临时缓冲，截断时两种核心都不启动', async () => {
   const start = source.indexOf('  async function loadFirmware(');
   const end = source.indexOf('  /* ---------- Hot-switch', start);
-  for (const truncated of [false, true]) {
+  for (const [inPlace, truncated] of [[true, false], [true, true], [false, false], [false, true]]) {
     let freed = false, initialized = false;
     const mod = {
-      HEAPU8: new Uint8Array(28 * 1024 * 1024), _malloc: () => 8,
+      HEAPU8: new Uint8Array(28 * 1024 * 1024),
+      _web_get_firmware_buffer: inPlace ? () => 8 : undefined,
+      _malloc() { assert.ok(!inPlace); return 8; },
       _free(ptr) { assert.equal(ptr, 8); freed = true; },
       _web_init(ptr, size) {
         assert.equal(size, 26 * 1024 * 1024);
@@ -75,14 +138,15 @@ test('firmware parts write directly into wasm and release the allocation on trun
     const context = vm.createContext({
       fetch: async url => ({ ok: true, arrayBuffer: async () => {
         const i = url.includes('data.0') ? 0 : 1;
-        return new Uint8Array((i ? 12 : 14) * 1024 * 1024 - (truncated ? 1 : 0)).fill(i + 1).buffer;
+        return new Uint8Array((i ? 12 : 14) * 1024 * 1024 - (truncated && i ? 1 : 0)).fill(i + 1).buffer;
       } }), mod,
     });
     vm.runInContext(source.slice(start, end), context);
     const pending = vm.runInContext('loadFirmware(mod)', context);
     if (truncated) await assert.rejects(pending, /固件数据不完整/);
     else await pending;
-    assert.equal(initialized, !truncated); assert.ok(freed);
+    assert.equal(initialized, !truncated);
+    assert.equal(freed, !inPlace);
   }
 });
 

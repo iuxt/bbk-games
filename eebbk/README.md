@@ -19,6 +19,19 @@
 The Web build targets the BBK Longman 4988 and includes its complete Flash,
 font, fixed data banks, and four channel-selected dictionary banks.
 
+## Web 模拟器压测
+
+在仓库根目录执行以下命令。压测直接读取已编译的 WASM、两段固件和内置游戏，修改 C 源码后先在 emsdk 环境中执行 `npm run build:4988`。
+
+```sh
+npm run bench:4988             # 每个场景 6,000 逻辑帧
+npm run bench:4988 -- 30000    # 延长到每个场景 30,000 逻辑帧
+```
+
+脚本预热后连续运行词典静置、词典连按、伏魔记 1.3 连按、三国霸业连按和伏魔记残影五个场景。按 60 Hz 显示器上的 3 倍速分组，每批执行 3 个逻辑帧，每 60 批推进一次实时时钟，连按场景每 8 帧输入一次。计时包含模拟器和 LCD 像素生成，不含下载、Canvas 提交和存储 I/O。
+
+三步 P95 表示 95% 的批次能在该时间内完成。每批有脏帧时页面只需绘制一次。对比不同版本时，使用同一机器、Node 版本和帧数，先核对快照、Flash 和画面合成的终态摘要，再比较多轮耗时。WASM 内存列只统计线性内存。
+
 ---
 
 ## 编译

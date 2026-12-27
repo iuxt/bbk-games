@@ -3,50 +3,11 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
 import { createHash } from "node:crypto";
-
-await import('../eebbk/glue.js');
-
-const runtimeSource = fs.readFileSync("eebbk/gam4988.js", "utf8");
-const wasmBytes = new Uint8Array(fs.readFileSync("eebbk/gam4988.wasm"));
-const biosBytes = new Uint8Array(Buffer.concat([
-  fs.readFileSync("eebbk/gam4988.data.0"),
-  fs.readFileSync("eebbk/gam4988.data.1"),
-]));
-
-async function createModule(options = {}) {
-  const factory = vm.runInThisContext(runtimeSource + ";Gam4988Module");
-  return factory({
-    instantiateWasm(imports, receive) {
-      WebAssembly.instantiate(wasmBytes, imports).then(({ instance }) => receive(instance));
-      return {};
-    },
-    print() {},
-    printErr() {},
-    ...options,
-  });
-}
-
-function withWasmBytes(mod, bytes, action) {
-  const ptr = mod._malloc(bytes.byteLength);
-  try {
-    mod.HEAPU8.set(bytes, ptr);
-    return action(ptr, bytes.byteLength);
-  } finally {
-    mod._free(ptr);
-  }
-}
-
-async function createDictionary(options) {
-  const mod = await createModule(options);
-  assert.equal(withWasmBytes(mod, biosBytes, mod._web_init), 0);
-  return mod;
-}
-
-function stepDictionaries(count, ...devices) {
-  for (let i = 0; i < count; i++) {
-    for (const device of devices) device._web_run_frame();
-  }
-}
+import {
+  runtimeSource, biosBytes, createModule, withWasmBytes,
+  createDictionary, stepDictionaries, bootDictionaries,
+} from "./eebbk-fixtures.mjs";
+import "../eebbk/glue.js";
 
 test("伏魔记 1.3 冷启动使用模拟器初始 RTC 秒数，快照能读取随机数状态", async () => {
   const mod = await createDictionary();
@@ -73,14 +34,6 @@ test("伏魔记 1.3 冷启动使用模拟器初始 RTC 秒数，快照能读取�
     mod._free(ptr);
   }
 });
-
-function bootDictionaries(...devices) {
-  stepDictionaries(240, ...devices);
-  devices.forEach(device => device._web_keydown(0x26)); // N at the memory prompt.
-  stepDictionaries(1800, ...devices);
-  devices.forEach(device => device._web_keydown(0x01)); // 目录
-  stepDictionaries(240, ...devices);
-}
 
 test("A4988 reports one short tone per accepted key and honors the native sound switch", async () => {
   const taps = [];
@@ -595,17 +548,23 @@ test("A4988 home system exposes and restores the complete 2 MiB Flash", async ()
 
 test("EEBBK wasm initializes with complete A4988 ROMs and reports clean LCD frames", async () => {
   const mod = await createModule();
-  const biosPtr = mod._malloc(biosBytes.byteLength);
+  const heap = mod.HEAPU8.buffer;
+  assert.equal(heap.byteLength, 32 * 1024 * 1024);
+  const biosPtr = mod._web_get_firmware_buffer();
   mod.HEAPU8.set(biosBytes, biosPtr);
   assert.equal(mod._web_init(biosPtr, biosBytes.byteLength), 0);
-  mod._free(biosPtr);
-  assert.ok(mod.HEAPU8.buffer.byteLength >= 64 * 1024 * 1024);
+  const flash = mod._malloc(mod._web_save_ram_size());
+  mod._web_save_ram(flash);
+  assert.deepEqual(mod.HEAPU8.subarray(flash, flash + 0x8000), biosBytes.subarray(0x1f8000, 0x200000));
+  assert.deepEqual(mod.HEAPU8.subarray(flash + 0x8000, flash + 0x200000), biosBytes.subarray(0, 0x1f8000));
+  mod._free(flash);
 
   const rom = new Uint8Array(fs.readFileSync("eebbk/roms/伏魔记怀旧终曲v1.0(原版精修).gam"));
   const romPtr = mod._malloc(rom.byteLength);
   mod.HEAPU8.set(rom, romPtr);
   assert.equal(mod._web_load_game(romPtr, rom.byteLength), 1);
   mod._free(romPtr);
+  assert.equal(mod.HEAPU8.buffer, heap, "整机启动、Flash 备份和加载游戏无需扩容");
 
   let dirtyFrames = 0;
   let cleanFrames = 0;
@@ -620,6 +579,67 @@ test("EEBBK wasm initializes with complete A4988 ROMs and reports clean LCD fram
   const frame = new Uint8Array(mod.HEAPU8.buffer, framePtr, 159 * 96 * 4);
   assert.equal(frame.length, 159 * 96 * 4);
   assert.equal(frame[3], 255);
+});
+
+test("词典连按时只有可见像素变化才提交画面", async () => {
+  const mod = await createDictionary();
+  bootDictionaries(mod);
+  stepDictionaries(120, mod);
+  const fb = Buffer.from(mod.HEAPU8.buffer, mod._web_get_framebuffer_rgba(), 159 * 96 * 4);
+  const previous = Buffer.from(fb);
+  const keys = [0x2f, 0x38, 0x35, 0x36, 0x37, 0x2f];
+  let draws = 0;
+  for (let i = 0; i < 240; i++) {
+    if (i % 8 === 0) mod._web_keydown(keys[(i / 8) % keys.length]);
+    const changed = mod._web_run_frame();
+    assert.equal(!!changed, !fb.equals(previous), `第 ${i} 帧`);
+    draws += changed;
+    fb.copy(previous);
+  }
+  assert.ok(draws > 0 && draws < 240);
+});
+
+test("LCD 行首回绕、末列裁剪和残影收敛均保留原始像素位置", async () => {
+  const mod = await createDictionary();
+  const size = mod._web_save_size();
+  const ptr = mod._malloc(size);
+  mod._web_save(ptr);
+  const ram = mod.HEAPU8.subarray(ptr, ptr + size);
+  ram[0x200] = 0x48; // 硬件休眠，避免固件在测试中改写屏幕。
+  ram[0x202b] = 30;
+  ram.fill(0, 0x400, 0x1001);
+  ram[0xff3] = 0x80;  // 第 65 行开头来自最后一个 RAM 行。
+  ram[0x1000] = 0x80; // 固件会将此字节同步至 0x400。
+  ram[0x412] = 0x03;  // 最右侧两位只有一个可见。
+  ram[0x413] = 0x01;  // 下一行最左 8 像素。
+  ram[0x400 + 65 * 32] = ram[0x400 + 66 * 32] = ram[0x400 + 95 * 32] = 0x40;
+  assert.equal(mod._web_load(ptr, size), 1);
+  mod._free(ptr);
+  const fb = new Uint32Array(mod.HEAPU8.buffer, mod._web_get_framebuffer_rgba(), 159 * 96);
+  assert.equal(mod._web_run_frame(), 1);
+  const ink = new Set([9, 64 * 159 + 7, 65 * 159, 65 * 159 + 8, 65 * 159 + 158, 66 * 159 + 9, 95 * 159 + 9]);
+  for (let i = 0; i < fb.length; i++) assert.equal(fb[i] === 0xff000000, ink.has(i));
+  assert.equal(mod._web_run_frame(), 0);
+  const direct = fb.slice();
+  mod._web_set_lcd_ghosting(4);
+  assert.equal(mod._web_run_frame(), 1);
+  const first = fb[9];
+  assert.equal(mod._web_run_frame(), 1);
+  assert.ok(first > fb[9] && fb[9] > direct[9]);
+  assert.equal(mod._web_run_frame(), 1);
+  assert.deepEqual(fb, direct);
+  assert.equal(mod._web_run_frame(), 0);
+  mod._web_set_lcd_bg(240, 240, 240);
+  assert.equal(mod._web_run_frame(), 1);
+  assert.notEqual(fb[0], direct[0]);
+  mod._web_set_lcd_ghosting(0);
+  assert.equal(mod._web_run_frame(), 1);
+  assert.equal(mod._web_run_frame(), 0);
+  const recolored = fb.slice();
+  mod._web_set_lcd_ghosting(255);
+  stepDictionaries(254, mod);
+  assert.deepEqual(fb, recolored, "最大残影强度也能收敛，不会在第 128 步溢出");
+  assert.equal(mod._web_run_frame(), 0);
 });
 
 test("EEBBK wasm delivers rapid keys in order instead of overwriting the pending key", async () => {

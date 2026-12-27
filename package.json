@@ -9,7 +9,8 @@
     "build:rpg": "scripts/build-fmj-kotlin.sh",
     "test:node": "node --test tests/*.test.mjs",
     "test:python": "python3 -m unittest discover -s tests -p 'test_*.py'",
-    "test": "npm run test:node && npm run test:python"
+    "test": "npm run test:node && npm run test:python",
+    "bench:4988": "node scripts/bench-4988.mjs"
   },
   "devDependencies": {
     "kotlin-compiler": "1.6.21",

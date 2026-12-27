@@ -7,16 +7,20 @@
 
   function bytesToBase64(bytes) {
     if (!(bytes instanceof Uint8Array)) bytes = new Uint8Array(bytes);
-    const CHUNK = 0x8000;
-    let binary = '';
+    if (typeof bytes.toBase64 === 'function') return bytes.toBase64();
+    // 旧浏览器分段编码，避免为 2 MiB Flash 拼接整份二进制字符串。
+    // 每段取 3 的倍数，确保只有最后一段可能产生 Base64 填充。
+    const CHUNK = 3 * 4096;
+    let encoded = '';
     for (let i = 0; i < bytes.length; i += CHUNK) {
-      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK));
+      encoded += global.btoa(String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK)));
     }
-    return global.btoa(binary);
+    return encoded;
   }
 
   function base64ToBytes(str) {
     if (!str) return new Uint8Array(0);
+    if (typeof Uint8Array.fromBase64 === 'function') return Uint8Array.fromBase64(str);
     const binary = global.atob(str);
     const bytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
@@ -666,7 +670,9 @@
 
   function writeNativeSaveRecord(romId, bytes, updatedAt, sequence) {
     if (!romId || nativeSaveStorageDisabled) return Promise.resolve(false);
-    const data = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+    // captureNativeSave 已从 WASM 复制出独立快照，只有子视图需要再截取。
+    const data = bytes.byteLength === bytes.buffer.byteLength
+      ? bytes.buffer : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
     return openNativeSaveDb().then(function (db) {
       return new Promise(function (resolve, reject) {
         const tx = db.transaction(NATIVE_SAVE_STORE, 'readwrite');
@@ -874,7 +880,7 @@
     if (runtimeScriptPromise) return runtimeScriptPromise;
     runtimeScriptPromise = new Promise(function (resolve, reject) {
       const script = document.createElement('script');
-      script.src = 'gam4988.js?v=11';
+      script.src = 'gam4988.js?v=12';
       script.async = true;
       script.onload = function () { resolve(); };
       script.onerror = function () { reject(new Error('模拟器核心下载失败')); };
@@ -905,7 +911,7 @@
       .then(function () {
         return global.Gam4988Module({
           locateFile: function (path) {
-            return path === 'gam4988.wasm' ? 'gam4988.wasm?v=11' : path;
+            return path === 'gam4988.wasm' ? 'gam4988.wasm?v=12' : path;
           },
           onDictionarySpeech: speakDictionaryWord,
           onSpeaker: playSpeakerNotes,
@@ -936,7 +942,9 @@
   async function loadFirmware(mod) {
     const bankSize = 0x200000;
     const size = 13 * bankSize;
-    const ptr = mod._malloc(size);
+    // 新核心的固件区与数据包顺序一致，旧核心仍使用临时分配的缓冲区。
+    const inPlace = typeof mod._web_get_firmware_buffer === 'function';
+    const ptr = inPlace ? mod._web_get_firmware_buffer() : mod._malloc(size);
     if (!ptr) throw new Error('固件初始化内存不足');
     try {
       // 分段下载后直接写入 wasm，不在 JS 中拼接另一份 26 MiB 固件。
@@ -953,7 +961,7 @@
       }
       if (mod._web_init(ptr, size) !== 0) throw new Error('固件无效或设备型号不受支持');
     } finally {
-      mod._free(ptr);
+      if (!inPlace) mod._free(ptr);
     }
   }
 
@@ -1854,8 +1862,9 @@
   /* ---------- Native game save RAM ---------- */
   function captureNativeSave() {
     if (exited || !gameLoaded || !Module || !nativeSaveRomId) return null;
-    const size = Module._web_save_ram_size();
     const revision = Module._web_save_ram_revision() >>> 0;
+    if (revision === nativeSavePersistedRevision) return null;
+    const size = Module._web_save_ram_size();
     const ptr = Module._malloc(size);
     let bytes;
     try {
@@ -1876,7 +1885,7 @@
     /* 恢复出厂流程进行中（或已完成待刷新）：不再把内存中的 Flash 写回存储。 */
     if (nativeSaveResetPending) return nativeSaveWriteChain;
     const cap = captureNativeSave();
-    if (!cap || cap.revision === nativeSavePersistedRevision) return nativeSaveWriteChain;
+    if (!cap) return nativeSaveWriteChain;
     const updatedAt = Date.now();
     // 两份记录必须共享采集时刻和同毫秒内的顺序，排队后写入的旧记录不能反超。
     const sequence = ++nativeSaveMirrorSequence;

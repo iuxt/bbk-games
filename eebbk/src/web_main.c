@@ -65,10 +65,10 @@
 
 #define LCD_WIDTH 159
 #define LCD_HEIGHT 96
-#define LCD_PITCH (LCD_WIDTH + 1)
+#define LCD_ROW_BYTES ((LCD_WIDTH + 7) / 8)
 #define LCD_RAM_START 0x400
-#define LCD_RAM_END 0x1000
-#define LCD_RAM_SIZE (LCD_RAM_END - LCD_RAM_START + 1)
+#define LCD_RAM_STRIDE 32
+#define LCD_RAM_END (LCD_RAM_START + LCD_HEIGHT * LCD_RAM_STRIDE)
 #define SAVE_RAM_SIZE 0x14000
 #define FLASH_SIZE 0x200000
 #define FLASH_SECTOR_SIZE 0x1000
@@ -121,15 +121,14 @@
 #define KEY_QUEUE_CAPACITY 32
 
 /* ---- global state ---- */
-static int8_t   fa[LCD_PITCH * LCD_HEIGHT];
 static uint32_t rgba_fb[LCD_HEIGHT][LCD_WIDTH];
-static uint8_t  lcd_ram_snapshot[LCD_RAM_SIZE];
+static uint32_t lcd_pixels[256][8];
+static uint8_t  lcd_ram_snapshot[LCD_HEIGHT][LCD_ROW_BYTES];
 static bool     lcd_snapshot_valid = false;
-static uint32_t rgba_bg;
-static uint32_t rgba_fg;
-static uint8_t rendered_lcd_voltage;
-static uint16_t rendered_lcd_bg;
-static uint16_t rendered_lcd_fg;
+static uint8_t  rendered_lcd_voltage;
+static uint8_t  ghost_level[LCD_HEIGHT][LCD_WIDTH];
+static uint32_t ghost_palette[256];
+static uint8_t  fade_remaining[LCD_HEIGHT];
 static uint32_t save_ram_revision = 0;
 static uint8_t key_queue[KEY_QUEUE_CAPACITY];
 static uint8_t key_queue_head = 0;
@@ -176,15 +175,21 @@ static struct {
     uint8_t    (*mem_ir[0x100])(uint16_t);
     void       (*mem_iw[0x100])(uint16_t, uint8_t);
     uint8_t      ram[0x8000];
-    uint8_t      flash[FLASH_SIZE];
+    /* Match the on-disk order in build-4988.mjs so the browser can load
+       both parts directly into their final banks, without a 26 MiB staging area. */
+    union {
+        uint8_t firmware[A4988_BIOS_SIZE];
+        struct {
+            uint8_t flash[FLASH_SIZE];
+            uint8_t rom_8[ROM_BANK_SIZE];
+            uint8_t rom_a[ROM_BANK_SIZE];
+            uint8_t rom_c[ROM_BANK_SIZE];
+            uint8_t rom_e[ROM_BANK_SIZE];
+            uint8_t rom_46[4][2 * ROM_BANK_SIZE];
+        };
+    };
     uint8_t      flash_cmd;
     uint8_t      flash_cycles;
-    uint8_t      rom_4[4][ROM_BANK_SIZE];
-    uint8_t      rom_6[4][ROM_BANK_SIZE];
-    uint8_t      rom_8[ROM_BANK_SIZE];
-    uint8_t      rom_a[ROM_BANK_SIZE];
-    uint8_t      rom_c[ROM_BANK_SIZE];
-    uint8_t      rom_e[ROM_BANK_SIZE];
     bool         game_loaded;
     uint8_t      bk_sel;
     uint16_t     bk_tab[16];
@@ -218,10 +223,8 @@ static bool flash_change_is_persistent(uint32_t addr)
 static uint8_t *channel_rom(uint32_t paddr)
 {
     uint8_t channel = sys.ram[_PB] >> 6;
-    if (paddr >= 0x400000 && paddr < 0x600000)
-        return sys.rom_4[channel] + (paddr - 0x400000);
-    if (paddr >= 0x600000 && paddr < 0x800000)
-        return sys.rom_6[channel] + (paddr - 0x600000);
+    if (paddr >= 0x400000 && paddr < 0x800000)
+        return sys.rom_46[channel] + (paddr - 0x400000);
     return NULL;
 }
 
@@ -800,6 +803,9 @@ static uint8_t mem_readx(uint16_t addr)
 
 static uint8_t mem_read(uint16_t addr)
 {
+    /* Ordinary zero-page bytes and the stack are unbanked. Keep the
+       indirect data ports and bank registers on the page0_read path. */
+    if (addr > _BK_ADRH && addr < _SYSCON) return sys.ram[addr];
     if (addr == _URCON1) return ram_read(addr);
     uint8_t page = addr >> 8;
     if (sys.mem_r[page])
@@ -825,6 +831,13 @@ static uint16_t mem_read16_wrapped(uint16_t addr)
 
 static void mem_write(uint16_t addr, uint8_t val)
 {
+    /* These fixed pages have no ram_write side effects. Page 2 contains
+       device registers, page 3 is ROM and 0x1000 starts banked memory. */
+    if ((addr > _BK_ADRH && addr < _SYSCON) ||
+        (addr >= LCD_RAM_START && addr < LCD_RAM_END)) {
+        sys.ram[addr] = val;
+        return;
+    }
     return sys.mem_iw[addr >> 8](addr, val);
 }
 
@@ -1152,62 +1165,88 @@ static uint16_t mix_lcd_colors(uint16_t from, uint16_t to, unsigned percent)
 static void update_rgba_colors(void)
 {
     rendered_lcd_voltage = lcd_voltage();
-    rendered_lcd_bg = vars.lcd_bg;
-    rendered_lcd_fg = vars.lcd_fg;
+    uint16_t bg = vars.lcd_bg;
+    uint16_t fg = vars.lcd_fg;
     /* The stock brightness menu changes the LCD voltage from 20 to 50.
        Lower settings fade the ink and higher settings darken the LCD background. */
     int delta = rendered_lcd_voltage - DEFAULT_LCD_VOLTAGE;
-    if (delta < 0) rendered_lcd_fg = mix_lcd_colors(vars.lcd_fg, vars.lcd_bg, -delta * 4);
-    if (delta > 0 && delta <= 33)
-        rendered_lcd_bg = mix_lcd_colors(vars.lcd_bg, vars.lcd_fg, delta * 2);
-    rgba_bg = rgb565_to_rgba32(rendered_lcd_bg);
-    rgba_fg = rgb565_to_rgba32(rendered_lcd_fg);
+    if (delta < 0) fg = mix_lcd_colors(fg, bg, -delta * 4);
+    if (delta > 0 && delta <= 33) bg = mix_lcd_colors(bg, fg, delta * 2);
     lcd_snapshot_valid = false;
+
+    if (vars.lcd_ghosting <= 1) {
+        uint32_t paper = rgb565_to_rgba32(bg), ink = rgb565_to_rgba32(fg);
+        for (int byte = 0; byte < 256; byte++)
+            for (int bit = 0; bit < 8; bit++)
+                lcd_pixels[byte][bit] = (byte & (0x80 >> bit)) ? ink : paper;
+        return;
+    }
+
+    /* Preserve the RGB565 blend and its rounding, but compute it once per
+       intensity when the palette changes instead of once per pixel per frame. */
+    for (int i = 0; i < vars.lcd_ghosting; i++) {
+        float a = (float)i / (vars.lcd_ghosting - 1);
+        uint8_t r = (1 - a) * (bg >> 11) + a * (fg >> 11);
+        uint8_t g = (1 - a) * ((bg >> 5) & 63) + a * ((fg >> 5) & 63);
+        uint8_t b = (1 - a) * (bg & 31) + a * (fg & 31);
+        ghost_palette[i] = rgb565_to_rgba32((r << 11) | (g << 5) | b);
+    }
 }
 
-static inline void pp8_direct(int y, int x, uint8_t p8)
+static void render_lcd_row(int y, const uint8_t *bits)
 {
     uint32_t *row = rgba_fb[y];
-    for (int i = 0; i < 8; i += 1) {
-        int px = x * 8 + i;
-        if (px < LCD_WIDTH)
-            row[px] = (p8 & (1 << (7 - i))) ? rgba_fg : rgba_bg;
+    for (int i = 0; i < LCD_ROW_BYTES - 1; i++)
+        memcpy(row + 8 * i, lcd_pixels[bits[i]], 8 * sizeof(*row));
+    /* The last byte has only seven visible pixels. */
+    memcpy(row + LCD_WIDTH - 7, lcd_pixels[bits[LCD_ROW_BYTES - 1]], 7 * sizeof(*row));
+}
+
+static void fade_lcd_row(int y, const uint8_t *bits)
+{
+    for (int x = 0; x < LCD_WIDTH; x++) {
+        int level = ghost_level[y][x];
+        level += (bits[x / 8] & (0x80 >> (x % 8))) ? 1 : -1;
+        if (level < 0) level = 0;
+        if (level >= vars.lcd_ghosting) level = vars.lcd_ghosting - 1;
+        ghost_level[y][x] = level;
+        rgba_fb[y][x] = ghost_palette[level];
     }
 }
 
-static inline void pp8_ghost(int y, int x, uint8_t p8)
+static bool render_lcd(void)
 {
-    for (int i = 0; i < 8; i += 1) {
-        int z = y * LCD_PITCH + x * 8 + i;
-        fa[z] += (p8 & (1 << (7 - i))) ? 1 : -1;
-        if (fa[z] < 0) fa[z] = 0;
-        if (fa[z] > vars.lcd_ghosting - 1) fa[z] = vars.lcd_ghosting - 1;
-    }
-}
+    /* RAM rows run from y=65 down to 0, then from 66 up to 95. The left
+       eight pixels live at byte 19 of the preceding RAM row, wrapping at 0. */
+    sys.ram[LCD_RAM_START] = sys.ram[LCD_RAM_END];
+    const uint8_t *src = sys.ram + LCD_RAM_START;
+    uint8_t left = src[(LCD_HEIGHT - 1) * LCD_RAM_STRIDE + 19];
+    bool dirty = false;
+    for (int i = 0; i < LCD_HEIGHT; i++, src += LCD_RAM_STRIDE) {
+        int y = i <= 65 ? 65 - i : i;
+        uint8_t bits[LCD_ROW_BYTES];
+        bits[0] = left;
+        left = src[19];
+        memcpy(bits + 1, src, LCD_ROW_BYTES - 1);
+        bits[LCD_ROW_BYTES - 1] &= 0xfe; /* Column 160 is outside the LCD. */
 
-static void blend_frame(void)
-{
-    /* RGB565: R[15:11] G[10:5] B[4:0]. Green is 6 bits at bit 5. */
-    uint8_t bg_r = (rendered_lcd_bg >> 11) & 0x1f;
-    uint8_t bg_g = (rendered_lcd_bg >>  5) & 0x3f;
-    uint8_t bg_b = (rendered_lcd_bg >>  0) & 0x1f;
-    uint8_t fg_r = (rendered_lcd_fg >> 11) & 0x1f;
-    uint8_t fg_g = (rendered_lcd_fg >>  5) & 0x3f;
-    uint8_t fg_b = (rendered_lcd_fg >>  0) & 0x1f;
-
-    for (int i = 0; i < LCD_HEIGHT; i += 1) {
-        for (int j = 0; j < LCD_WIDTH; j += 1) {
-            int z = i * LCD_PITCH + j;
-            float a = (float)fa[z] / (vars.lcd_ghosting - 1);
-            uint8_t mix_r = 0x1f & (uint8_t)((1 - a) * bg_r + a * fg_r);
-            uint8_t mix_g = 0x3f & (uint8_t)((1 - a) * bg_g + a * fg_g);
-            uint8_t mix_b = 0x1f & (uint8_t)((1 - a) * bg_b + a * fg_b);
-            rgba_fb[i][j] = (uint32_t)(mix_r << 3) |
-                            ((uint32_t)(mix_g << 2) << 8) |
-                            ((uint32_t)(mix_b << 3) << 16) |
-                            0xff000000u;
+        if (!lcd_snapshot_valid || memcmp(lcd_ram_snapshot[y], bits, sizeof(bits))) {
+            memcpy(lcd_ram_snapshot[y], bits, sizeof(bits));
+            /* After this many steps every pixel in the row has settled. */
+            if (vars.lcd_ghosting > 1) fade_remaining[y] = vars.lcd_ghosting - 1;
+        } else if (!fade_remaining[y]) {
+            continue;
+        }
+        dirty = true;
+        if (fade_remaining[y]) {
+            fade_lcd_row(y, bits);
+            fade_remaining[y]--;
+        } else {
+            render_lcd_row(y, bits);
         }
     }
+    lcd_snapshot_valid = true;
+    return dirty;
 }
 
 static int sys_init(const uint8_t *bios, size_t size)
@@ -1220,33 +1259,25 @@ static int sys_init(const uint8_t *bios, size_t size)
         return -1;
     }
 
-    memset(sys.rom_4, 0, sizeof(sys.rom_4));
-    memset(sys.rom_6, 0, sizeof(sys.rom_6));
-    memset(sys.rom_a, 0, sizeof(sys.rom_a));
-    memset(sys.rom_c, 0, sizeof(sys.rom_c));
     if (size == A4988_BIOS_SIZE) {
-        const uint8_t *p = bios;
-        /* flash_read rotates logical address zero to internal offset 0x8000. */
-        memcpy(sys.flash + 0x8000, p, FLASH_SIZE - 0x8000);
-        memcpy(sys.flash, p + FLASH_SIZE - 0x8000, 0x8000);
-        p += FLASH_SIZE;
-        memcpy(sys.rom_8, p, ROM_BANK_SIZE); p += ROM_BANK_SIZE;
-        memcpy(sys.rom_a, p, ROM_BANK_SIZE); p += ROM_BANK_SIZE;
-        memcpy(sys.rom_c, p, ROM_BANK_SIZE); p += ROM_BANK_SIZE;
-        memcpy(sys.rom_e, p, ROM_BANK_SIZE); p += ROM_BANK_SIZE;
-        for (int channel = 0; channel < 4; channel += 1) {
-            memcpy(sys.rom_4[channel], p, ROM_BANK_SIZE); p += ROM_BANK_SIZE;
-            memcpy(sys.rom_6[channel], p, ROM_BANK_SIZE); p += ROM_BANK_SIZE;
-        }
+        if (bios != sys.firmware) memcpy(sys.firmware, bios, size);
+        /* flash_read expects the final 32 KiB at offset zero. RAM is cleared
+           below, so it can hold the tail while we rotate Flash in place. */
+        memcpy(sys.ram, sys.flash + FLASH_SIZE - 0x8000, 0x8000);
+        memmove(sys.flash + 0x8000, sys.flash, FLASH_SIZE - 0x8000);
+        memcpy(sys.flash, sys.ram, 0x8000);
     } else {
+        memset(sys.rom_46, 0, sizeof(sys.rom_46));
+        memset(sys.rom_a, 0, sizeof(sys.rom_a));
+        memset(sys.rom_c, 0, sizeof(sys.rom_c));
         memset(sys.flash, 0xff, sizeof(sys.flash));
         memcpy(sys.rom_8, bios, ROM_BANK_SIZE);
         memcpy(sys.rom_e, bios + ROM_BANK_SIZE, ROM_BANK_SIZE);
     }
 
     memset(sys.ram, 0x00, 0x8000);
-    memset(fa, 0, sizeof(fa));
-    lcd_snapshot_valid = false;
+    memset(ghost_level, 0, sizeof(ghost_level));
+    memset(fade_remaining, 0, sizeof(fade_remaining));
     update_rgba_colors();
     sys.flash_cmd = 0;
     sys.flash_cycles = 0;
@@ -1344,6 +1375,13 @@ static int sys_load(const uint8_t *gam, size_t size)
 }
 
 /* ---- Web Exports ---- */
+
+/* Only for loading a fresh A4988 image before web_init. Owned by the core. */
+EMSCRIPTEN_KEEPALIVE
+uint8_t *web_get_firmware_buffer(void)
+{
+    return sys.firmware;
+}
 
 EMSCRIPTEN_KEEPALIVE
 int web_init(const uint8_t *bios, size_t size)
@@ -1481,40 +1519,7 @@ int web_run_frame(void)
     if (rendered_lcd_voltage != lcd_voltage())
         update_rgba_colors();
 
-    /* Draw screen — copied from retro_run */
-    uint8_t *v = sys.ram + 0x400;
-    sys.ram[0x400] = sys.ram[0x1000];
-
-    /* With ghosting disabled, unchanged LCD RAM means the already prepared RGBA frame can
-       be reused. This is common on menus, text screens and while the emulated CPU is halted. */
-    if (vars.lcd_ghosting <= 1 && lcd_snapshot_valid &&
-        memcmp(lcd_ram_snapshot, sys.ram + LCD_RAM_START, LCD_RAM_SIZE) == 0)
-        return 0;
-    memcpy(lcd_ram_snapshot, sys.ram + LCD_RAM_START, LCD_RAM_SIZE);
-    lcd_snapshot_valid = true;
-
-    bool ghosting = vars.lcd_ghosting > 1;
-
-    for (int j = 65; j >= -30; j -= 1) {
-        for (int i = 1; i < 20; i += 1) {
-            int y = j >= 0 ? j : (j * -1 + 65);
-            if (ghosting) pp8_ghost(y, i, *v++);
-            else pp8_direct(y, i, *v++);
-        }
-        v += 13;
-    }
-    v = sys.ram + 0x413;
-    for (int j = 64; j >= -30; j -= 1) {
-        int y = j >= 0 ? j : (j * -1 + 65);
-        if (ghosting) pp8_ghost(y, 0, *v++);
-        else pp8_direct(y, 0, *v++);
-        v += 31;
-    }
-    if (ghosting) pp8_ghost(65, 0, sys.ram[0x0ff3]);
-    else pp8_direct(65, 0, sys.ram[0x0ff3]);
-
-    if (ghosting) blend_frame();
-    return 1;
+    return render_lcd();
 }
 
 static void align_minute_interrupt(void)
@@ -1579,8 +1584,9 @@ void web_set_lcd_ghosting(uint8_t v)
 {
     vars.lcd_ghosting = v;
     /* 切换残影强度时清空残影计数器，避免旧值超出新上限导致短暂过曝闪烁 */
-    memset(fa, 0, sizeof(fa));
-    lcd_snapshot_valid = false;
+    memset(ghost_level, 0, sizeof(ghost_level));
+    memset(fade_remaining, 0, sizeof(fade_remaining));
+    update_rgba_colors();
 }
 
 EMSCRIPTEN_KEEPALIVE
