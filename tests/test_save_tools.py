@@ -12,6 +12,30 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class SaveToolsTests(unittest.TestCase):
+    def test_player_totals_with_hidden_bonus_and_no_magic_chain(self):
+        def word(n):
+            return n.to_bytes(2, "little")
+
+        name = "柳清风".encode("gbk")
+        stats = [1, 150, 120, 100, 80, 35, 32, 255, 20, 24, 0]
+        totals = [150, 100, 35, 32, 274, 20, 24]  # 身法超上限的装备加成
+        actor = (word(1) + word(1) + bytes(12) + word(len(name)) + name
+                 + b"".join(map(word, stats)) + bytes(34)
+                 + (word(8) + bytes(16)) * 6 + b"".join(map(word, totals)))
+        chars = find_characters(actor.hex())
+        out = bytes.fromhex(set_stat(actor.hex(), "柳清风", "luck", 1, chars))
+        self.assertEqual(out[-6:], word(274) + word(20) + word(1))
+        self.assertEqual(find_characters(out.hex())[0]["luck"], 1)
+
+        for version in range(6, 12):
+            header = (bytes(4) + word(0x6176) + word(version) + bytes(14)
+                      + bytes(10 if version >= 10 else 6) + word(1))
+            with self.subTest(version=version):
+                self.assertEqual(find_characters((header + actor).hex())[0]["total_offset"],
+                                 len(header + actor) - 14)
+                with self.assertRaises(ValueError):
+                    find_characters((header + actor[:-1]).hex())
+
     def test_spell_names_follow_mrs_field_offsets(self):
         dump = subprocess.check_output(
             [sys.executable, "tools/dump_lqf.py"], cwd=ROOT, text=True

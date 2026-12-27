@@ -128,7 +128,7 @@ test("重置游戏复用内存 ROM，不刷新页面或重新请求资源", () =
     const autoSaveStart = glueSource.indexOf("function handleAutoSave()");
     const dragStart = glueSource.indexOf("/* ---------- Drag & drop", autoSaveStart);
     const autoSaveBody = glueSource.slice(autoSaveStart, dragStart);
-    assert.match(autoSaveBody, /if \(!suppressSnapshotAutosave\) autosaveCurrent\(\)/);
+    assert.match(autoSaveBody, /if \(!suppressSnapshotAutosave && !autosaveCurrent\(\)\)/);
 });
 
 test("电子词典系统将重置按钮切换为可用的恢复出厂操作", () => {

@@ -23,12 +23,15 @@
 				var ev = e.originalEvent || e,
 					touches = ev.touches || ev.targetTouches;
 
-				if( touches ){
+				if( touches && touches.length ){
 					return [ touches[ 0 ].pageX, touches[ 0 ].pageY ];
 				}
-				else {
-					return null;
-				}
+				return [ ev.pageX, ev.pageY ];
+			}
+
+			function resetGesture(){
+				startX = startY = undefined;
+				cancel = false;
 			}
 
 			function start( e ){
@@ -36,6 +39,7 @@
 					return false;
 				}
 
+				resetGesture();
 				var coords = getCoords( e );
 				startX = coords[ 0 ];
 				startY = coords[ 1 ];
@@ -55,7 +59,6 @@
 				clearTimeout( resetTimer );
 				resetTimer = setTimeout( function(){
 					w.tapHandling = false;
-					cancel = false;
 				}, 1000 );
 
 				// make sure no modifiers are present. thx http://www.jacklmoore.com/notes/click-events/
@@ -80,6 +83,7 @@
 			$el
 				.bind( "touchstart.tappy MSPointerDown.tappy", start )
 				.bind( "touchmove.tappy MSPointerMove.tappy", move )
+				.bind( "touchcancel.tappy MSPointerCancel.tappy", resetGesture )
 				.bind( "touchend.tappy MSPointerUp.tappy", end )
 				.bind( "click.tappy", end );
 		});

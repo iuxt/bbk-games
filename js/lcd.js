@@ -18,7 +18,7 @@ function lcdInit()
 
     bayeResizeScreen(width, height);
 
-    if (window.localStorage["baye/debug"] == '1') {
+    if (bayeReadKey("baye/debug") === "1") {
         _bayeSetDebug(1);
     }
 }
@@ -157,11 +157,18 @@ function bin2hex (s) {
 }
 
 function getLibSelection(key) {
+    // 新入口显式传递版本，避免受限存储、旧会话或其他标签页改变本次选择。
+    // 只接受内置版本 ID，绝不把查询参数当作资源路径。
+    if (window.BBKBackup && window.location.search) {
+        var id = new URLSearchParams(window.location.search).get("lib");
+        var profile = window.BBKBackup.getProfile("baye/" + id);
+        if (profile) return key === "baye/libpath" ? "libs/" + id + ".lib" : profile.name;
+    }
     // 标签页内的版本优先，首次访问时再使用上次选择。
     try {
         if (window.sessionStorage && window.sessionStorage[key]) return window.sessionStorage[key];
     } catch (e) {}
-    return window.localStorage[key];
+    try { return window.localStorage[key]; } catch (e) { return ""; }
 }
 
 function getLibPath() {
@@ -171,8 +178,8 @@ function getLibPath() {
 // 游戏页使用本页启动时加载的资源，不依赖共享设置或后续的版本选择。
 var activeLibPath = "";
 
-function getLibId() {
-    var path = activeLibPath || getLibPath();
+function getLibId(path) {
+    path = path || activeLibPath || getLibPath();
     if (!path) return "";
     return path.split("/").pop().replace(/\.lib$/i, "");
 }
@@ -299,7 +306,6 @@ function bayeMain() {
         return;
     }
     activeLibPath = url;
-    showGameLoadError("");
     loadLibFromUrl(url, function(){
         // bridge.js 先注册了 DOM ready 回调。即使 ROM 已缓存，也要等桥接方法装好。
         $(function () { _main(); });
@@ -312,9 +318,14 @@ function chooseLib(title, path, self_) {
     var self = $(self_);
     self.attr("disabled", "disabled");
 
-    try { setLibSelection(window.sessionStorage, title, path); } catch (e) {}
-    setLibSelection(window.localStorage, title, path);
-    redirect();
+    try {
+        setLibSelection(window.sessionStorage, title, path);
+    } catch (e) {
+        // 配额耗尽时仍可能允许删除旧选择，备份页即可沿用本地选择。
+        try { setLibSelection(window.sessionStorage, "", ""); } catch (ignored) {}
+    }
+    try { setLibSelection(window.localStorage, title, path); } catch (e) {}
+    redirect(null, path);
 }
 
 
@@ -359,8 +370,8 @@ function loadLibLists(container) {
     });
 }
 
-function redirect(page) {
-    if (!getLibPath()) {
+function redirect(page, path) {
+    if (!path && !getLibPath()) {
         window.location.href = "index.html";
         return;
     }
@@ -374,9 +385,9 @@ function redirect(page) {
         isMobile = false;
     }
     var now = new Date().getTime() / 1000;
-    var name = getLibName();
     var hash = isMobile ? "#" + now : "";
-    window.location.href = page + "?name=" + name + hash;
+    var query = path ? "?lib=" + encodeURIComponent(getLibId(path)) : "?name=" + getLibName();
+    window.location.href = page + query + hash;
 }
 
 function goHome() {
@@ -406,15 +417,24 @@ function bayeLoadFileContent(filename) {
         return dynLib;
     }
     var part = bayeSavePart(filename);
-    if (part) {
-        var files = window.BBKBackup.readSlotFiles(part.profile, part.slot, bayeReadKey);
-        return files && files[part.index];
+    if (!part) return bayeReadKey(bayeSaveKey(filename));
+    if (!part.profile) return null;
+    // 引擎先读偶数文件，再读奇数文件。两次回调间可能有人在另一页还原。
+    // 菜单单独预读偶数文件时，每次都重取快照，不会复用上次列档的内容。
+    var key = part.profile.slotKey(part.slot);
+    if (part.index === 1 && pendingLoads[key] !== undefined) {
+        var snapshot = pendingLoads[key];
+        delete pendingLoads[key];
+        return snapshot && snapshot[1];
     }
-    return window.localStorage[bayeSaveKey(filename)];
+    var files = window.BBKBackup.readSlotFiles(part.profile, part.slot, bayeReadKey);
+    if (part.index === 0) pendingLoads[key] = files;
+    return files && files[part.index];
 }
 
 // iBaye 按顺序写入 sango(2n) 和 sango(2n+1)。第一部分只暂存在本页，
-// 收齐后复用备份还原的回滚逻辑。魔塔及其它文件仍按原来的方式写入。
+// 收齐后复用备份还原的整槽提交。魔塔及其它文件仍按原来的方式写入。
+var pendingLoads = Object.create(null);
 var pendingSave = null;
 
 function bayeSavePart(filename) {
@@ -426,8 +446,13 @@ function bayeSavePart(filename) {
 }
 
 function bayeReadKey(key) {
-    var value = window.localStorage[key];
-    return value === undefined ? null : value;
+    try {
+        var value = window.localStorage[key];
+        return value === undefined ? null : value;
+    } catch (error) {
+        showGameLoadError("浏览器存储不可用，无法读取或保存进度。");
+        return null;
+    }
 }
 
 function bayeSaveFileContent(filename, content) {

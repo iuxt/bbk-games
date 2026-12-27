@@ -33,6 +33,7 @@ class SceneObj : NPC() {
         out.writeInt(step)
         out.writeInt(posInMap.x)
         out.writeInt(posInMap.y)
+        writePatrol(out)
     }
 
     override fun decode(coder: ObjectInput) {
@@ -45,6 +46,7 @@ class SceneObj : NPC() {
         direction = Direction.fromInt(coder.readInt())
         step = coder.readInt()
         setPosInMap(coder.readInt(), coder.readInt())
+        readPatrol(coder)
     }
 
     override fun walk() {}

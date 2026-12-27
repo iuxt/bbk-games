@@ -395,7 +395,7 @@ test("multi-target healing fallback still aligns via the shared SRS anchor", () 
     );
     assert.ok(preproccess, "ActionMagicHelpAll.preproccess not found");
     assert.ok(draw, "ActionMagicHelpAll.draw_9in0vv$ not found");
-    assert.match(appSource, /core\.js\?v=43/);
+    assert.match(appSource, /core\.js\?v=44/);
 
     // The SRS anchor module stays wired for the all-target heal: ResSrs
     // resolves its impact anchor through window.BBKSrsAnchor.compute
@@ -848,4 +848,44 @@ test("页面按钮与浏览器快捷键优先，按下和释放都不进入内�
     body.onkeydown({ keyCode:37 });
     body.onkeyup({ keyCode:37, target:{tagName:"BUTTON"} });
     assert.deepEqual(events.map(e => e[0]), ["down","up"]);
+});
+
+test("RPG 搜索只允许启动可见选择，目录异步到达时也遵守已有搜索条件", async () => {
+    const source = readFileSync("rpg/app.js", "utf8");
+    const nodes = {};
+    const element = () => ({
+        dataset: {}, appendChild() {}, setAttribute() {}, addEventListener() {},
+        querySelectorAll: () => [], querySelector: () => ({}),
+    });
+    const selected = [];
+    const ctx = {
+        document: {
+            getElementById(id) { return nodes[id] ||= element(); },
+            createElement: element, createDocumentFragment: element,
+        },
+        localStorage: { getItem: () => "old" },
+        fetch: async () => ({
+            ok: true, json: async () => [{ id: "old", name: "旧版" }, { id: "new", name: "新版" }],
+        }),
+        record(id) { selected.push(id); return Promise.resolve(); },
+    };
+    new Script(source.slice(0, source.indexOf("    if (global.document)")) + `
+        global.picker = { loadCatalog, filterGames, useSelectedGame, selectGame };
+        storeRom = (buffer, id) => global.record(id);
+    })(globalThis);`).runInNewContext(ctx);
+    nodes["game-search"] = { value: "新版" };
+    await ctx.picker.loadCatalog();
+    const button = nodes["game-picker-use"];
+    assert.equal(button.disabled, true);
+    ctx.picker.useSelectedGame();
+    ctx.picker.selectGame("new");
+    assert.equal(button.disabled, false);
+    ctx.picker.filterGames("无匹配");
+    assert.equal(button.disabled, true);
+    ctx.picker.useSelectedGame();
+    assert.deepEqual(selected, []);
+    ctx.picker.filterGames("");
+    assert.equal(button.disabled, false);
+    ctx.picker.useSelectedGame();
+    assert.deepEqual(selected, ["new"]);
 });

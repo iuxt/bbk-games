@@ -61,6 +61,7 @@ open class NPC : Character(), Coder {
         out.writeLong(mWalkingCnt)
         out.writeInt(posInMap.x)
         out.writeInt(posInMap.y)
+        writePatrol(out)
     }
 
     override fun decode(coder: ObjectInput) {
@@ -76,6 +77,27 @@ open class NPC : Character(), Coder {
         mActiveCnt = coder.readLong()
         mWalkingCnt = coder.readLong()
         setPosInMap(coder.readInt(), coder.readInt())
+        readPatrol(coder)
+    }
+
+    // 原版地图事件与战斗共用随机流，读档后必须在相同的时刻选择下一段路径。
+    // 偏移一位以区分未初始化的 -1 和无符号字节 255。
+    protected fun writePatrol(out: ObjectOutput) {
+        out.writeInt(pauseTicks + 1)
+        out.writeInt(destinationX + 1)
+        out.writeInt(destinationY + 1)
+    }
+
+    protected fun readPatrol(coder: ObjectInput) {
+        fun readValue(): Int {
+            if (coder.version < 11) return -1
+            val value = coder.readInt() - 1
+            require(value in -1..255) { "无效的巡逻状态" }
+            return value
+        }
+        pauseTicks = readValue()
+        destinationX = readValue()
+        destinationY = readValue()
     }
 
     interface ICanWalk {

@@ -12,8 +12,8 @@ const SCMOD = B.getProfile("baye/sc-mod");
 function savePair(profile, period) {
     const { storage, saveFirstSlot } = boot(true, profile.id.split("/")[1], period);
     saveFirstSlot();
-    const files = profile.slotKeys(0).map(key => storage[key]);
-    assert.ok(files.every(Boolean), profile.id + " 引擎输出应通过校验");
+    const files = B.readSlotFiles(profile, 0, key => storage[key]);
+    assert.ok(files, profile.id + " 引擎输出应通过校验");
     return files;
 }
 
@@ -36,6 +36,9 @@ function makeStore(initial = {}) {
 }
 
 test("三个当前版本对应独立存档空间", () => {
+    assert.equal(SGBY.slotKey(0), "baye/slot/SGBY/0");
+    assert.equal(WHXF.slotKey(1), "baye/slot/whxf/1");
+    assert.equal(SCMOD.slotKey(2), "baye/slot/sc-mod/2");
     assert.deepEqual(
         SGBY.slotKeys(0),
         [
@@ -148,9 +151,8 @@ test("备份可以还原到同版本的其他槽位", () => {
     const parsed = B.parseBackup(payload);
 
     assert.equal(B.applyRestore(SGBY, 2, parsed.files, store.set), true);
-    assert.equal(store.raw["baye//data//sango4.sav@SGBY"], sgby[0]);
-    assert.equal(store.raw["baye//data//sango5.sav@SGBY"], sgby[1]);
-    assert.equal(store.raw["baye//data//sango4.sav@whxf"], undefined);
+    assert.deepEqual(B.readSlotFiles(SGBY, 2, store.get), sgby);
+    assert.equal(store.get(WHXF.slotKey(2)), null);
 });
 
 test("Unicode 存档内容无损往返", () => {
@@ -173,63 +175,66 @@ test("Unicode 存档内容无损往返", () => {
         B.applyRestore(SCMOD, 2, parsed.files, store.set),
         true
     );
-    assert.equal(store.raw["baye//data//sango4.sav@sc-mod"], content);
-    assert.equal(store.raw["baye//data//sango5.sav@sc-mod"], mod[1]);
+    assert.deepEqual(B.readSlotFiles(SCMOD, 2, store.get), [content, mod[1]]);
 });
 
-test("还原第二个文件失败时回滚已有数据", () => {
+test("整槽写入失败保留双键旧档，成功后仅清理该槽旧键", () => {
     const store = makeStore({
         "baye//data//sango0.sav@SGBY": sgby[0].toLowerCase(),
         "baye//data//sango1.sav@SGBY": sgby[1].toLowerCase(),
     });
-    let failed = false;
-    function failSecondKey(key, value) {
-        if (key.endsWith("sango1.sav@SGBY") &&
-                value === sgby[1] &&
-                !failed) {
-            failed = true;
-            return false;
-        }
-        store.set(key, value);
-        return true;
-    }
-
-    assert.equal(
-        B.applyRestore(
-            SGBY,
-            0,
-            sgby,
-            failSecondKey,
-            store.get,
-            store.remove
-        ),
-        false
-    );
-    assert.equal(failed, true);
+    store.set(SGBY.slotKeys(1)[0], "KEEP");
+    assert.equal(B.applyRestore(SGBY, 0, sgby, () => false, store.get, store.remove), false);
     assert.equal(store.raw["baye//data//sango0.sav@SGBY"], sgby[0].toLowerCase());
     assert.equal(store.raw["baye//data//sango1.sav@SGBY"], sgby[1].toLowerCase());
+    assert.equal(B.applyRestore(SGBY, 0, sgby, store.set, store.get, store.remove), true);
+    assert.deepEqual(SGBY.slotKeys(0).map(store.get), [null, null]);
+    assert.equal(store.get(SGBY.slotKeys(1)[0]), "KEEP");
+    assert.deepEqual(B.readSlotFiles(SGBY, 0, store.get), sgby);
 });
 
-test("还原到空槽失败时移除部分写入", () => {
+test("写入异常时空槽仍为空，已有整槽存档不变", () => {
     const store = makeStore();
-    function failSecondKey(key, value) {
-        if (key.endsWith("sango1.sav@SGBY")) return false;
-        store.set(key, value);
-        return true;
-    }
-
-    assert.equal(
-        B.applyRestore(
-            SGBY,
-            0,
-            sgby,
-            failSecondKey,
-            store.get,
-            store.remove
-        ),
-        false
-    );
+    const fail = () => { throw new Error("QuotaExceededError"); };
+    assert.equal(B.applyRestore(SGBY, 0, sgby, fail, store.get, store.remove), false);
     assert.deepEqual(store.raw, {});
+    store.set(SGBY.slotKey(0), JSON.stringify(sgby));
+    assert.equal(B.applyRestore(SGBY, 0, sgby.map(s => s.toLowerCase()), fail, store.get, store.remove), false);
+    assert.deepEqual(B.readSlotFiles(SGBY, 0, store.get), sgby);
+});
+
+test("同版本同槽交错还原只提交完整的一代", () => {
+    const store = makeStore();
+    const other = savePair(SGBY, 2);
+    const writes = [];
+    let restored;
+    const write = (key, value) => {
+        writes.push(key);
+        store.set(key, value);
+    };
+    const ok = B.applyRestore(SGBY, 0, sgby, (key, value) => {
+        write(key, value);
+        if (writes.length === 1) restored = B.applyRestore(SGBY, 0, other, write);
+    });
+    assert.equal(ok, true);
+    assert.equal(restored, true);
+    assert.deepEqual(writes, [SGBY.slotKey(0), SGBY.slotKey(0)]);
+    assert.deepEqual(B.readSlotFiles(SGBY, 0, store.get), other);
+});
+
+test("新档损坏时不回退旧档，双键读取期间发生迁移可重读新档", () => {
+    const store = makeStore();
+    const legacy = SGBY.slotKeys(0);
+    legacy.forEach((key, i) => store.set(key, sgby[i]));
+    store.set(SGBY.slotKey(0), "{");
+    assert.equal(B.readSlotFiles(SGBY, 0, store.get), null);
+    store.remove(SGBY.slotKey(0));
+    const next = sgby.map(s => s.toLowerCase());
+    const result = B.readSlotFiles(SGBY, 0, key => {
+        if (key === legacy[1]) B.applyRestore(SGBY, 0, next, store.set, store.get, store.remove);
+        return store.get(key);
+    });
+    assert.deepEqual(result, next);
 });
 
 test("非法槽位和文件结构不会写入", () => {
@@ -303,6 +308,6 @@ test("完整的十六进制编码、时期、人数、队列边界和 MOD 扩展
         const payload = B.buildExportPayload(profile, 0, store.get);
         assert.equal(B.parseBackup({ ...payload, files }), null);
         assert.equal(B.applyRestore(profile, 0, files, store.set, store.get, store.remove), false);
-        assert.deepEqual(profile.slotKeys(0).map(store.get), original);
+        assert.deepEqual(B.readSlotFiles(profile, 0, store.get), original);
     }
 });

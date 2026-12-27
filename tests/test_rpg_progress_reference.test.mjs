@@ -385,9 +385,9 @@ function roundTripV8(ctx, p) {
     const out = new ObjectOutputStream({ wholeWrite_fqrh44$(buf) { bytes = buf; }, close() {} });
     save.write_bvlcvx$(game, out);
     out.close();
-    assert.equal(bytes[8], 10);
-    // Exercise v8 compatibility by omitting the newly appended RNG word.
-    bytes = bytes.slice(0, -4);
+    assert.equal(bytes[8], 11);
+    // Omit the v11 save flag and map timer, and the v9 RNG word.
+    bytes = bytes.slice(0, -3 - 4);
     bytes[8] = 8;
     const input = new ObjectInputStream({ readAll: () => bytes });
     assert.equal(save.read_r7hctu$(game, input),true);
@@ -462,7 +462,7 @@ test("新版存档保留完整随机状态，重复读档不影响后面的剧�
         save.write_bvlcvx$(game, out);
         scripts.write_vcd9jg$(out);
         out.close();
-        assert.equal(bytes[6], 10);
+        assert.equal(bytes[6], 11);
         const sequence = () => Array.from({length: 12}, () => rng.next());
         const expected = sequence();
         for (let i=0; i<2; i++) {

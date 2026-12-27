@@ -50,10 +50,11 @@ class ScreenMessageBox(
 
     override fun onKeyUp(key: Int) {
         if (key == Global.KEY_ENTER) {
+            // 先关闭确认框，避免回调弹出的存档失败提示被立即移除。
+            exit()
             if (index == 0 && mOnOkClickListener != null) {
                 mOnOkClickListener.onOKClick()
             }
-            exit()
         } else if (key == Global.KEY_CANCEL) {
             exit()
         }

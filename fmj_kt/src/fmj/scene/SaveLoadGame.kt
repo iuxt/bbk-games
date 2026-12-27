@@ -10,6 +10,7 @@ import fmj.lib.DatLib
 import fmj.script.ScriptProcess
 import fmj.views.Game
 import fmj.DebugLogger
+import fmj.Global
 import fmj.config.GameSettings
 import fmj.script.ScriptResources
 import java.ObjectInputStream
@@ -23,7 +24,7 @@ import kotlin.sequences.sequence
 object SaveLoadGame {
     // 旧版写入 0x67736176，但 writeInt 始终只保留低 16 位。
     const val magicNum = 0x6176
-    const val version = 10
+    const val version = 11
 
     /**
      * 是否开始新游戏
@@ -54,6 +55,8 @@ object SaveLoadGame {
     var SceneName = ""
 
     var NpcObjs: Array<NPC> = arrayOf()
+    internal var npcEventElapsed = 0L
+    internal const val NPC_EVENT_INTERVAL = 450
     var scriptProcess: ScriptProcess? = null
 
     var playerDb: MutableList<Player> = arrayListOf()
@@ -162,6 +165,9 @@ object SaveLoadGame {
         }
         // 存档流的 writeInt 仅写 16 位。第 9 版在剧情变量之前保存完整的 32 位状态。
         out.writeLong(CombatRandom.state.toLong())
+        // v11 同步保存禁存状态和下一次地图事件的计时相位。
+        out.writeBoolean(Global.disableSave)
+        out.writeInt(npcEventElapsed.toInt())
     }
 
     // 在临时角色、背包和剧情变量上完整试读。导入和槽位预览不修改运行中的游戏。
@@ -252,6 +258,13 @@ object SaveLoadGame {
         if (version >= 9) {
             val randomState = coder.readLong().toInt()
             if (apply) CombatRandom.restore(randomState)
+        }
+        val disabled = version >= 11 && coder.readBoolean()
+        val elapsed = if (version >= 11) coder.readInt() else 0
+        if (elapsed >= NPC_EVENT_INTERVAL) return false
+        if (apply) {
+            Global.disableSave = disabled
+            npcEventElapsed = elapsed.toLong()
         }
         return true
     }

@@ -132,15 +132,12 @@ class ScreenSaveLoadGame(override val parent: GameNode, private val mOperate: Op
                 game.changeScreen(ScreenViewType.SCREEN_MAIN_GAME)
             } else { // 保存存档
                 if (!file.exists()) {
-                    file.createNewFile()
-                    saveGame(file)
-                    exit()
+                    saveAndExit(file)
                 } else { // 询问是否覆盖存档
                     pushScreen(ScreenMessageBox(this, "覆盖原进度?",
                             object : ScreenMessageBox.OnOKClickListener {
                                 override fun onOKClick() {
-                                    saveGame(file)
-                                    exit()
+                                    saveAndExit(file)
                                 }
                             }))
                 }
@@ -160,11 +157,36 @@ class ScreenSaveLoadGame(override val parent: GameNode, private val mOperate: Op
         return true
     }
 
-    fun saveGame(file: File) {
-        val o = objectOutputOf(file)
-        SaveLoadGame.write(game, o)
-        ScriptResources.write(o)
-        o.close()
+    private fun saveAndExit(file: File) {
+        try {
+            val o = objectOutputOf(file)
+            SaveLoadGame.write(game, o)
+            ScriptResources.write(o)
+            o.close()
+        } catch (error: dynamic) {
+            // 浏览器可能抛出 DOMException。写入失败时保留当前槽位和剧情回调。
+            val message = if (error?.name == "QuotaExceededError") "存档失败，空间不足"
+                          else "存档失败，请检查存储权限"
+            pushScreen(SaveError(this, message))
+            return
+        }
+        exit()
     }
 
+    // 选槽操作在松键时触发。提示也要等到松键才关闭，避免同一次按键重试或退出。
+    private class SaveError(override val parent: GameNode, val message: String) : BaseScreen {
+        private var remaining = 2500L
+        private var keyHeld = false
+        override val isPopup = true
+
+        override fun draw(canvas: Canvas) = Util.showMessage(canvas, message)
+
+        override fun update(delta: Long) {
+            remaining -= delta
+            if (remaining <= 0 && !keyHeld) popScreen()
+        }
+
+        override fun onKeyDown(key: Int) { keyHeld = true }
+        override fun onKeyUp(key: Int) { popScreen() }
+    }
 }

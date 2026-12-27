@@ -42,22 +42,26 @@
         }
 
         function select(id, catalogId, name) {
-            // 移除旧的大型 hex 后再写少量元数据；任何失败都恢复原选择。
-            var keys = ["gameRom", "gameRomStorageId", "gameRomId", "gameRomName"];
-            var values = [null, id, catalogId || null, name || "本地 ROM"];
+            // 旧版 hex 可能是仅存的一份 ROM。先提交选择信息，全部成功后再清理。
+            var keys = ["gameRomStorageId", "gameRomId", "gameRomName"];
+            var values = [id, catalogId || null, name || "本地 ROM"];
             var previous = keys.map(function (key) { return storage.getItem(key); });
+            var changed = [];
             try {
                 keys.forEach(function (key, i) {
+                    if (values[i] === previous[i]) return;
                     if (values[i] === null) storage.removeItem(key);
                     else storage.setItem(key, values[i]);
+                    changed.push(i);
                 });
+                storage.removeItem("gameRom");
             } catch (error) {
-                try {
-                    keys.forEach(function (key) { storage.removeItem(key); });
-                    keys.forEach(function (key, i) {
-                        if (previous[i] !== null) storage.setItem(key, previous[i]);
-                    });
-                } catch (rollbackError) { console.warn("ROM 选择恢复失败:", rollbackError); }
+                changed.reverse().forEach(function (i) {
+                    try {
+                        if (previous[i] === null) storage.removeItem(keys[i]);
+                        else storage.setItem(keys[i], previous[i]);
+                    } catch (rollbackError) { console.warn("ROM 选择恢复失败:", rollbackError); }
+                });
                 throw new Error("游戏选择保存失败：浏览器存储空间不足或存储被禁用。");
             }
         }

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
 const lcdSource = readFileSync(new URL('../js/lcd.js', import.meta.url), 'utf8');
+const backupSource = readFileSync(new URL('../sanguobaye/js/backup.js', import.meta.url), 'utf8');
 
 function loadLcd(storageValues = {}) {
     const localStorage = {
@@ -39,6 +40,7 @@ function loadLcd(storageValues = {}) {
             getElementById() { return null; },
         },
         navigator: { userAgent: 'Desktop' },
+        URLSearchParams,
         Storage: function Storage() {},
         alert() {},
         console: { log() {} },
@@ -174,6 +176,53 @@ test("版本选择在同标签的游戏页和备份页保持一致", () => {
     context.loadLibFromUrl = path => { loaded = path; };
     context.bayeMain();
     assert.equal(loaded, "libs/SGBY.lib");
+});
+
+test("本地配额已满或会话仍保留旧版本时，进入本次选择的游戏", () => {
+    const readOnly = () => new Proxy({
+        "baye/libpath": "libs/SGBY.lib", "baye/libname": "原版",
+    }, { set() { throw new Error("QuotaExceededError"); } });
+    for (const blocked of ["localStorage", "sessionStorage"]) {
+        const context = loadLcd();
+        const { window } = context;
+        window.sessionStorage = {};
+        window[blocked] = readOnly();
+        context.chooseLib("无痕修复版", "libs/whxf.lib", {});
+        assert.equal(window.location.href, "pc.html?lib=whxf");
+        window.location.search = window.location.href.slice("pc.html".length);
+        vm.runInNewContext(backupSource, context);
+        assert.equal(context.getLibName(), "无痕修复版");
+        let loaded;
+        context.loadLibFromUrl = path => { loaded = path; };
+        context.bayeMain();
+        assert.equal(loaded, "libs/whxf.lib");
+    }
+});
+
+test("两种存储均不可访问时可选版本、启动和提示，URL 不能指定任意文件", () => {
+    const context = loadLcd();
+    const { window } = context;
+    for (const key of ["sessionStorage", "localStorage"]) {
+        Object.defineProperty(window, key, { get() { throw new Error("Storage unavailable"); } });
+    }
+    assert.equal(context.getLibPath(), "");
+    context.navigator.userAgent = "iPhone";
+    context.chooseLib("霸哥自制版", "libs/sc-mod.lib", {});
+    assert.match(window.location.href, /^m\.html\?lib=sc-mod#\d/);
+    vm.runInNewContext(backupSource, context);
+    window.location.search = "?lib=unlisted";
+    assert.equal(context.getLibPath(), "");
+    window.location.search = "?lib=sc-mod";
+    const warning = {};
+    context.document.getElementById = id => id === "game-load-error" ? warning : null;
+    context.bayeResizeScreen = () => {};
+    let loaded;
+    context.loadLibFromUrl = path => { loaded = path; };
+    context.lcdInit();
+    context.bayeMain();
+    assert.equal(loaded, "libs/sc-mod.lib");
+    assert.match(warning.textContent, /存储不可用/);
+    assert.equal(context.bayeLoadFileContent("baye//data//sango0.sav"), null);
 });
 
 test("bayeSaveKey namespaces save files per lib version", () => {

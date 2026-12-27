@@ -19,7 +19,7 @@ function harness() {
     nativeSaveGuard: { conflict: false },
     recoveryHasRendered: false, recoveryNeedsInitialCheckpoint: false,
     readLS(key) { work.push('read'); return storage.get(key) || ''; },
-    writeLS(key, value) { work.push('write'); storage.set(key, value); },
+    writeLS(key, value) { work.push('write'); storage.set(key, value); return true; },
     removeLS: key => storage.delete(key),
     setTimeout(fn, delay) { assert.equal(delay, 250); timers.set(++timerId, fn); return timerId; },
     clearTimeout: id => timers.delete(id),
@@ -86,4 +86,20 @@ test('autosave flushes pending recovery, switch keeps the original ROM key, and 
   h.run("clearResumeSnapshots('other-game'); flushRecoveryCheckpoints()");
   assert.equal(h.storage.has(G.recoveryCheckpointKey('other-game')), false);
   assert.equal(h.timers.size, 0);
+});
+
+test('检查点写入失败不清空待保存数据，重试后仍保留最近两次不同的输入前状态', () => {
+  const h = harness();
+  const write = h.context.writeLS;
+  h.run('sendEmulatorKey(53); recoveryCheckpointReady = true; sendEmulatorKey(53)');
+  for (const key of [G.recoveryCheckpointBackupKey('test-game'), G.recoveryCheckpointKey('test-game')]) {
+    h.context.writeLS = (k, value) => k === key ? false : write(k, value);
+    assert.equal(h.run('flushRecoveryCheckpoints()'), false);
+    assert.equal(h.run('pendingRecoveryCheckpoints.length'), 2);
+  }
+  h.context.writeLS = write;
+  assert.equal(h.run('flushRecoveryCheckpoints()'), true);
+  assert.equal(h.run('pendingRecoveryCheckpoints.length'), 0);
+  assert.deepEqual(h.checkpoint(G.recoveryCheckpointKey('test-game')), [2, 2, 3, 4]);
+  assert.deepEqual(h.checkpoint(G.recoveryCheckpointBackupKey('test-game')), [1, 2, 3, 4]);
 });

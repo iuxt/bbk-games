@@ -3,7 +3,7 @@ import vm from "node:vm";
 import assert from "node:assert/strict";
 
 // 用真实桥接层、引擎及内置 ROM 走到游戏内的存档菜单。仅替换网络、DOM 和计时器。
-export function boot(romFirst, libId = "SGBY", period = 1) {
+export function boot(romFirst, libId = "SGBY", period = 1, playerName) {
     const libPath = "libs/" + libId + ".lib";
     const storage = {
         "baye/libpath": libPath,
@@ -28,7 +28,7 @@ export function boot(romFirst, libId = "SGBY", period = 1) {
         location: { href: "https://bbk.test/sanguobaye/pc.html" },
         console: { log() {}, warn() {}, error: console.error },
         alert: assert.fail,
-        prompt: (question, initial) => initial,
+        prompt: (question, initial) => playerName ?? initial,
         document: { currentScript: null, getElementById: id => id === "lcd" ? canvas : error },
         $: fn => domReady ? fn() : ready.push(fn),
         performance: { now: () => now },

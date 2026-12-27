@@ -158,3 +158,11 @@ test('本地旧 ROM 迁移中的页面不会覆盖新选择', async () => {
   assert.equal(local.name, '旧游戏');
   assert.equal(h.values.get('gameRomId'), 'xkx');
 });
+
+test('持续无法写入时保留旧版 ROM 和原选择', async () => {
+  const initial = { gameRom: '0102', gameRomId: 'old', gameRomStorageId: 'old', gameRomName: '旧游戏' };
+  const h = harness(initial);
+  h.options.storage.setItem = () => { throw new Error('quota'); };
+  await assert.rejects(h.store.save(null, 'new', 'new', 'new'), /游戏选择保存失败/);
+  assert.deepEqual(Object.fromEntries(h.values), initial);
+});

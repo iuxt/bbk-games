@@ -65,7 +65,8 @@ const HELP = `gam2lib — 从 .gam 提取内嵌 .lib
   node scripts/gam2lib.mjs <input.gam> -o <out.lib>     指定输出路径
   node scripts/gam2lib.mjs <目录>                       批量处理目录下所有 .gam
   node scripts/gam2lib.mjs <input.gam> --install <id> <名称>
-        按名称生成中文 .lib 文件，登记到 rpg/roms/catalog.json；更新已有 ID 时保留文件名`;
+        按名称生成中文 .lib 文件，登记到 rpg/roms/catalog.json。更新已有 ID 时保留文件名。
+        ID 不得使用 local- 前缀，也不能与已生成的 4988 版或电子词典存档冲突。`;
 
 async function expandInput(p) {
     const s = await stat(p);
@@ -124,6 +125,30 @@ async function checkOutputs(inputs, outputs) {
     return newFiles;
 }
 
+// 两个引擎共享 sav/gamesave<槽位>-<ID>，旧版 4988 还会追加 .ts 和 .screenshot。
+// 在更新后的目录上校验，既允许原 ID 更新，又能识别手工添加的重复项。
+function validateCatalogIds(rpg, eebbk) {
+    const owners = new Map();
+    function reserve(id, source) {
+        if (typeof id !== "string" || !id || id.trim() !== id) {
+            throw new Error(`无效的游戏 ID：${source}，请检查空白字符`);
+        }
+        if (id.startsWith("local-")) throw new Error(`游戏 ID 使用了本地导入保留前缀 local-：${id}`);
+        if (owners.has(id)) throw new Error(`存档 ID 冲突：${id}（${owners.get(id)} 与 ${source}）`);
+        owners.set(id, source);
+    }
+    for (const { id } of [{ id: "__home__" }, ...eebbk]) {
+        reserve(id, id === "__home__" ? "电子词典系统" : "eebbk/roms/catalog.json");
+        reserve(id + ".ts", "电子词典存档时间");
+        reserve(id + ".screenshot", "电子词典截图");
+    }
+    for (const { id, nativeGam, unsupported } of rpg) {
+        reserve(id, "rpg/roms/catalog.json");
+        // 与 rpg/app.js 的 playableCatalog 一致，旧版和 4988 版各自占用独立 ID。
+        if (nativeGam && !unsupported) reserve(id + "-4988", id + " 的 4988 版");
+    }
+}
+
 async function planInstall(id, name) {
     const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
     const romsDir = path.join(root, "rpg", "roms");
@@ -138,6 +163,8 @@ async function planInstall(id, name) {
     const entry = { ...catalog[idx], id, name, file };
     if (idx >= 0) catalog[idx] = entry;
     else catalog.push(entry);
+    const nativeCatalog = path.join(root, "eebbk", "roms", "catalog.json");
+    validateCatalogIds(catalog, JSON.parse(await readFile(nativeCatalog, "utf8")));
     const body = catalog.map((g) => "  " + JSON.stringify(g)).join(",\n");
     return { libPath, catPath, catalogText: "[\n" + body + "\n]\n" };
 }

@@ -945,7 +945,7 @@ async function gamePage({ home = false, storage = new Map(), indexedDB } = {}) {
   const noop = () => {};
   function element() {
     return {
-      hidden: true, dataset: {}, click: noop, focus: noop, appendChild: noop, setAttribute: noop,
+      hidden: true, dataset: {}, click: noop, remove: noop, focus: noop, appendChild: noop, setAttribute: noop,
       classList: { add: noop, remove: noop, toggle: noop }, getContext: noop,
       querySelector: element, querySelectorAll: () => [],
       addEventListener(name, fn) { this['on' + name] = fn; },
@@ -984,7 +984,7 @@ async function gamePage({ home = false, storage = new Map(), indexedDB } = {}) {
       bootHome() { return loadHomeSystem(picker.request = {}); },
       importDictionaryFile, persistNativeSave, scheduleNativeSaveIfDirty,
       closePicker, toggleDevicePower, handleAutoSave, captureState, resetCurrentGame, openLocalGame, resetDevice,
-      openSaveManager, closeSaveManager, saveToSlot, loadFromSlot, render,
+      openSaveManager, closeSaveManager, saveToSlot, loadFromSlot, exportSlot, render,
       importBackup(payload, slot = 0) { chooseImport(slot); importSaveFile({ text: async () => JSON.stringify(payload) }); },
       get running() { return running; }, get asleep() { return deviceAsleep; },
       get rom() { return currentRom.id; }, get nativeId() { return nativeSaveRomId; },
@@ -1135,7 +1135,7 @@ test('本地 GAM 可通过拟真 RESET 和底栏原地重启，保留手动存�
     assert.equal(ui.rom, id);
     assert.equal(ui.nativeId, id);
     assert.equal(ui.captureState().b64, initial);
-    assert.equal(storage.get(G.slotKey(id, 0)), saved);
+    assert.equal(JSON.parse(storage.get(G.slotKey(id, 0))).data, saved);
     assert.ok(ui.running);
     stepDictionaries(90, mod);
     ui.handleAutoSave();
@@ -1163,11 +1163,99 @@ test('重置时 Flash 读取失败保留原游戏运行状态、离开快照和�
   assert.ok(ui.running);
 });
 
+async function exportedBackup({ ui, context }, slot) {
+  let blob;
+  context.Blob = Blob;
+  context.URL = {
+    createObjectURL(value) { blob = value; return 'blob:backup'; },
+    revokeObjectURL() {},
+  };
+  ui.exportSlot(slot);
+  return blob && JSON.parse(await blob.text());
+}
+
+test('同一目录 ID 换 ROM 再切回，手动槽拒绝加载旧快照，导出仍保留旧指纹', async () => {
+  const page = await gamePage();
+  const { ui, context, storage, byId } = page;
+  const { slotKey } = globalThis.BBK4988Glue;
+  const fingerprint = ui.fingerprint;
+  const original = ui.captureState().b64;
+  ui.saveToSlot(0);
+  const backup = await exportedBackup(page, 0);
+  ui.importBackup(backup, 1);
+  await flushPage();
+  ui.select('扫雷');
+  await flushPage();
+  assert.equal(ui.rom, '扫雷');
+  context.fetch = async () => ({ ok: true, arrayBuffer: () => fs.readFileSync('eebbk/roms/伏魔记-1.2.gam') });
+  ui.select(fmj);
+  await flushPage();
+  assert.equal(ui.rom, fmj);
+  assert.notEqual(ui.fingerprint, fingerprint);
+  const live = ui.captureState().b64;
+  assert.notEqual(live, original);
+  for (const slot of [0, 1]) {
+    const raw = storage.get(slotKey(fmj, slot));
+    ui.loadFromSlot(slot);
+    assert.match(byId('save-manager-error').textContent, /版本不匹配/);
+    assert.equal(ui.captureState().b64, live);
+    const exported = await exportedBackup(page, slot);
+    assert.equal(exported.romFingerprint, fingerprint);
+    assert.equal(exported.data, original);
+    assert.equal(exported.slot, slot);
+    assert.equal(storage.get(slotKey(fmj, slot)), raw);
+  }
+});
+
+test('手动槽快照与保存的校验不符时，不能覆盖运行状态或重新导出为正常备份', async () => {
+  const page = await gamePage();
+  const { ui, mod, storage, byId } = page;
+  const G = globalThis.BBK4988Glue;
+  const key = G.slotKey(fmj, 0);
+  ui.saveToSlot(0);
+  const record = JSON.parse(storage.get(key));
+  const changed = G.base64ToBytes(record.data);
+  changed[50] ^= 1;
+  storage.set(key, JSON.stringify({ ...record, data: G.bytesToBase64(changed) }));
+  stepDictionaries(60, mod);
+  const live = ui.captureState().b64;
+  ui.loadFromSlot(0);
+  assert.match(byId('save-manager-error').textContent, /损坏/);
+  assert.equal(ui.captureState().b64, live);
+  assert.equal(await exportedBackup(page, 0), undefined);
+  assert.match(byId('save-manager-error').textContent, /校验失败/);
+});
+
+test('旧版分键存档可读取与转存，导出和再次导入不会给旧档补上当前 ROM 指纹', async () => {
+  const page = await gamePage();
+  const { ui, mod, storage } = page;
+  const G = globalThis.BBK4988Glue;
+  const key = G.slotKey(fmj, 0);
+  const legacy = ui.captureState().b64;
+  const screenshot = 'data:image/png;base64,AQID';
+  storage.set(key, legacy);
+  storage.set(key + '.ts', '123');
+  storage.set(key + '.screenshot', screenshot);
+  stepDictionaries(60, mod);
+  ui.loadFromSlot(0);
+  assert.equal(ui.captureState().b64, legacy);
+  assert.equal(storage.get(key), legacy);
+  const backup = await exportedBackup(page, 0);
+  assert.equal(backup.romFingerprint, undefined);
+  assert.equal(backup.data, legacy);
+  assert.equal(backup.screenshot, screenshot);
+  ui.importBackup(backup, 1);
+  await flushPage();
+  assert.equal((await exportedBackup(page, 1)).romFingerprint, undefined);
+  ui.saveToSlot(2);
+  assert.equal(JSON.parse(storage.get(G.slotKey(fmj, 2))).screenshot, screenshot);
+});
+
 test('读档后暂停期间另存沿用所读截图，旧档无图时不截前一个画面，恢复渲染后使用新图', async () => {
   const { ui, mod, storage, byId } = await gamePage();
   const G = globalThis.BBK4988Glue;
-  const data = slot => storage.get(G.slotKey(fmj, slot));
-  const preview = slot => storage.get(G.slotScreenshotKey(fmj, slot));
+  const data = slot => JSON.parse(storage.get(G.slotKey(fmj, slot))).data;
+  const preview = slot => JSON.parse(storage.get(G.slotKey(fmj, slot))).screenshot;
   ui.render();
   ui.openSaveManager();
   ui.saveToSlot(0);
@@ -1181,7 +1269,7 @@ test('读档后暂停期间另存沿用所读截图，旧档无图时不截前�
   ui.saveToSlot(2);
   assert.equal(data(2), data(0));
   assert.equal(preview(2), preview(0));
-  storage.delete(G.slotScreenshotKey(fmj, 0));
+  storage.set(G.slotKey(fmj, 0), data(0)); // 只有 Base64、没有截图的旧槽
   ui.loadFromSlot(0);
   ui.saveToSlot(2);
   assert.equal(preview(2), undefined);
@@ -1216,11 +1304,13 @@ test('导入合法备份覆盖已有槽位前须确认，取消保留全部数�
   ui.importBackup(payload, 2);
   await flushPage();
   assert.equal(prompts.length, 1);
-  assert.equal(storage.get(G.slotKey(fmj, 2)), data);
+  assert.equal(JSON.parse(storage.get(G.slotKey(fmj, 2))).data, data);
   context.confirm = () => true;
   ui.importBackup(payload, 1);
   await flushPage();
-  assert.equal(storage.get(G.slotKey(fmj, 1)), data);
+  const replaced = JSON.parse(storage.get(G.slotKey(fmj, 1)));
+  assert.equal(replaced.data, data);
+  assert.equal(replaced.screenshot, undefined);
   assert.equal(storage.has(G.slotScreenshotKey(fmj, 1)), false);
 });
 
@@ -1290,7 +1380,10 @@ test('导入前校验真实快照、版本和内容，拒绝时不替换槽位�
     ui.importBackup(valid);
     await flushPage();
     assert.equal(byId('save-manager-error').hidden, true);
-    assert.equal(storage.get(key), data);
+    const record = JSON.parse(storage.get(key));
+    assert.equal(record.data, data);
+    assert.equal(record.romFingerprint, valid.romFingerprint);
+    assert.equal(record.checksum, payload.checksum);
     assert.equal(ui.captureState().b64, live);
   }
 });
@@ -1449,4 +1542,128 @@ test('陈旧页面在提交前退出留下的较新时间戳不能顶替已提�
   assert.equal(await damaged.ui.bootHome(), false);
   assert.equal(damaged.ui.running, false);
   assert.equal(shared.writes, 1);
+});
+
+test('离开快照连续写失败时保留旧档和正在运行的游戏，重试切回完整恢复', async () => {
+  const { ui, context, mod, storage, byId } = await gamePage();
+  const key = globalThis.BBK4988Glue.autosaveKey(fmj);
+  ui.handleAutoSave();
+  const old = storage.get(key);
+  stepDictionaries(300, mod);
+  const latest = ui.captureState().b64;
+  assert.notEqual(JSON.parse(old).data, latest);
+  const write = context.localStorage.setItem;
+  context.localStorage.setItem = (k, v) => {
+    if (k === key) throw new Error('quota');
+    write(k, v);
+  };
+  for (let i = 0; i < 2; i++) {
+    ui.select('扫雷');
+    await flushPage();
+    assert.equal(ui.rom, fmj);
+    assert.equal(ui.nativeId, fmj);
+    assert.equal(storage.get('currentRomId'), fmj);
+    assert.equal(ui.captureState().b64, latest);
+    assert.equal(storage.get(key), old);
+    assert.match(byId('game-picker-error').textContent, /即时进度.*重试/);
+    assert.equal(byId('game-picker-use').disabled, false);
+  }
+  context.localStorage.setItem = write;
+  ui.select('扫雷');
+  await flushPage();
+  assert.equal(ui.rom, '扫雷');
+  ui.select(fmj);
+  await flushPage();
+  assert.equal(ui.captureState().b64, latest);
+});
+
+test('只改 RAM 时新标签保有快照写入权，两种关页顺序和重新载入结果一致', async () => {
+  for (const oldFirst of [true, false]) {
+    const storage = new Map();
+    const a = await gamePage({ storage });
+    const b = await gamePage({ storage });
+    stepDictionaries(300, b.mod);
+    const latest = b.ui.captureState().b64;
+    assert.notEqual(latest, a.ui.captureState().b64);
+    assert.equal(a.mod._web_save_ram_revision(), b.mod._web_save_ram_revision());
+    for (const page of (oldFirst ? [a, b] : [b, a])) page.ui.handleAutoSave();
+    const key = globalThis.BBK4988Glue.autosaveKey(fmj);
+    assert.equal(JSON.parse(storage.get(key)).data, latest);
+    assert.match(a.byId('game-drop-error').textContent, /其他页面/);
+    a.ui.select('扫雷');
+    await flushPage();
+    assert.equal(a.ui.rom, fmj);
+    assert.match(a.byId('game-picker-error').textContent, /其他页面/);
+    const next = await gamePage({ home: true, storage });
+    next.ui.select(fmj);
+    await flushPage();
+    assert.equal(next.ui.captureState().b64, latest);
+  }
+});
+
+test('IndexedDB 转存失败保留同步副本，提交后可恢复即时进度和双检查点，显式重置不复活旧档', async () => {
+  const records = new Map();
+  let abortWrite = true;
+  const indexedDB = { open() {
+    const open = { result: { transaction(name, mode) {
+      assert.equal(name, 'native-save-ram');
+      let next;
+      const tx = { objectStore: () => ({
+        get(key) {
+          const req = {};
+          queueMicrotask(() => {
+            req.result = records.get(key);
+            req.onsuccess?.();
+            if (abortWrite && next) { tx.onabort(); return; }
+            if (next) records.set(key, next);
+            tx.oncomplete();
+          });
+          return req;
+        },
+        put(row) {
+          assert.equal(mode, 'readwrite');
+          next = structuredClone(row);
+        },
+      }) };
+      return tx;
+    } } };
+    queueMicrotask(() => open.onsuccess());
+    return open;
+  } };
+  const { ui, storage, mod } = await gamePage({ indexedDB });
+  const G = globalThis.BBK4988Glue;
+  const backup = ui.captureState().b64;
+  stepDictionaries(50, mod);
+  const checkpoint = ui.captureState().b64;
+  stepDictionaries(50, mod);
+  const resume = ui.captureState().b64;
+  storage.set(G.recoveryCheckpointKey(fmj), checkpoint);
+  storage.set(G.recoveryCheckpointBackupKey(fmj), backup);
+  ui.select('扫雷');
+  await flushPage();
+  assert.equal(ui.rom, '扫雷');
+  assert.equal(JSON.parse(storage.get(G.autosaveKey(fmj))).data, resume);
+  assert.equal(records.size, 0);
+  abortWrite = false;
+  ui.select(fmj);
+  await flushPage();
+  assert.equal(ui.captureState().b64, resume);
+  ui.select('扫雷');
+  await flushPage();
+  const archived = records.get('quick/' + fmj);
+  assert.equal(JSON.parse(archived.resume).data, resume);
+  assert.equal(archived.checkpoint, checkpoint);
+  assert.equal(archived.checkpointBackup, backup);
+  assert.ok(G.resumeSnapshotKeys(fmj).every(key => !storage.has(key)));
+  ui.select(fmj);
+  await flushPage();
+  assert.equal(ui.captureState().b64, resume);
+  ui.resetCurrentGame();
+  await flushPage();
+  const reset = ui.captureState().b64;
+  assert.notEqual(reset, resume);
+  const fresh = await gamePage({ home: true, storage, indexedDB });
+  fresh.ui.select(fmj);
+  await flushPage();
+  assert.equal(fresh.ui.captureState().b64, reset);
 });

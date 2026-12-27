@@ -10,15 +10,18 @@ import { join } from "node:path";
 
 const gam = readFileSync(new URL("../eebbk/roms/伏魔记-1.3.gam", import.meta.url));
 const catalog = "rpg/roms/catalog.json";
+const nativeCatalog = "eebbk/roms/catalog.json";
 
 function fixture(t) {
     const dir = mkdtempSync(join(tmpdir(), "bbk-convert-"));
     t.after(() => rmSync(dir, { recursive: true, force: true }));
     const file = name => join(dir, name);
     mkdirSync(file("rpg/roms"), { recursive: true });
+    mkdirSync(file("eebbk/roms"), { recursive: true });
     mkdirSync(file("scripts"));
     copyFileSync(new URL("../scripts/gam2lib.mjs", import.meta.url), file("scripts/gam2lib.mjs"));
     copyFileSync(new URL("../" + catalog, import.meta.url), file(catalog));
+    copyFileSync(new URL("../" + nativeCatalog, import.meta.url), file(nativeCatalog));
     function run(...args) {
         return spawnSync(process.execPath, ["scripts/gam2lib.mjs", ...args], { cwd: dir, encoding: "utf8" });
     }
@@ -29,6 +32,67 @@ function fixture(t) {
     }
     return { file, run, rejects };
 }
+
+test("实际游戏目录展开后，RPG 和电子词典的游戏 ID、存档及截图键互不冲突", async () => {
+    await import("../rpg/app.js");
+    await import("../eebbk/glue.js");
+    const rpg = globalThis.BBKSimulator;
+    const emulator = globalThis.BBK4988Glue;
+    const entries = JSON.parse(readFileSync(new URL("../" + catalog, import.meta.url)));
+    const native = JSON.parse(readFileSync(new URL("../" + nativeCatalog, import.meta.url)));
+    const keys = new Set();
+    const ids = new Set();
+    function claim(id, ...slots) {
+        assert.equal(typeof id, "string");
+        assert.ok(id && id.trim() === id && !id.startsWith("local-"), id);
+        assert.ok(!ids.has(id), "重复游戏 ID " + id);
+        ids.add(id);
+        for (const key of slots) {
+            assert.ok(!keys.has(key), "重复存储键 " + key);
+            keys.add(key);
+        }
+    }
+    for (const { id } of emulator.buildPickerGames(native)) {
+        claim(id, emulator.slotKey(id, 0), emulator.slotKey(id, 0) + ".ts", emulator.slotScreenshotKey(id, 0));
+    }
+    // 曾收录的旧版仍可能有用户存档，暂停展示的游戏也应保留原 ID。
+    for (const { id } of [...rpg.playableCatalog(entries), ...entries.filter(g => g.unsupported)]) {
+        claim(id, rpg.saveStorageKey(id, 0));
+    }
+});
+
+test("gam2lib 安装前拒绝动态 4988、跨模块和保留 ID，不写入目录与资源", t => {
+    const { file, run, rejects } = fixture(t);
+    const before = readFileSync(file(catalog));
+    const nativeBefore = readFileSync(file(nativeCatalog));
+    writeFileSync(file("source.gam"), gam);
+    for (const id of ["yxzs-4988", "魔塔", "魔塔.screenshot", "魔塔.ts", "伏魔记-1.3", "__home__", "local-123-abcd1234", "local-custom", " "]) {
+        rejects(/ID/, "source.gam", "--install", id, "测试");
+        assert.equal(existsSync(file("rpg/roms/测试.lib")), false);
+        assert.deepEqual(readFileSync(file(catalog)), before);
+        assert.deepEqual(readFileSync(file(nativeCatalog)), nativeBefore);
+    }
+    const result = run("source.gam", "--install", "custom-4988", "测试");
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(JSON.parse(readFileSync(file(catalog))).at(-1).id, "custom-4988");
+});
+
+test("gam2lib 更新已有游戏前，检查手工收录导致的最终 ID 重复", t => {
+    const { file, rejects } = fixture(t);
+    const entries = JSON.parse(readFileSync(file(catalog)));
+    const old = entries.find(g => g.id === "yxzs");
+    const target = file("rpg/roms/" + old.file);
+    writeFileSync(file("source.gam"), gam);
+    writeFileSync(target, "KEEP");
+    for (const id of ["yxzs", "yxzs-4988"]) {
+        const before = JSON.stringify([{ id, name: "重复", file: "冲突.lib" }, ...entries]);
+        writeFileSync(file(catalog), before);
+        rejects(/ID 冲突/, "source.gam", "--install", "yxzs", "新名字");
+        assert.equal(readFileSync(file(catalog), "utf8"), before);
+        assert.equal(readFileSync(target, "utf8"), "KEEP");
+        assert.equal(existsSync(file("rpg/roms/冲突.lib")), false);
+    }
+});
 
 test("gam2lib 不覆盖任意后缀的输入或其软硬链接", t => {
     const { file, run, rejects } = fixture(t);

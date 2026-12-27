@@ -9,10 +9,8 @@ import java.sysLoadBoxMappingsIntoKotlin
 
 object ScriptResources {
 
-    /**
-     * 全局事件标志1-2400
-     */
-    var globalEvents = BooleanArray(2401)
+    // 事件号与变量地址同为 16 位。旧档只保存 1..2400，《盗墓录》还使用 8617。
+    val globalEvents = BooleanArray(1 shl 16)
 
     /**
      * 全局变量0-199,局部变量200-239,脚本用无符号 16 位寻址（如《牛妞历险记》的 999）
@@ -93,9 +91,8 @@ object ScriptResources {
      * 初始化全局事件
      */
     fun initGlobalEvents() {
-        for (i in 1..2400) {
-            globalEvents[i] = false
-        }
+        globalEvents.fill(false)
+        currentTriggeringBox = null
         // 新游戏时清空宝箱映射
         boxEventMapping.clear()
         
@@ -141,7 +138,7 @@ object ScriptResources {
 
     /**
      * 将全局事件num标志设置为true
-     * @param num 1-2400
+     * @param num 脚本中的无符号 16 位事件号
      */
     fun setEvent(num: Int) {
         globalEvents[num] = true
@@ -172,16 +169,22 @@ object ScriptResources {
             out.writeInt(i)
             out.writeLong(variables[i].toLong())
         }
+        // v11 仅追加旧格式未覆盖且已触发的事件号。
+        val extra = globalEvents.indices.filter { it !in 1..2400 && globalEvents[it] }
+        out.writeInt(extra.size)
+        for (id in extra) out.writeInt(id)
     }
 
     fun read(coder: ObjectInput) {
         readInto(coder, globalEvents, variables)
+        currentTriggeringBox = null
         boxEventMapping.clear()
         initBoxMappingFromJS()
     }
 
     internal fun readInto(coder: ObjectInput, globalEvents: BooleanArray, variables: IntArray) {
-        // 读全局事件
+        // 旧档没有扩展标志，不能继承上一次游戏的状态。
+        globalEvents.fill(false)
         for (i in 1..2400) {
             globalEvents[i] = coder.readBoolean()
         }
@@ -200,6 +203,15 @@ object ScriptResources {
                 require(address > previous && address < variables.size) { "无效的剧情变量地址" }
                 variables[address] = coder.readLong().toInt()
                 previous = address
+            }
+        }
+        if (coder.version >= 11) {
+            var previous = -1
+            repeat(coder.readInt()) {
+                val id = coder.readInt()
+                require(id > previous && id !in 1..2400 && id < globalEvents.size) { "无效的扩展事件号" }
+                globalEvents[id] = true
+                previous = id
             }
         }
     }

@@ -1,5 +1,5 @@
 // 三国霸业当前版本的存档备份 / 还原逻辑。
-// 只处理现行的按版本隔离格式，不兼容已下线游戏或历史备份格式。
+// 备份文件格式不变。浏览器内按版本、槽位整对存放，仍可读旧的双键存档。
 
 (function (global) {
     "use strict";
@@ -18,6 +18,10 @@
             id: "baye/" + libId,
             name: lib.name,
             slots: 3,
+            slotKey: function (slot) {
+                return "baye/slot/" + libId + "/" + slot;
+            },
+            // 仅用于读取和迁移旧存档。
             slotKeys: function (slot) {
                 return [
                     "baye//data//sango" + (slot * 2) + ".sav@" + libId,
@@ -114,12 +118,22 @@
             return null;
         }
 
-        var keys = profile.slotKeys(slot);
-        var files = [];
-        for (var index = 0; index < keys.length; index++) {
-            files.push(readKey(keys[index]));
+        var key = profile.slotKey(slot);
+        var raw = readKey(key);
+        if (raw == null) {
+            var legacy = profile.slotKeys(slot).map(function (name) { return readKey(name); });
+            if (areValidFiles(profile, legacy)) return legacy;
+            // 读取两份旧文件期间，另一标签页可能刚迁移完该槽。
+            raw = readKey(key);
+            if (raw == null) return null;
         }
-        return areValidFiles(profile, files) ? files : null;
+        // 已存在的新档损坏时不能静默回退到过时的旧档。
+        try {
+            var files = JSON.parse(raw);
+            return areValidFiles(profile, files) ? files : null;
+        } catch (error) {
+            return null;
+        }
     }
 
     function buildExportPayload(profile, slot, readKey) {
@@ -164,20 +178,6 @@
         return !!parsed && !!profile && parsed.profileId === profile.id;
     }
 
-    function restorePrevious(entries, completed, previous, writeKey, removeKey) {
-        for (var index = completed - 1; index >= 0; index--) {
-            try {
-                if (previous[index] === null && typeof removeKey === "function") {
-                    removeKey(entries[index].key);
-                } else if (previous[index] !== null) {
-                    writeKey(entries[index].key, previous[index]);
-                }
-            } catch (error) {
-                // 回滚只能尽力完成；调用方仍会收到失败结果。
-            }
-        }
-    }
-
     function applyRestore(profile, slot, files, writeKey, readKey, removeKey) {
         if (!isValidSlot(profile, slot) ||
                 !areValidFiles(profile, files) ||
@@ -185,49 +185,21 @@
             return false;
         }
 
-        var keys = profile.slotKeys(slot);
-        var entries = [];
-        for (var index = 0; index < keys.length; index++) {
-            entries.push({ key: keys[index], value: files[index] });
+        // 单次 localStorage 写入即提交整个槽。配额不足时原值不变，
+        // 同槽并发写入也不会把两个进度各自的一半拼到一起。
+        var key = profile.slotKey(slot);
+        try {
+            var migrate = typeof readKey === "function" && typeof removeKey === "function" &&
+                readKey(key) == null;
+            if (writeKey(key, JSON.stringify(files)) === false) return false;
+        } catch (error) {
+            return false;
         }
-
-        var previous = [];
-        if (typeof readKey === "function") {
-            try {
-                for (var readIndex = 0; readIndex < entries.length; readIndex++) {
-                    previous.push(readKey(entries[readIndex].key));
-                }
-            } catch (error) {
-                return false;
-            }
-        }
-
-        for (var writeIndex = 0; writeIndex < entries.length; writeIndex++) {
-            try {
-                if (writeKey(entries[writeIndex].key, entries[writeIndex].value) === false) {
-                    if (previous.length) {
-                        restorePrevious(
-                            entries,
-                            writeIndex,
-                            previous,
-                            writeKey,
-                            removeKey
-                        );
-                    }
-                    return false;
-                }
-            } catch (error) {
-                if (previous.length) {
-                    restorePrevious(
-                        entries,
-                        writeIndex,
-                        previous,
-                        writeKey,
-                        removeKey
-                    );
-                }
-                return false;
-            }
+        if (migrate) {
+            // 仅在提交成功后清理该槽的旧键，清理失败不影响新档。
+            profile.slotKeys(slot).forEach(function (name) {
+                try { removeKey(name); } catch (error) {}
+            });
         }
         return true;
     }

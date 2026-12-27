@@ -68348,6 +68348,7 @@ window["game.core"] = function(_, Typescript) {
   var Error_init = Typescript.typescript.Error_init_pdl1vj$;
   var Kind_INTERFACE = Typescript.Kind.INTERFACE;
   var L0 = Typescript.Long.ZERO;
+  var IllegalArgumentException_init = Typescript.typescript.IllegalArgumentException_init_pdl1vj$;
   var throwUPAE = Typescript.throwUPAE;
   var coerceIn = Typescript.typescript.ranges.coerceIn_e4yvb3$;
   var repeat = Typescript.typescript.text.repeat_94bcnn$;
@@ -68414,7 +68415,6 @@ window["game.core"] = function(_, Typescript) {
   var sorted = Typescript.typescript.collections.sorted_exjks8$;
   var replace = Typescript.typescript.text.replace_r2fvfm$;
   var toShort = Typescript.toShort;
-  var IllegalArgumentException_init = Typescript.typescript.IllegalArgumentException_init_pdl1vj$;
   var firstOrNull_0 = Typescript.typescript.collections.firstOrNull_us0mfu$;
   var getOrNull_0 = Typescript.typescript.collections.getOrNull_mrm5p$;
   var getOrNull_1 = Typescript.typescript.collections.getOrNull_8ujjk8$;
@@ -68434,6 +68434,8 @@ window["game.core"] = function(_, Typescript) {
   var eachCount = Typescript.typescript.collections.eachCount_kji7v9$;
   var Grouping = Typescript.typescript.collections.Grouping;
   var fill = Typescript.typescript.collections.fill_tpuxuu$;
+  var fill_0 = Typescript.typescript.collections.fill_py0txo$;
+  var get_indices_3 = Typescript.typescript.collections.get_indices_l1lu5t$;
   var defineInlineFunction = Typescript.defineInlineFunction;
   var HashMap_init_0 = Typescript.typescript.collections.HashMap_init_q3lmfv$;
   var L400 = Typescript.Long.fromInt(400);
@@ -68443,6 +68445,7 @@ window["game.core"] = function(_, Typescript) {
   var L20 = Typescript.Long.fromInt(20);
   var split_0 = Typescript.typescript.text.split_o64adg$;
   var trim = Typescript.typescript.text.trim_gw00vp$;
+  var L2500 = Typescript.Long.fromInt(2500);
   var last_0 = Typescript.typescript.collections.last_2p1efm$;
   var sliceArray_0 = Typescript.typescript.collections.sliceArray_dww5cs$;
   var toTypedArray = Typescript.typescript.collections.toTypedArray_964n91$;
@@ -71232,6 +71235,7 @@ window["game.core"] = function(_, Typescript) {
     out.writeLong_s8cxhz$(this.mWalkingCnt_xj4ebn$_0);
     out.writeInt_za3lpa$(this.posInMap.x);
     out.writeInt_za3lpa$(this.posInMap.y);
+    this.writePatrol_vcd9jg$(out);
   };
   NPC.prototype.decode_setnfj$ = function (coder) {
     this.type = coder.readInt();
@@ -71246,6 +71250,30 @@ window["game.core"] = function(_, Typescript) {
     this.mActiveCnt_bik1a6$_0 = coder.readLong();
     this.mWalkingCnt_xj4ebn$_0 = coder.readLong();
     this.setPosInMap_vux9f0$(coder.readInt(), coder.readInt());
+    this.readPatrol_setnfj$(coder);
+  };
+  NPC.prototype.writePatrol_vcd9jg$ = function (out) {
+    out.writeInt_za3lpa$(this.pauseTicks_t4dg6s$_0 + 1 | 0);
+    out.writeInt_za3lpa$(this.destinationX_3o7w22$_0 + 1 | 0);
+    out.writeInt_za3lpa$(this.destinationY_3o7w2x$_0 + 1 | 0);
+  };
+  function NPC$readPatrol$readValue(closure$coder) {
+    return function () {
+      if (closure$coder.version < 11)
+        return -1;
+      var value = closure$coder.readInt() - 1 | 0;
+      if (!(-1 <= value && value <= 255)) {
+        var message = '\u65E0\u6548\u7684\u5DE1\u903B\u72B6\u6001';
+        throw IllegalArgumentException_init(message.toString());
+      }
+      return value;
+    };
+  }
+  NPC.prototype.readPatrol_setnfj$ = function (coder) {
+    var readValue = NPC$readPatrol$readValue(coder);
+    this.pauseTicks_t4dg6s$_0 = readValue();
+    this.destinationX_3o7w22$_0 = readValue();
+    this.destinationY_3o7w2x$_0 = readValue();
   };
   function NPC$ICanWalk() {
   }
@@ -72579,6 +72607,7 @@ window["game.core"] = function(_, Typescript) {
     out.writeInt_za3lpa$(this.step);
     out.writeInt_za3lpa$(this.posInMap.x);
     out.writeInt_za3lpa$(this.posInMap.y);
+    this.writePatrol_vcd9jg$(out);
   };
   SceneObj.prototype.decode_setnfj$ = function (coder) {
     this.type = coder.readInt();
@@ -72590,6 +72619,7 @@ window["game.core"] = function(_, Typescript) {
     this.direction = Direction$Companion_getInstance().fromInt_za3lpa$(coder.readInt());
     this.step = coder.readInt();
     this.setPosInMap_vux9f0$(coder.readInt(), coder.readInt());
+    this.readPatrol_setnfj$(coder);
   };
   SceneObj.prototype.walk = function () {
   };
@@ -84976,7 +85006,7 @@ window["game.core"] = function(_, Typescript) {
   function SaveLoadGame() {
     SaveLoadGame_instance = this;
     this.magicNum = 24950;
-    this.version = 10;
+    this.version = 11;
     this.startNewGame = true;
     this.MapType = 1;
     this.MapIndex = 1;
@@ -84986,6 +85016,8 @@ window["game.core"] = function(_, Typescript) {
     this.ScriptIndex = 1;
     this.SceneName = '';
     this.NpcObjs = [];
+    this.npcEventElapsed_8be2vx$ = L0;
+    this.NPC_EVENT_INTERVAL_8be2vx$ = 450;
     this.scriptProcess = null;
     this.playerDb = ArrayList_init();
     this.allowTossArm = true;
@@ -85093,7 +85125,7 @@ window["game.core"] = function(_, Typescript) {
       out.writeInt_za3lpa$(game.playerList.get_za3lpa$(i).index);
     }
     out.writeInt_za3lpa$(24950);
-    out.writeInt_za3lpa$(10);
+    out.writeInt_za3lpa$(11);
     out.writeInt_za3lpa$(this.MapType);
     out.writeInt_za3lpa$(this.MapIndex);
     if (this.MapScreenX < 0 || this.MapScreenX > 1000) {
@@ -85158,6 +85190,8 @@ window["game.core"] = function(_, Typescript) {
       out.writeByte_s8j3t7$(toByte(p_0.turnMpAdjustment));
     }
     out.writeLong_s8cxhz$(Typescript.Long.fromInt(CombatRandom_getInstance().state));
+    out.writeBoolean_6taknv$(Global_getInstance().disableSave);
+    out.writeInt_za3lpa$(this.npcEventElapsed_8be2vx$.toInt());
   };
   SaveLoadGame.prototype.validate_8a793l$ = function (game, hex) {
     var tmp$;
@@ -85214,7 +85248,7 @@ window["game.core"] = function(_, Typescript) {
     if (coder.readInt() !== 24950)
       return false;
     var version = coder.readInt();
-    if (!(4 <= version && version <= 10))
+    if (!(4 <= version && version <= 11))
       return false;
     coder.version = version;
     var mapType = coder.readInt();
@@ -85338,6 +85372,14 @@ window["game.core"] = function(_, Typescript) {
       if (apply)
         CombatRandom_getInstance().restore(randomState);
     }
+    var disabled = version >= 11 && coder.readBoolean();
+    var elapsed = version >= 11 ? coder.readInt() : 0;
+    if (elapsed >= 450)
+      return false;
+    if (apply) {
+      Global_getInstance().disableSave = disabled;
+      this.npcEventElapsed_8be2vx$ = Typescript.Long.fromInt(elapsed);
+    }
     return true;
   };
   SaveLoadGame.$metadata$ = {
@@ -85376,12 +85418,13 @@ window["game.core"] = function(_, Typescript) {
       array[i] = NPC$Companion_getInstance().empty;
     }
     this.mNPCObj_0 = array;
-    this.npcEventElapsed_0 = L0;
     this.autoWalkDirection_0 = null;
     this.walkElapsed_0 = L0;
     this.mCanWalk_0 = new ScreenMainGame$mCanWalk$ObjectLiteral(this);
     if (SaveLoadGame_getInstance().startNewGame) {
       Combat$Companion_getInstance().FightDisable();
+      Global_getInstance().disableSave = false;
+      SaveLoadGame_getInstance().npcEventElapsed_8be2vx$ = L0;
       var currentGame = sysGetChoiceLibName().toUpperCase();
       if (!equals(currentGame, 'FMJSNLWQ') && !equals(currentGame, 'FMJMVKXQ') && !equals(currentGame, 'FMJHMAHQ')) {
         ScriptResources_getInstance().initGlobalVar();
@@ -85401,7 +85444,6 @@ window["game.core"] = function(_, Typescript) {
       println('===== \u5F00\u59CB\u6062\u590D\u6E38\u620F\u72B6\u6001 =====');
       println('\u5730\u56FE: ' + SaveLoadGame_getInstance().MapType + ':' + SaveLoadGame_getInstance().MapIndex);
       println('\u811A\u672C: ' + SaveLoadGame_getInstance().ScriptType + ':' + SaveLoadGame_getInstance().ScriptIndex);
-      this.adjustScreenPositionForPlayer_0();
       this.loadMap_tjonv8$(SaveLoadGame_getInstance().MapType, SaveLoadGame_getInstance().MapIndex, SaveLoadGame_getInstance().MapScreenX, SaveLoadGame_getInstance().MapScreenY);
       println('\u91CD\u65B0\u521D\u59CB\u5316\u5730\u56FE\u548CNPC...');
       var savedNpcs = SaveLoadGame_getInstance().NpcObjs;
@@ -85437,6 +85479,7 @@ window["game.core"] = function(_, Typescript) {
         var element_1 = tmp$_2.next();
         element_1.setICanWalk_mkhjrq$(this.mCanWalk_0);
       }
+      this.adjustScreenPositionForPlayer_0();
       this.scriptProcess = ensureNotNull(SaveLoadGame_getInstance().scriptProcess);
       this.scriptProcess.goonExecute = true;
       println('===== \u6E38\u620F\u72B6\u6001\u6062\u590D\u5B8C\u6210 =====');
@@ -85598,9 +85641,9 @@ window["game.core"] = function(_, Typescript) {
     var tmp$;
     this.updateAutoWalk_0(delta);
     if (this.usesNativeNpcEvents_8be2vx$) {
-      this.npcEventElapsed_0 = this.npcEventElapsed_0.add(delta);
-      var due = this.npcEventElapsed_0.toNumber() >= 450;
-      this.npcEventElapsed_0 = this.npcEventElapsed_0.modulo(Typescript.Long.fromInt(450));
+      SaveLoadGame_getInstance().npcEventElapsed_8be2vx$ = SaveLoadGame_getInstance().npcEventElapsed_8be2vx$.add(delta);
+      var due = SaveLoadGame_getInstance().npcEventElapsed_8be2vx$.toNumber() >= 450;
+      SaveLoadGame_getInstance().npcEventElapsed_8be2vx$ = SaveLoadGame_getInstance().npcEventElapsed_8be2vx$.modulo(Typescript.Long.fromInt(450));
       tmp$ = due;
     } else
       tmp$ = false;
@@ -85813,7 +85856,7 @@ window["game.core"] = function(_, Typescript) {
       return true;
     if (this.currentMap != null) {
       var id = ensureNotNull(this.currentMap).getEventNum_vux9f0$(x, y);
-      if (id !== 0) {
+      if (id > 0) {
         this.scriptProcess.triggerEvent_za3lpa$(id + 40 | 0);
         return true;
       }
@@ -85843,10 +85886,16 @@ window["game.core"] = function(_, Typescript) {
     return this.currentMap == null ? false : ensureNotNull(this.currentMap).canPlayerWalk_vux9f0$(x, y) && this.getNpcFromPosInMap_vux9f0$(x, y).isEmpty;
   };
   ScreenMainGame.prototype.canPlayerWalk_0 = function (x, y) {
+    var tmp$, tmp$_0, tmp$_1;
     if (this.currentMap == null)
       return false;
-    var offset = 4;
-    if (x < (-offset | 0) || x >= (ensureNotNull(this.currentMap).mapWidth + offset | 0) || y < (-offset | 0) || y >= (ensureNotNull(this.currentMap).mapHeight + offset | 0)) {
+    tmp$ = ensureNotNull(this.currentMap).mapWidth;
+    if (!!(0 <= x && x < tmp$)) {
+      tmp$_0 = ensureNotNull(this.currentMap).mapHeight;
+      tmp$_1 = !(0 <= y && y < tmp$_0);
+    } else
+      tmp$_1 = true;
+    if (tmp$_1) {
       return false;
     }
     if (this.canPlayerWalkNormally_0(x, y)) {
@@ -86395,8 +86444,40 @@ window["game.core"] = function(_, Typescript) {
     return this.getTreasureBoxes_0();
   };
   ScreenMainGame.prototype.adjustScreenPositionForPlayer_0 = function () {
+    var tmp$, tmp$_0, tmp$_1, tmp$_2, tmp$_3, tmp$_4, tmp$_5, tmp$_6;
     var firstPlayer = firstOrNull(this.playerList);
     if (firstPlayer != null) {
+      tmp$ = this.currentMap;
+      if (tmp$ == null) {
+        return;
+      }
+      var map = tmp$;
+      var pos = firstPlayer.posInMap;
+      tmp$_0 = map.mapWidth;
+      tmp$_1 = pos.x;
+      if (!!(0 <= tmp$_1 && tmp$_1 < tmp$_0)) {
+        tmp$_2 = map.mapHeight;
+        tmp$_3 = pos.y;
+        tmp$_4 = !(0 <= tmp$_3 && tmp$_3 < tmp$_2);
+      } else
+        tmp$_4 = true;
+      if (tmp$_4) {
+        var x0 = coerceIn(toShort(pos.x), 0, map.mapWidth - 1 | 0);
+        var y0 = coerceIn(toShort(pos.y), 0, map.mapHeight - 1 | 0);
+        firstPlayer.setPosInMap_vux9f0$(x0, y0);
+        var closest = 2147483647;
+        tmp$_5 = map.mapHeight;
+        for (var y = 0; y < tmp$_5; y++) {
+          tmp$_6 = map.mapWidth;
+          for (var x = 0; x < tmp$_6; x++) {
+            var distance = abs(x - x0 | 0) + abs(y - y0 | 0) | 0;
+            if (distance < closest && this.canPlayerWalkNormally_0(x, y)) {
+              firstPlayer.setPosInMap_vux9f0$(x, y);
+              closest = distance;
+            }
+          }
+        }
+      }
       var playerMapX = firstPlayer.posInMap.x;
       var playerMapY = firstPlayer.posInMap.y;
       var centerOffsetX = 4;
@@ -86407,6 +86488,7 @@ window["game.core"] = function(_, Typescript) {
       var oldScreenY = SaveLoadGame_getInstance().MapScreenY;
       SaveLoadGame_getInstance().MapScreenX = newScreenX;
       SaveLoadGame_getInstance().MapScreenY = newScreenY;
+      this.mMapScreenPos_0.set_vux9f0$(newScreenX, newScreenY);
       DebugLogger_getInstance().info(DebugLogger$Tags_getInstance().CHARACTER_STATE, 'AdjustScreenPos', '\u6839\u636EPlayer\u4F4D\u7F6E\u8C03\u6574\u5C4F\u5E55\u5750\u6807 - Player\u5730\u56FE\u4F4D\u7F6E: (' + playerMapX + ', ' + playerMapY + '), \u5C4F\u5E55\u5750\u6807: (' + oldScreenX + ', ' + oldScreenY + ') -> (' + newScreenX + ', ' + newScreenY + ')');
     } else {
       DebugLogger_getInstance().warn(DebugLogger$Tags_getInstance().CHARACTER_STATE, 'AdjustScreenPos', '\u65E0\u6CD5\u8C03\u6574\u5C4F\u5E55\u4F4D\u7F6E - \u672A\u627E\u5230Player');
@@ -87106,7 +87188,7 @@ window["game.core"] = function(_, Typescript) {
   };
   function ScriptResources() {
     ScriptResources_instance = this;
-    this.globalEvents = Typescript.booleanArray(2401);
+    this.globalEvents = Typescript.booleanArray(65536);
     this.variables = new Int32Array(65536);
     this.boxEventMapping_0 = LinkedHashMap_init();
     this.currentTriggeringBox = null;
@@ -87198,9 +87280,8 @@ window["game.core"] = function(_, Typescript) {
     fill(this.variables, 0, 240);
   };
   ScriptResources.prototype.initGlobalEvents = function () {
-    for (var i = 1; i <= 2400; i++) {
-      this.globalEvents[i] = false;
-    }
+    fill_0(this.globalEvents, false);
+    this.currentTriggeringBox = null;
     this.boxEventMapping_0.clear();
     this.initBoxMappingFromJS_0();
   };
@@ -87238,7 +87319,7 @@ window["game.core"] = function(_, Typescript) {
     this.globalEvents[num] = false;
   };
   ScriptResources.prototype.write_vcd9jg$ = function (out) {
-    var tmp$, tmp$_0;
+    var tmp$, tmp$_0, tmp$_1;
     for (var i = 1; i <= 2400; i++) {
       out.writeBoolean_6taknv$(this.globalEvents[i]);
     }
@@ -87257,13 +87338,31 @@ window["game.core"] = function(_, Typescript) {
         out.writeInt_za3lpa$(i_2);
         out.writeLong_s8cxhz$(Typescript.Long.fromInt(this.variables[i_2]));
       }
+    var $receiver = get_indices_3(this.globalEvents);
+    var destination = ArrayList_init();
+    var tmp$_2;
+    tmp$_2 = $receiver.iterator();
+    while (tmp$_2.hasNext()) {
+      var element = tmp$_2.next();
+      if (!(1 <= element && element <= 2400) && this.globalEvents[element])
+        destination.add_11rb$(element);
+    }
+    var extra = destination;
+    out.writeInt_za3lpa$(extra.size);
+    tmp$_1 = extra.iterator();
+    while (tmp$_1.hasNext()) {
+      var id = tmp$_1.next();
+      out.writeInt_za3lpa$(id);
+    }
   };
   ScriptResources.prototype.read_setnfj$ = function (coder) {
     this.readInto_sxsfjt$(coder, this.globalEvents, this.variables);
+    this.currentTriggeringBox = null;
     this.boxEventMapping_0.clear();
     this.initBoxMappingFromJS_0();
   };
   ScriptResources.prototype.readInto_sxsfjt$ = function (coder, globalEvents, variables) {
+    fill_0(globalEvents, false);
     for (var i = 1; i <= 2400; i++) {
       globalEvents[i] = coder.readBoolean();
     }
@@ -87282,6 +87381,19 @@ window["game.core"] = function(_, Typescript) {
         }
         variables[address] = coder.readLong().toInt();
         previous.v = address;
+      }
+    }
+    if (coder.version >= 11) {
+      var previous_0 = {v: -1};
+      var times_0 = coder.readInt();
+      for (var index_0 = 0; index_0 < times_0; index_0++) {
+        var id = coder.readInt();
+        if (!(id > previous_0.v && !(1 <= id && id <= 2400) && id < globalEvents.length)) {
+          var message_0 = '\u65E0\u6548\u7684\u6269\u5C55\u4E8B\u4EF6\u53F7';
+          throw IllegalArgumentException_init(message_0.toString());
+        }
+        globalEvents[id] = true;
+        previous_0.v = id;
       }
     }
   };
@@ -90213,10 +90325,10 @@ window["game.core"] = function(_, Typescript) {
   };
   ScreenMessageBox.prototype.onKeyUp_za3lpa$ = function (key) {
     if (key === Global_getInstance().KEY_ENTER) {
+      this.exit_0();
       if (this.index_0 === 0 && this.mOnOkClickListener_0 != null) {
         this.mOnOkClickListener_0.onOKClick();
       }
-      this.exit_0();
     } else if (key === Global_getInstance().KEY_CANCEL) {
       this.exit_0();
     }
@@ -90411,8 +90523,7 @@ window["game.core"] = function(_, Typescript) {
     this.this$ScreenSaveLoadGame = this$ScreenSaveLoadGame;
   }
   ScreenSaveLoadGame$onKeyUp$ObjectLiteral.prototype.onOKClick = function () {
-    this.this$ScreenSaveLoadGame.saveGame_epr4t4$(this.closure$file);
-    this.this$ScreenSaveLoadGame.exit_0();
+    this.this$ScreenSaveLoadGame.saveAndExit_0(this.closure$file);
   };
   ScreenSaveLoadGame$onKeyUp$ObjectLiteral.$metadata$ = {
     kind: Kind_CLASS,
@@ -90437,9 +90548,7 @@ window["game.core"] = function(_, Typescript) {
         this.game.changeScreen_gacx6e$(ScreenViewType$SCREEN_MAIN_GAME_getInstance());
       } else {
         if (!file.exists()) {
-          file.createNewFile();
-          this.saveGame_epr4t4$(file);
-          this.exit_0();
+          this.saveAndExit_0(file);
         } else {
           this.pushScreen_2o7n0o$(new ScreenMessageBox(this, '\u8986\u76D6\u539F\u8FDB\u5EA6?', new ScreenSaveLoadGame$onKeyUp$ObjectLiteral(file, this)));
         }
@@ -90462,11 +90571,55 @@ window["game.core"] = function(_, Typescript) {
     ioIn.close();
     return true;
   };
-  ScreenSaveLoadGame.prototype.saveGame_epr4t4$ = function (file) {
-    var o = objectOutputOf(file);
-    SaveLoadGame_getInstance().write_bvlcvx$(this.game, o);
-    ScriptResources_getInstance().write_vcd9jg$(o);
-    o.close();
+  ScreenSaveLoadGame.prototype.saveAndExit_0 = function (file) {
+    try {
+      var o = objectOutputOf(file);
+      SaveLoadGame_getInstance().write_bvlcvx$(this.game, o);
+      ScriptResources_getInstance().write_vcd9jg$(o);
+      o.close();
+    } catch (error) {
+      var message = (error != null ? error.name : null) == 'QuotaExceededError' ? '\u5B58\u6863\u5931\u8D25\uFF0C\u7A7A\u95F4\u4E0D\u8DB3' : '\u5B58\u6863\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5\u5B58\u50A8\u6743\u9650';
+      this.pushScreen_2o7n0o$(new ScreenSaveLoadGame$SaveError(this, message));
+      return;
+    }
+    this.exit_0();
+  };
+  function ScreenSaveLoadGame$SaveError(parent, message) {
+    this.parent_tildpn$_0 = parent;
+    this.message = message;
+    this.remaining_0 = L2500;
+    this.keyHeld_0 = false;
+    this.isPopup_wxe1er$_0 = true;
+  }
+  Object.defineProperty(ScreenSaveLoadGame$SaveError.prototype, 'parent', {
+    get: function () {
+      return this.parent_tildpn$_0;
+    }
+  });
+  Object.defineProperty(ScreenSaveLoadGame$SaveError.prototype, 'isPopup', {
+    configurable: true,
+    get: function () {
+      return this.isPopup_wxe1er$_0;
+    }
+  });
+  ScreenSaveLoadGame$SaveError.prototype.draw_9in0vv$ = function (canvas) {
+    Util_getInstance().showMessage_g6cl4j$(canvas, this.message);
+  };
+  ScreenSaveLoadGame$SaveError.prototype.update_s8cxhz$ = function (delta) {
+    this.remaining_0 = this.remaining_0.subtract(delta);
+    if (this.remaining_0.toNumber() <= 0 && !this.keyHeld_0)
+      this.popScreen();
+  };
+  ScreenSaveLoadGame$SaveError.prototype.onKeyDown_za3lpa$ = function (key) {
+    this.keyHeld_0 = true;
+  };
+  ScreenSaveLoadGame$SaveError.prototype.onKeyUp_za3lpa$ = function (key) {
+    this.popScreen();
+  };
+  ScreenSaveLoadGame$SaveError.$metadata$ = {
+    kind: Kind_CLASS,
+    simpleName: 'SaveError',
+    interfaces: [BaseScreen]
   };
   ScreenSaveLoadGame.$metadata$ = {
     kind: Kind_CLASS,
@@ -92435,6 +92588,14 @@ window["game.core"] = function(_, Typescript) {
   ScreenMessageBox.prototype.showMessage_4wgjuj$ = BaseScreen.prototype.showMessage_4wgjuj$;
   ScreenMessageBox.prototype.showMessage_61zpoe$ = BaseScreen.prototype.showMessage_61zpoe$;
   Object.defineProperty(ScreenMessageBox.prototype, 'game', Object.getOwnPropertyDescriptor(BaseScreen.prototype, 'game'));
+  Object.defineProperty(ScreenSaveLoadGame$SaveError.prototype, 'screenName', Object.getOwnPropertyDescriptor(BaseScreen.prototype, 'screenName'));
+  ScreenSaveLoadGame$SaveError.prototype.willAppear = BaseScreen.prototype.willAppear;
+  ScreenSaveLoadGame$SaveError.prototype.popScreen = BaseScreen.prototype.popScreen;
+  ScreenSaveLoadGame$SaveError.prototype.pushScreen_2o7n0o$ = BaseScreen.prototype.pushScreen_2o7n0o$;
+  ScreenSaveLoadGame$SaveError.prototype.getCurScreen = BaseScreen.prototype.getCurScreen;
+  ScreenSaveLoadGame$SaveError.prototype.showMessage_4wgjuj$ = BaseScreen.prototype.showMessage_4wgjuj$;
+  ScreenSaveLoadGame$SaveError.prototype.showMessage_61zpoe$ = BaseScreen.prototype.showMessage_61zpoe$;
+  Object.defineProperty(ScreenSaveLoadGame$SaveError.prototype, 'game', Object.getOwnPropertyDescriptor(BaseScreen.prototype, 'game'));
   Object.defineProperty(ScreenSaveLoadGame.prototype, 'isPopup', Object.getOwnPropertyDescriptor(BaseScreen.prototype, 'isPopup'));
   ScreenSaveLoadGame.prototype.willAppear = BaseScreen.prototype.willAppear;
   ScreenSaveLoadGame.prototype.popScreen = BaseScreen.prototype.popScreen;

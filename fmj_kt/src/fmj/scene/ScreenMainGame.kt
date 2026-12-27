@@ -19,6 +19,8 @@ import fmj.lib.ResMap
 import fmj.script.ScriptProcess
 import fmj.script.ScriptVM
 import fmj.script.ScriptResources
+import fmj.scene.SaveLoadGame.NPC_EVENT_INTERVAL
+import fmj.scene.SaveLoadGame.npcEventElapsed
 import fmj.views.BaseScreen
 import fmj.views.GameNode
 
@@ -94,7 +96,6 @@ class ScreenMainGame(
      * id--NPC或场景对象 (1-40)
      */
     private var mNPCObj = Array(41) { NPC.empty }
-    private var npcEventElapsed = 0L
     // 停步只清除本次行走方向，下一次按方向键仍可连走。
     private var autoWalkDirection: Direction? = null
     private var walkElapsed = 0L
@@ -138,6 +139,8 @@ class ScreenMainGame(
     init {
         if (SaveLoadGame.startNewGame) { // 开始新游戏
             Combat.FightDisable()
+            Global.disableSave = false
+            npcEventElapsed = 0L
 
             // FMJSNLWQ 游戏不清理全局变量，保留 FMJYMQZQ 的进度数据
             val currentGame = java.sysGetChoiceLibName().uppercase()
@@ -162,9 +165,6 @@ class ScreenMainGame(
             println("地图: ${SaveLoadGame.MapType}:${SaveLoadGame.MapIndex}")
             println("脚本: ${SaveLoadGame.ScriptType}:${SaveLoadGame.ScriptIndex}")
 
-            // 🔧 先调整屏幕位置，让Player显示在中心
-            adjustScreenPositionForPlayer()
-            
             loadMap(SaveLoadGame.MapType, SaveLoadGame.MapIndex,
                     SaveLoadGame.MapScreenX, SaveLoadGame.MapScreenY)
             
@@ -191,6 +191,7 @@ class ScreenMainGame(
                         it.setICanWalk(mCanWalk)
                     }
 
+            adjustScreenPositionForPlayer()
             // 恢复原始脚本进程
             scriptProcess = SaveLoadGame.scriptProcess!!
             scriptProcess.goonExecute = true
@@ -259,8 +260,8 @@ class ScreenMainGame(
         // Events during dialogue/battle do not queue up as future NPC moves.
         val npcEvent = if (usesNativeNpcEvents) {
             npcEventElapsed += delta
-            val due = npcEventElapsed >= 450
-            npcEventElapsed %= 450
+            val due = npcEventElapsed >= NPC_EVENT_INTERVAL
+            npcEventElapsed %= NPC_EVENT_INTERVAL
             due
         } else false
         if (scriptProcess.running) {
@@ -464,7 +465,7 @@ class ScreenMainGame(
         if (usesNativeNpcEvents && moved && Combat.StartNewRandomCombat()) return true
         if (currentMap != null) {
             val id = currentMap!!.getEventNum(x, y)
-            if (id != 0) {
+            if (id > 0) {
                 scriptProcess.triggerEvent(id + 40)
                 return true
             }
@@ -517,8 +518,7 @@ class ScreenMainGame(
     private fun canPlayerWalk(x: Int, y: Int): Boolean {
         // 首先检查地图边界，无论什么模式都不能超出地图范围
         if (currentMap == null) return false
-        val offset = 4
-        if (x < -offset || x >= currentMap!!.mapWidth + offset || y < -offset || y >= currentMap!!.mapHeight + offset) {
+        if (x !in 0 until currentMap!!.mapWidth || y !in 0 until currentMap!!.mapHeight) {
             return false
         }
         
@@ -1177,6 +1177,23 @@ class ScreenMainGame(
     private fun adjustScreenPositionForPlayer() {
         val firstPlayer = playerList.firstOrNull()
         if (firstPlayer != null) {
+            // 旧档可能把越界的 -4..-1 存成 65532..65535。先找回最近的
+            // 可行走空格，再定位镜头，避免读档后所有方向都被边界判断拦截。
+            val map = currentMap ?: return
+            val pos = firstPlayer.posInMap
+            if (pos.x !in 0 until map.mapWidth || pos.y !in 0 until map.mapHeight) {
+                val x0 = pos.x.toShort().toInt().coerceIn(0, map.mapWidth - 1)
+                val y0 = pos.y.toShort().toInt().coerceIn(0, map.mapHeight - 1)
+                firstPlayer.setPosInMap(x0, y0)
+                var closest = Int.MAX_VALUE
+                for (y in 0 until map.mapHeight) for (x in 0 until map.mapWidth) {
+                    val distance = kotlin.math.abs(x - x0) + kotlin.math.abs(y - y0)
+                    if (distance < closest && canPlayerWalkNormally(x, y)) {
+                        firstPlayer.setPosInMap(x, y)
+                        closest = distance
+                    }
+                }
+            }
             // 获取Player在地图中的位置
             val playerMapX = firstPlayer.posInMap.x
             val playerMapY = firstPlayer.posInMap.y
@@ -1196,6 +1213,7 @@ class ScreenMainGame(
             // 更新SaveLoadGame中的屏幕坐标
             SaveLoadGame.MapScreenX = newScreenX
             SaveLoadGame.MapScreenY = newScreenY
+            mMapScreenPos.set(newScreenX, newScreenY)
             
             DebugLogger.info(DebugLogger.Tags.CHARACTER_STATE, "AdjustScreenPos", 
                 "根据Player位置调整屏幕坐标 - Player地图位置: ($playerMapX, $playerMapY), 屏幕坐标: ($oldScreenX, $oldScreenY) -> ($newScreenX, $newScreenY)")

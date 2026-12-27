@@ -3,6 +3,7 @@
 
     var state = {
         games: [],
+        visibleGames: [],
         selectedId: "",
         opener: null,
         importSlot: null,
@@ -197,6 +198,10 @@
         busy.hidden = !isBusy;
     }
 
+    function selectedGame() {
+        return state.visibleGames.find(function (game) { return game.id === state.selectedId; });
+    }
+
     function updateSelection() {
         var cards = byId("game-list").querySelectorAll(".rom-card");
         Array.prototype.forEach.call(cards, function (card) {
@@ -204,7 +209,7 @@
             card.classList.toggle("is-selected", selected);
             card.setAttribute("aria-pressed", selected ? "true" : "false");
         });
-        byId("game-picker-use").disabled = !state.selectedId;
+        byId("game-picker-use").disabled = !selectedGame();
     }
 
     function selectGame(id) {
@@ -214,6 +219,7 @@
     }
 
     function renderGames(games) {
+        state.visibleGames = games;
         var list = byId("game-list");
         var fragment = global.document.createDocumentFragment();
 
@@ -295,7 +301,7 @@
                 state.games = games;
                 state.selectedId = games.some(function (game) { return game.id === selected; }) ? selected : "";
                 byId("game-count").textContent = games.length + " GAMES / 点击卡片后选择使用";
-                renderGames(games);
+                filterGames(byId("game-search").value || "");
                 // 旧浏览器仍可能选中非 FMJ 条目。加载时显示原因，不改写选取或存档。
                 return games.concat(entries.filter(function (entry) { return entry.unsupported; }));
             })
@@ -508,17 +514,12 @@
     }
 
     function useSelectedGame() {
-        if (!state.selectedId) {
-            return;
-        }
-
-        var game = state.games.find(function (item) {
-            return item.id === state.selectedId;
-        });
+        var game = selectedGame();
+        if (!game) return;
         setError("");
         setBusy(true, "游戏载入中…");
 
-        storeRom(null, state.selectedId, game ? game.name : state.selectedId)
+        storeRom(null, game.id, game.name)
             .catch(function (error) {
                 setBusy(false);
                 setError(error.message || "游戏载入失败，请重试。");
@@ -671,7 +672,7 @@
 
         // FMJ 的 Color.WHITE 各通道为 180，映射到与 4988 相同的 LCD 底色。
         global.renderPeixel = [120 / 180, 140 / 180, 104 / 180];
-        script.src = "core.js?v=43";
+        script.src = "core.js?v=44";
         script.addEventListener("load", function () {
             // 选择游戏弹窗可能在引擎下载期间已打开。
             syncDialogs();

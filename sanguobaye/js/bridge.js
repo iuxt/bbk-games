@@ -46,6 +46,31 @@ var    ValueTypeGBKBuffer = 7;
 var gbkDecoder = new TextDecoder('GBK');
 var gbkEncoder = new TextEncoder('GBK', { NONSTANDARD_allowLegacyEncoding: true });
 
+// 只在写入引擎的 GBK 显示缓冲区时替换不可编码的码点，不改变 MOD 的 UTF-8 存档。
+function encodeBayeText(text, limit) {
+    try {
+        var bytes = gbkEncoder.encode(text);
+        if (bytes.length <= limit) return bytes;
+    } catch (error) {
+        if (!(error instanceof TypeError)) throw error;
+    }
+    // 超长文本也逐字符写入，避免截断双字节汉字。
+    var chars = Array.from(text);
+    var result = [];
+    for (var i = 0; i < chars.length && result.length < limit; i++) {
+        var encoded;
+        try {
+            encoded = gbkEncoder.encode(chars[i]);
+        } catch (error) {
+            if (!(error instanceof TypeError)) throw error;
+            encoded = [0x3f]; // '?'
+        }
+        if (result.length + encoded.length > limit) break;
+        result.push.apply(result, encoded);
+    }
+    return result;
+}
+
 function BayeObject() {
 }
 
@@ -111,12 +136,11 @@ function baye_bridge_description_for_value(jvalue, type) {
                 },
                 set: function(value) {
                     var jv = jvalue.value;
-                    var arr = gbkEncoder.encode('' + value);
-                    var length = Math.min(jv.length - 1, arr.length);
-                    for(var i = 0; i < length; i++) {
+                    var arr = encodeBayeText(String(value), jv.length - 1);
+                    for(var i = 0; i < arr.length; i++) {
                         jv[i] = arr[i]
                     }
-                    jv[length] = 0;
+                    jv[arr.length] = 0;
                 }
             };
             break;
