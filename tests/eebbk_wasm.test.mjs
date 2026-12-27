@@ -581,6 +581,60 @@ test("EEBBK wasm initializes with complete A4988 ROMs and reports clean LCD fram
   assert.equal(frame[3], 255);
 });
 
+async function replayGameOpening(id, checkFrame) {
+  const mod = await createDictionary();
+  const rom = fs.readFileSync(`eebbk/roms/${id}.gam`);
+  assert.equal(withWasmBytes(mod, rom, mod._web_load_game), 1);
+  const fb = Buffer.from(mod.HEAPU8.buffer, mod._web_get_framebuffer_rgba(), 159 * 96 * 4);
+  const previous = Buffer.alloc(fb.length);
+  let changes = 0;
+  for (let frame = 1; frame <= 1500; frame++) {
+    if (frame === 601 || frame === 721) mod._web_keydown(0x2f); // 跳过片头、开始游戏
+    if (frame % 60 === 0) mod._web_tick_rtc(1);
+    const dirty = mod._web_run_frame();
+    if (frame < 750) continue;
+    if (frame > 750) {
+      const changed = !fb.equals(previous);
+      assert.equal(!!dirty, changed, `第 ${frame} 帧的刷新标志`);
+      if (changed) changes++;
+    }
+    checkFrame(fb, frame);
+    fb.copy(previous);
+  }
+  return changes;
+}
+
+function countBlackPixels(rgba) {
+  let ink = 0;
+  for (let i = 0; i < rgba.length; i += 4) {
+    if (rgba[i] === 0) ink++;
+  }
+  return ink;
+}
+
+test("碰碰车行驶时不显示清屏或只画了一半的画面", async () => {
+  const changes = await replayGameOpening("碰碰车", (fb, frame) => {
+    // 完整的赛道和车辆至少有 500 个黑点，清屏到重绘之间有时只剩个位数。
+    assert.ok(countBlackPixels(fb) >= 500, `第 ${frame} 帧赛道缺失`);
+  });
+  assert.ok(changes > 80, "车辆应持续移动");
+});
+
+test("伏魔记 1.3 开场文字滚动时标题固定，底部留白", async () => {
+  const band = 16 * 159 * 4;
+  let title;
+  const changes = await replayGameOpening("伏魔记-1.3", (fb, frame) => {
+    const top = fb.subarray(0, band);
+    if (!title) {
+      title = Buffer.from(top);
+      assert.equal(countBlackPixels(title), 963);
+    }
+    assert.ok(top.equals(title), `第 ${frame} 帧滚动文字覆盖标题`);
+    assert.equal(countBlackPixels(fb.subarray(-band)), 0, `第 ${frame} 帧底部漏出文字`);
+  });
+  assert.ok(changes > 40, "正文应持续滚动");
+});
+
 test("词典连按时只有可见像素变化才提交画面", async () => {
   const mod = await createDictionary();
   bootDictionaries(mod);

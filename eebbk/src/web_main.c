@@ -69,6 +69,8 @@
 #define LCD_RAM_START 0x400
 #define LCD_RAM_STRIDE 32
 #define LCD_RAM_END (LCD_RAM_START + LCD_HEIGHT * LCD_RAM_STRIDE)
+/* 碰碰车 takes up to 12 steps between polls. Allow a little headroom. */
+#define LCD_SYNC_FRAMES 16
 #define SAVE_RAM_SIZE 0x14000
 #define FLASH_SIZE 0x200000
 #define FLASH_SECTOR_SIZE 0x1000
@@ -125,6 +127,9 @@ static uint32_t rgba_fb[LCD_HEIGHT][LCD_WIDTH];
 static uint32_t lcd_pixels[256][8];
 static uint8_t  lcd_ram_snapshot[LCD_HEIGHT][LCD_ROW_BYTES];
 static bool     lcd_snapshot_valid = false;
+static uint8_t  lcd_before_draw[LCD_RAM_END - LCD_RAM_START];
+static unsigned lcd_sync_frames;
+static bool     lcd_redrawing;
 static uint8_t  rendered_lcd_voltage;
 static uint8_t  ghost_level[LCD_HEIGHT][LCD_WIDTH];
 static uint32_t ghost_palette[256];
@@ -152,7 +157,7 @@ static uint16_t mem_read16(uint16_t addr);
 static uint16_t mem_readx16(uint16_t addr);
 static uint16_t mem_read16_wrapped(uint16_t addr);
 static void mem_write(uint16_t addr, uint8_t val);
-static bool dictionary_speech_call(uint16_t caller, uint16_t target);
+static bool firmware_call(uint16_t caller, uint16_t target);
 
 #define READ8(addr)       mem_read(addr)
 #define READX8(addr)      mem_readx(addr)
@@ -160,7 +165,7 @@ static bool dictionary_speech_call(uint16_t caller, uint16_t target);
 #define READX16(addr)     mem_readx16(addr)
 #define READ16W(addr)     mem_read16_wrapped(addr)
 #define WRITE8(addr, val) mem_write(addr, val)
-#define JSR_HOOK(caller, target) dictionary_speech_call(caller, target)
+#define JSR_HOOK(caller, target) firmware_call(caller, target)
 #define BRK_HOOK                                      \
     {                                                 \
         executed = cycles;                            \
@@ -208,6 +213,8 @@ static bool uart_enabled(void)
 
 static void reset_peripherals(void)
 {
+    lcd_sync_frames = 0;
+    lcd_redrawing = false;
     melody_counter = melody_ticks = 0;
     speaker_voice[0] = speaker_voice[1] = 0;
     key_tone_irq = key_tone_active = false;
@@ -450,9 +457,39 @@ static void speak_open_dictionary_text(void)
     }
 }
 
-static bool dictionary_speech_call(uint16_t caller, uint16_t target)
+/* A4988 games often draw directly into LCD RAM over several 60 Hz steps,
+   then poll the keyboard or wait for the next event. Capture the complete
+   image just before the next drawing sequence, even if the previous one
+   finished in this same CPU step. Games without these calls stay live. */
+static void game_lcd_service(uint16_t service)
 {
-    if (sys.game_loaded || sys.bk_sys_d != 0x0e88)
+    switch (service) {
+    case 0xe7c1: /* poll key */
+    case 0xe935: /* wait for event */
+        lcd_redrawing = false;
+        lcd_sync_frames = LCD_SYNC_FRAMES;
+        break;
+    case 0xe78e: /* bitmap */
+    case 0xe79a: /* string */
+    case 0xe85d: /* clear rectangle */
+        if (lcd_sync_frames && !lcd_redrawing) {
+            memcpy(lcd_before_draw, sys.ram + LCD_RAM_START, sizeof(lcd_before_draw));
+            lcd_before_draw[0] = sys.ram[LCD_RAM_END];
+            lcd_redrawing = true;
+        }
+        break;
+    }
+}
+
+static bool firmware_call(uint16_t caller, uint16_t target)
+{
+    if (sys.game_loaded) {
+        /* Observe the A4988 banked service dispatcher. Always let it run. */
+        if (target == 0xd2f6 && PA(target) == 0xe882f6 && sys.bk_tab[0xe] == 0x0e89)
+            game_lcd_service(ram_word(__addr_reg));
+        return false;
+    }
+    if (sys.bk_sys_d != 0x0e88)
         return false;
     if (caller == 0x8450 && target == 0x7ce5 &&
         PA(caller) == 0xe9f450 && PA(target) == 0xe9ece5) {
@@ -1216,10 +1253,19 @@ static void fade_lcd_row(int y, const uint8_t *bits)
 
 static bool render_lcd(void)
 {
-    /* RAM rows run from y=65 down to 0, then from 66 up to 95. The left
-       eight pixels live at byte 19 of the preceding RAM row, wrapping at 0. */
+    /* The hardware mirror must be updated even while a redraw is hidden.
+       Bound the wait in case the game switches to direct writes or stops
+       polling. A halted CPU has already finished drawing. */
     sys.ram[LCD_RAM_START] = sys.ram[LCD_RAM_END];
     const uint8_t *src = sys.ram + LCD_RAM_START;
+    if (lcd_sync_frames) {
+        if (sys_halt_p()) lcd_redrawing = false;
+        if (lcd_redrawing) src = lcd_before_draw;
+        lcd_sync_frames--;
+    }
+
+    /* RAM rows run from y=65 down to 0, then from 66 up to 95. The left
+       eight pixels live at byte 19 of the preceding RAM row, wrapping at 0. */
     uint8_t left = src[(LCD_HEIGHT - 1) * LCD_RAM_STRIDE + 19];
     bool dirty = false;
     for (int i = 0; i < LCD_HEIGHT; i++, src += LCD_RAM_STRIDE) {
