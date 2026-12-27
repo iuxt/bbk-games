@@ -342,6 +342,48 @@ test("A4988 reads the visible TXT window after scrolling by lines and pages", as
   assert.deepEqual(spoken, [], "Leaving the reader stops the book from being read");
 });
 
+test("混排 TXT 换行不截断 GBK 字符，逐行、翻页和回翻都能读出原文", async () => {
+  const context = {};
+  vm.runInNewContext(fs.readFileSync("js/encoding-indexes.js", "utf8"), context);
+  const index = context["encoding-indexes"].gb18030;
+  const gbk = new TextDecoder("gbk", { fatal: true });
+  const body = "词典故事".repeat(80);
+  const makeBook = text => globalThis.BBK4988Glue.makeDictionaryBook("中英混排", text, index);
+  const book = makeBook("a" + body);
+  const spoken = [];
+  const mod = await createDictionary({
+    onDictionarySpeech(bytes) { spoken.push(gbk.decode(bytes)); },
+  });
+  bootDictionaries(mod);
+  assert.equal(withWasmBytes(mod, book, mod._web_install_file), 0x3f);
+  function press(key) {
+    mod._web_keydown(key);
+    stepDictionaries(160, mod);
+  }
+  for (let i = 0; i < 10; i++) press(0x3b);
+  for (const key of [0x08, 0x08, 0x2f, 0x2f]) press(key);
+  function readPage() {
+    press(0x31);
+    assert.equal(spoken.length, 1);
+    return spoken.pop();
+  }
+  const first = "a" + body.slice(0, 9) + " " + body.slice(9, 59);
+  assert.equal(readPage(), first);
+  press(0x38); // 下移一行
+  assert.equal(readPage(), body.slice(9, 69));
+  press(0x35);
+  press(0x3b); // 下页
+  assert.equal(readPage(), body.slice(59, 119));
+  press(0x3a);
+  assert.equal(readPage(), first);
+
+  // 固件按字节划分行，CR/LF 也各占一格。只有跨行的双字节字符需要补空格。
+  for (const prefix of ["X".repeat(18), "X".repeat(19), "X".repeat(20), "X".repeat(17) + "\r\n"]) {
+    const actual = makeBook(prefix + "词").subarray(0x40, -1);
+    assert.equal(gbk.decode(actual), prefix + (prefix.length === 19 ? " " : "") + "词");
+  }
+});
+
 test("A4988 restores a TXT book imported by an older Web version", async () => {
   const mod = await createDictionary();
   const book = globalThis.BBK4988Glue.makeDictionaryBook("OLD BOOK", "A previously imported book.");

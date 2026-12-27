@@ -171,6 +171,7 @@ test('排队的 Flash 写入保留采集时间，同毫秒保存和刷新也恢�
         captureNativeSave: () => ({ bytes: Uint8Array.of(revision), revision, session: 1, romId: 'game' }),
         nativeSaveRomId: 'game', nativeSaveSession: 1, nativeSavePersistedRevision: 0,
         nativeSaveResetPending: false, nativeSaveStorageDisabled: false, nativeSaveMirrorSequence: 0,
+        nativeSaveAttempt: null,
         nativeSaveWriteChain: Promise.resolve(),
         Module: { HEAPU8: new Uint8Array(1), _web_save_ram_size: () => 1, _web_load_save_ram: () => true,
           _malloc: () => 0, _free() {} },
@@ -203,4 +204,54 @@ test('排队的 Flash 写入保留采集时间，同毫秒保存和刷新也恢�
     assert.equal(storage.size, 0);
     assert.equal(new Uint8Array(committed.data)[0], 3);
   }
+});
+
+test('两处存储均失败时限制相同 Flash 的自动重试，新进度、主动保存和新会话仍立即写入', async () => {
+  let now = 1000, revision = 1, writable = false, copies = 0;
+  const written = [];
+  const context = vm.createContext({
+    Uint8Array, Date: { now: () => now }, exited: false, gameLoaded: true,
+    nativeSaveRomId: '__home__', nativeSaveSession: 1, nativeSaveResetPending: false,
+    nativeSavePersistedRevision: 0, nativeSaveAttempt: null, nativeSaveMirrorSequence: 0,
+    nativeSaveWriteChain: Promise.resolve(),
+    Module: {
+      HEAPU8: new Uint8Array(1), _web_save_ram_revision: () => revision, _web_save_ram_size: () => 1,
+      _malloc: () => 0, _free() {}, _web_save_ram() { copies++; },
+    },
+    writeNativeSaveFallback: () => false,
+    writeNativeSaveRecord: async id => { written.push(id); return writable; },
+  });
+  vm.runInContext(['captureNativeSave', 'persistNativeSave', 'scheduleNativeSaveIfDirty'].map(fn).join('\n'), context);
+  async function frame() {
+    context.scheduleNativeSaveIfDirty();
+    return context.nativeSaveWriteChain;
+  }
+  await context.persistNativeSave(); // 例如导入电子书后的主动保存
+  for (let i = 0; i < 60; i++) {
+    now += 16;
+    await frame();
+  }
+  assert.equal(copies, 1);
+  assert.equal(context.nativeSavePersistedRevision, 0);
+
+  revision++;
+  await frame();
+  assert.equal(copies, 2);
+  await context.persistNativeSave(); // 离开页面时仍须尝试保存
+  assert.equal(copies, 3);
+  context.nativeSaveSession++;
+  context.nativeSaveRomId = '扫雷';
+  await frame();
+  assert.equal(written.at(-1), '扫雷');
+  assert.equal(copies, 4);
+  await frame();
+  assert.equal(copies, 4);
+  now += 5000;
+  writable = true;
+  await frame();
+  assert.equal(context.nativeSavePersistedRevision, revision);
+  assert.equal(copies, 5);
+  now += 5000;
+  await frame();
+  assert.equal(copies, 5);
 });

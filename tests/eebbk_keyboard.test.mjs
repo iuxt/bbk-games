@@ -151,6 +151,37 @@ test('closing either dialog returns Enter to the game even after Tab navigation'
   }
 });
 
+test('选择器仅能启动搜索结果里可见的选项', () => {
+  const BBK = globalThis.BBK4988Glue;
+  const picker = {
+    games: BBK.buildPickerGames([{ id: '扫雷', name: '扫雷' }]),
+    selectedId: BBK.HOME_ROM_ID, query: '',
+  };
+  const element = () => ({ dataset: {}, setAttribute() {}, appendChild() {} });
+  const gamePickerUse = {};
+  let launches = 0;
+  const context = vm.createContext({
+    BBK, picker, gamePickerUse, gameCount: {}, launchHome() { launches++; },
+    gameList: { ...element(), querySelectorAll: () => [] },
+    document: { createElement: element, createDocumentFragment: element },
+  });
+  vm.runInContext(source.slice(source.indexOf('  /* ---------- Catalog rendering'),
+    source.indexOf('  function loadCatalog(')) + source.slice(source.indexOf('  function useSelectedGame('),
+    source.indexOf('  /* ---------- Dialog open/close')), context);
+  context.applyFilter();
+  assert.equal(gamePickerUse.disabled, false);
+  for (const query of ['无结果', '扫雷']) {
+    picker.query = query;
+    context.applyFilter();
+    assert.equal(gamePickerUse.disabled, true);
+    context.useSelectedGame();
+    assert.equal(launches, 0);
+  }
+  picker.selectedId = '扫雷';
+  context.updateSelection();
+  assert.equal(gamePickerUse.disabled, false);
+});
+
 test('search and delete shortcuts ignore browser auto-repeat', () => {
   const h = inputHarness();
   h.keydown({ key: 'F10', code: 'F10' });
@@ -243,6 +274,28 @@ test('dictionary pronunciation uses the same native key from F8 and both touch s
   h.keydown({ key: 'l', ctrlKey: true });
   h.document.handlers.keyup({ key: 'Control' });
   assert.deepEqual(h.sent.slice(3), [1, 45, 45, 55, 40], 'Ctrl 组合键留给浏览器');
+});
+
+test('双解中带井号标记的真实词头能送到浏览器朗读', async () => {
+  const { createDictionary, stepDictionaries } = await import('./eebbk-fixtures.mjs');
+  for (const word of ['tea', 'wonderful']) {
+    const h = inputHarness();
+    const { utterances } = installSpeechHarness(h);
+    const mod = await createDictionary({ onDictionarySpeech: h.context.speakDictionaryWord });
+    h.context.Module = mod;
+    function press(key, frames = 120) {
+      h.keydown({ key, code: key });
+      stepDictionaries(frames, mod);
+    }
+    stepDictionaries(240, mod);
+    press('n', 1700);
+    press('F3');
+    press('Enter');
+    for (const letter of word) press(letter);
+    press('Enter');
+    press('0');
+    assert.deepEqual(utterances.filter(item => item.volume > 0).map(item => item.text), [word]);
+  }
 });
 
 test('dialogue speech cleans firmware line breaks and continues after a stalled word', () => {
@@ -340,6 +393,18 @@ test('终曲 shortcut compatibility follows ROM content and reaches both input s
   h.button.dataset.key = '40';
   h.touchpad.handlers.click({ target: { closest: () => h.button }, detail: 0 });
   assert.deepEqual(h.sent.slice(-2), [0x2d, 0x2d], '屏幕与实体 Shift 均发送修饰键本身');
+  h.sent.length = 0;
+  const event = { target: { closest: () => h.button }, button: 0, detail: 1, preventDefault() {} };
+  const photoKey = label => String(globalThis.BBK4988Skin.keys.find(key => key.label === label).code);
+  h.button.dataset.key = photoKey('Shift');
+  h.realisticDevice.handlers.pointerdown(event);
+  h.realisticDevice.handlers.click(event);
+  assert.deepEqual(h.sent, [0x2d], '拟真 Shift 本身不能触发随机遇敌菜单');
+  h.button.dataset.key = photoKey('中英符');
+  h.realisticDevice.handlers.click({ ...event, detail: 0 });
+  assert.deepEqual(h.sent, [0x2d, 0x28], '拟真中英符保留原机键码');
+  h.keydown({ key: 'Delete', code: 'Delete' });
+  assert.deepEqual(h.sent.slice(2), [0x2d, 0x37], 'PC 删除键仍可打开遇敌菜单');
   assert.deepEqual(BBK.gameKeySequence(0x38, fingerprint), [0x38]);
   rom[rom.length - 1] ^= 1;
   for (const other of ['', BBK.HOME_ROM_ID, BBK.romStorageId(rom)]) {

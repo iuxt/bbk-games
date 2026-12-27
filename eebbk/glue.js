@@ -69,7 +69,7 @@
     if (gbkIndex) gbkIndex.forEach(function(code, index) {
       if (code !== null && !codes.has(code)) codes.set(code, index);
     });
-    function encode(value, limit, replaceUnsupported) {
+    function encode(value, limit, replaceUnsupported, rowBytes = 0) {
       const result = [];
       for (const char of value) {
         const code = char.codePointAt(0);
@@ -81,12 +81,17 @@
         }
         if (!bytes && replaceUnsupported) bytes = [0x3f];
         if (!bytes) throw new Error('词典字库无法显示字符「' + char + '」。');
+        // 固件按固定字节数滑动阅读窗口，CR/LF 也计入行宽。行末只余一格时，
+        // 留空并从下一行写入完整汉字，避免翻行后从 GBK 尾字节开始解码。
+        if (rowBytes && bytes.length === 2 && result.length % rowBytes === rowBytes - 1) {
+          result.push(0x20);
+        }
         if (result.length + bytes.length > limit) break;
         result.push(...bytes);
       }
       return result;
     }
-    const body = encode(text.replace(/\x00/g, ''), Infinity, false);
+    const body = encode(text.replace(/\x00/g, ''), Infinity, false, 20);
     if (!body.length) throw new Error('电子图书没有可读内容。');
     // 4988 电子图书的 64 字节文件头内，偏移 6 处是 10 字节的 GBK 标题。
     const file = new Uint8Array(0x40 + body.length + 1);
@@ -599,7 +604,7 @@
   let nativeSaveRomId = '';
   let nativeSaveSession = 0;
   let nativeSavePersistedRevision = 0;
-  let nativeSaveScheduledRevision = 0;
+  let nativeSaveAttempt = null;
   let nativeSaveWriteChain = Promise.resolve();
   let nativeSaveMirrorSequence = 0;
   /* 恢复出厂已确认：本会话禁止再把内存中的 Flash 写回存储，
@@ -788,6 +793,10 @@
   }
 
   /* ---------- Catalog rendering ---------- */
+  function selectedGame() {
+    return picker.filtered.find(function (game) { return game.id === picker.selectedId; });
+  }
+
   function updateSelection() {
     const cards = gameList.querySelectorAll('.rom-card');
     Array.prototype.forEach.call(cards, function (card) {
@@ -795,7 +804,7 @@
       card.classList.toggle('is-selected', sel);
       card.setAttribute('aria-pressed', sel ? 'true' : 'false');
     });
-    gamePickerUse.disabled = !picker.selectedId;
+    gamePickerUse.disabled = !selectedGame();
   }
 
   function gameMatches(game, q) {
@@ -880,7 +889,7 @@
     if (runtimeScriptPromise) return runtimeScriptPromise;
     runtimeScriptPromise = new Promise(function (resolve, reject) {
       const script = document.createElement('script');
-      script.src = 'gam4988.js?v=13';
+      script.src = 'gam4988.js?v=14';
       script.async = true;
       script.onload = function () { resolve(); };
       script.onerror = function () { reject(new Error('模拟器核心下载失败')); };
@@ -911,7 +920,7 @@
       .then(function () {
         return global.Gam4988Module({
           locateFile: function (path) {
-            return path === 'gam4988.wasm' ? 'gam4988.wasm?v=13' : path;
+            return path === 'gam4988.wasm' ? 'gam4988.wasm?v=14' : path;
           },
           onDictionarySpeech: speakDictionaryWord,
           onSpeaker: playSpeakerNotes,
@@ -1243,7 +1252,7 @@
     const limit = dialogue || passage ? 32 : 6;
     const available = limit - dictionarySpeechQueue.length - Number(!!activeDictionarySpeech);
     if (available <= 0) return;
-    // The Longman firmware inserts syllable breaks, a leading asterisk and
+    // The Longman firmware inserts syllable breaks, a leading * or # and
     // homograph numbers in its English headwords.
     const raw = passage ? new TextDecoder('gb18030').decode(bytes) : String.fromCharCode.apply(null, bytes);
     const word = dialogue
@@ -1251,7 +1260,7 @@
         .replace(/'[\x00-\x20]+(?=(?:s|m|re|ve|d|ll|t)\b)/gi, "'")
         .replace(/[\x00-\x20\x7f]+/g, ' ').replace(/\s+([.,!?;:])/g, '$1').replace(/\.{2,}/g, '.').trim()
       : passage ? raw.replace(/[\x00-\x09\x0b-\x0c\x0e-\x20\ufffd]+/g, ' ').trim()
-        : raw.split(',')[0].replace(/=|^\*|\d+$/g, '').trim();
+        : raw.split(',')[0].replace(/=|^[*#]|\d+$/g, '').trim();
     if (!(passage ? /\p{L}/u : dialogue ? /^[A-Za-z0-9][ -~]*$/ : /^[A-Za-z][A-Za-z .'-]*$/).test(word)) return;
 
     // Keep long articles in short utterances and split at a word or punctuation when possible.
@@ -1274,7 +1283,7 @@
     playNextDictionarySpeech();
   }
 
-  function sendEmulatorKey(key, nextKey) {
+  function sendEmulatorKey(key, { native = false, nextKey } = {}) {
     if (BBK.isDictionarySystem(currentRom.id)) {
       unlockSpeaker();
       if (key === KEY_SPK) key = KEY_0;
@@ -1287,7 +1296,11 @@
     }
     checkpointBeforeInput();
     // wasm 的输入队列逐帧投递，让固件先处理修饰键，再处理方向键。
-    const keys = nextKey === undefined ? BBK.gameKeySequence(key, currentRomFingerprint) : [key, nextKey];
+    // 拟真键盘已经是 4988 的原始键码，不能把它的 Shift 当成 PC 的 Delete。
+    let keys;
+    if (nextKey !== undefined) keys = [key, nextKey];
+    else if (native) keys = [key];
+    else keys = BBK.gameKeySequence(key, currentRomFingerprint);
     keys.forEach(function (nativeKey) {
       Module._web_keydown(nativeKey);
     });
@@ -1325,12 +1338,12 @@
   }
 
   function useSelectedGame() {
-    const id = picker.selectedId;
-    if (!id) return;
+    const game = selectedGame();
+    if (!game) return;
+    const id = game.id;
     if (id === BBK.HOME_ROM_ID) { launchHome(); return; }
     const request = picker.request = { fromPicker: true };
-    const game = picker.games.find(function (g) { return g.id === id; });
-    const name = game ? game.name : id;
+    const name = game.name || id;
     if (exited) {
       writeLS('pendingRomId', id);
       writeLS('pendingRomName', name);
@@ -1889,6 +1902,9 @@
     const updatedAt = Date.now();
     // 两份记录必须共享采集时刻和同毫秒内的顺序，排队后写入的旧记录不能反超。
     const sequence = ++nativeSaveMirrorSequence;
+    // 写入期间跳过同一会话的同一版 Flash，不在重试记录中保留 2 MiB 的快照。
+    const attempt = { session: cap.session, revision: cap.revision, retryAt: Infinity };
+    nativeSaveAttempt = attempt;
     const mirrorToken = updatedAt + ':' + cap.session + ':' + cap.revision + ':' + sequence;
     const mirrored = writeNativeSaveFallback(cap.romId, cap.bytes, updatedAt, sequence, mirrorToken);
     if (mirrored && nativeSaveRomId === cap.romId && nativeSaveSession === cap.session) {
@@ -1898,9 +1914,14 @@
       .catch(function () {})
       .then(function () { return writeNativeSaveRecord(cap.romId, cap.bytes, updatedAt, sequence); })
       .then(function (written) {
-        if (written && nativeSaveRomId === cap.romId && nativeSaveSession === cap.session &&
-            sequence === nativeSaveMirrorSequence) {
-          nativeSavePersistedRevision = cap.revision;
+        if (nativeSaveAttempt === attempt && nativeSaveSession === cap.session) {
+          if (written || mirrored) {
+            nativeSavePersistedRevision = cap.revision;
+            nativeSaveAttempt = null;
+          } else {
+            // 两处都不可写时延后自动重试。新进度、切换游戏和离开页面仍立即保存。
+            attempt.retryAt = Date.now() + 5000;
+          }
         }
         if (written && mirrored) removeNativeSaveFallback(cap.romId, mirrorToken);
         return written || mirrored;
@@ -1911,11 +1932,10 @@
   function scheduleNativeSaveIfDirty() {
     if (exited || !gameLoaded || !Module || !nativeSaveRomId) return;
     const revision = Module._web_save_ram_revision() >>> 0;
-    if (revision === nativeSavePersistedRevision || revision === nativeSaveScheduledRevision) return;
-    nativeSaveScheduledRevision = revision;
-    persistNativeSave().finally(function () {
-      if (nativeSaveScheduledRevision === revision) nativeSaveScheduledRevision = 0;
-    });
+    if (revision === nativeSavePersistedRevision) return;
+    if (nativeSaveAttempt?.session === nativeSaveSession && nativeSaveAttempt.revision === revision &&
+        Date.now() < nativeSaveAttempt.retryAt) return;
+    persistNativeSave();
   }
 
   function readNativeSave(romId) {
@@ -2396,6 +2416,7 @@
      电源、重置和词典发音通过 click 激活。 */
   const pointerActivatedKeys = new WeakSet();
   [touchpad, realisticDevice].forEach(function(surface) {
+    const native = surface === realisticDevice;
     surface.addEventListener('pointerdown', function(e) {
       if (e.button !== 0) return;
       const btn = e.target.closest('[data-key]');
@@ -2408,7 +2429,7 @@
       e.preventDefault();
       btn.blur();
       if (!canAcceptKey()) return;
-      if (Number.isInteger(key) && key > 0 && key <= 0x3b) sendEmulatorKey(key);
+      if (Number.isInteger(key) && key > 0 && key <= 0x3b) sendEmulatorKey(key, { native });
     });
     surface.addEventListener('click', function(e) {
       const btn = e.target.closest('[data-key], [data-device-action]');
@@ -2426,7 +2447,7 @@
         if (!canAcceptKey()) return;
         const key = Number(btn.dataset.key);
         if (!Number.isInteger(key) || key <= 0 || key > 0x3b) return;
-        sendEmulatorKey(key);
+        sendEmulatorKey(key, { native });
       }
       // 指针点击后移开焦点，让下一次 Enter 恢复为模拟器的输入键。
       if (e.detail > 0) btn.blur();
@@ -2470,7 +2491,7 @@
         [KEY_SEARCH]: KEY_DOWN, [KEY_INSERT]: KEY_RIGHT,
         [KEY_MODIFY]: KEY_UP, [KEY_DEL]: KEY_LEFT,
       })[key];
-      if (editDirection) sendEmulatorKey(KEY_SHIFT_4988, editDirection);
+      if (editDirection) sendEmulatorKey(KEY_SHIFT_4988, { nextKey: editDirection });
       else sendEmulatorKey(key);
     }
   });

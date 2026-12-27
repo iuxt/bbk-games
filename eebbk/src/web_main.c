@@ -146,6 +146,11 @@ static unsigned melody_ticks;
 static unsigned speaker_voice[2];
 static bool key_tone_irq;
 static bool key_tone_active;
+static struct {
+    uint32_t timers[5];
+    int32_t cycles;
+    uint32_t ticked;
+} timing;
 
 /* ---- forward declarations ---- */
 static void sys_isr(void);
@@ -892,7 +897,7 @@ static void sys_timer(uint32_t n)
             sys.ram[_SYSCON] &= 0xf7;
         }
     }
-    static uint32_t t[5] = { 0 };
+    uint32_t *t = timing.timers;
     for (int i = 0; i < 4; i += 1) {
         if (sys.ram[_STCON] & (1 << i)) {
             t[i] += n;
@@ -1010,12 +1015,11 @@ static void sys_isr()
 
 static void sys_step()
 {
-    static int32_t cycles = 0;
-    static uint32_t ticked = 0;
     uint32_t tstep = 400 * vars.cpu_rate / vars.timer_rate;
     if (native_device() && (sys.ram[_SYSCON] & 0x48) == 0x48)
         return; /* RTC and the power key can wake hardware sleep. */
-    cycles += vars.cpu_rate * 4000000 / 60;
+    int32_t cycles = timing.cycles + vars.cpu_rate * 4000000 / 60;
+    uint32_t ticked = timing.ticked;
     while (ticked + tstep < cycles) {
         if (sys_halt_p()) {
             ticked += tstep;
@@ -1028,8 +1032,8 @@ static void sys_step()
             sys_timer(q - p);
         }
     }
-    cycles -= ticked;
-    ticked %= tstep;
+    timing.cycles = cycles - ticked;
+    timing.ticked = ticked % tstep;
 }
 
 // END OF PART A
@@ -1134,9 +1138,14 @@ static void sys_keydown(uint8_t key)
     sys.ram[_KEYCODE] = key | 0x80;
     sys.ram[_ISR] |= 0x80;
     if (sys.ram[_IER] & 0x80) {
-        sys.ram[_KeyBuffTop] = 0x0;
-        sys.ram[_KeyBuffBottom] = 0xf;
-        sys.ram[_KeyBuffer + 0x0f] = key & 0x3f;
+        /* Dictionary searches can take several frames for a single letter.
+           Append to the firmware ring at Top and let it advance Bottom.
+           Games expect the original one-key mailbox. Power preempts typing. */
+        if (!dictionary || key == KEY_ON_OFF)
+            sys.ram[_KeyBuffTop] = sys.ram[_KeyBuffBottom] = 0x0f;
+        uint8_t top = sys.ram[_KeyBuffTop] & 0x0f;
+        sys.ram[_KeyBuffer + top] = key & 0x3f;
+        sys.ram[_KeyBuffTop] = (top + 1) & 0x0f;
         sys.ram[_KEYCODE] = 0x00;
     }
 }
@@ -1149,13 +1158,16 @@ static void key_queue_clear(void)
 
 static void key_queue_push(uint8_t key)
 {
-    if (key == 0 && !native_device()) return;
+    if (key == KEY_ON_OFF) {
+        if (!native_device()) return;
+        key_queue_clear();
+    }
 
     /* Browser key repeat can briefly outrun the emulated firmware. Keep the oldest
        inputs in order; SEARCH/DEL are user actions, so preserve them even if that
        means discarding a full backlog of movement repeats. */
     if (key_queue_size == KEY_QUEUE_CAPACITY) {
-        if (key != KEY_ON_OFF && key != KEY_SEARCH && key != KEY_DEL) return;
+        if (key != KEY_SEARCH && key != KEY_DEL) return;
         key_queue_clear();
     }
 
@@ -1166,12 +1178,13 @@ static void key_queue_push(uint8_t key)
 
 static void key_queue_pump(void)
 {
-    /* Give every queued input one complete emulated frame before delivering the
-       next one. Previously all browser events arriving between two frames reset
-       the same firmware mailbox, so only the final key could ever be observed. */
     if (key_queue_size == 0) return;
 
     uint8_t key = key_queue[key_queue_head];
+    /* Keep one slot empty so the firmware can distinguish full from empty. */
+    if (key != KEY_ON_OFF && native_device() && (sys.ram[_IER] & 0x80) &&
+        ((sys.ram[_KeyBuffTop] + 1) & 0x0f) == sys.ram[_KeyBuffBottom]) return;
+
     key_queue_head = (uint8_t)((key_queue_head + 1) % KEY_QUEUE_CAPACITY);
     key_queue_size -= 1;
     sys_keydown(key);
@@ -1295,6 +1308,32 @@ static bool render_lcd(void)
     return dirty;
 }
 
+static void sys_boot(void)
+{
+    memset(&timing, 0, sizeof(timing));
+    memset(sys.ram, 0, sizeof(sys.ram));
+    memset(sys.bk_tab, 0, sizeof(sys.bk_tab));
+    sys.bk_sel = 0;
+    sys.bk_sys_d = 0;
+    sys.flash_cmd = 0;
+    sys.flash_cycles = 0;
+    sys.game_loaded = false;
+    memset(ghost_level, 0, sizeof(ghost_level));
+    memset(fade_remaining, 0, sizeof(fade_remaining));
+    update_rgba_colors();
+    save_ram_revision = 0;
+    saved_headword[0] = 0;
+    reset_peripherals();
+    key_queue_clear();
+    sys.ram[_INCR] = 0x0f;
+
+    mem_init();
+    sys.cpu = (s6502_t){ .pc = 0x350, .sp = 0xff, .status = 0x04 };
+    while (sys.ram[_MTCT] != 0xfe)
+        s6502_exec(&sys.cpu, 0x1000);
+    sys.bk_sys_d = sys.bk_tab[0xd];
+}
+
 static int sys_init(const uint8_t *bios, size_t size)
 {
     /* The complete A4988 package contains the writable factory Flash, font/data
@@ -1321,31 +1360,7 @@ static int sys_init(const uint8_t *bios, size_t size)
         memcpy(sys.rom_e, bios + ROM_BANK_SIZE, ROM_BANK_SIZE);
     }
 
-    memset(sys.ram, 0x00, 0x8000);
-    memset(ghost_level, 0, sizeof(ghost_level));
-    memset(fade_remaining, 0, sizeof(fade_remaining));
-    update_rgba_colors();
-    sys.flash_cmd = 0;
-    sys.flash_cycles = 0;
-    sys.game_loaded = false;
-    save_ram_revision = 0;
-    saved_headword[0] = 0;
-    reset_peripherals();
-    key_queue_clear();
-    sys.ram[_INCR] = 0x0f;
-
-    mem_init();
-    sys.cpu.pc = 0x350;
-    sys.cpu.ac = 0;
-    sys.cpu.ix = 0;
-    sys.cpu.iy = 0;
-    sys.cpu.sp = 0xff;
-    sys.cpu.status = 0x04;
-
-    /* Run boot sequence */
-    while (sys.ram[_MTCT] != 0xfe)
-        s6502_exec(&sys.cpu, 0x1000);
-    sys.bk_sys_d = sys.bk_tab[0xd];
+    sys_boot();
 
     EM_ASM({
         console.log("GAM4988: System initialized, model = " + ($0 === 0x0ea8 ? "legacy-compatible" : $0 === 0x0e88 ? "A4988" : "Unknown"));
@@ -1354,10 +1369,20 @@ static int sys_init(const uint8_t *bios, size_t size)
     return 0;
 }
 
+static uint16_t game_entry(const uint8_t *gam)
+{
+    return gam[0x40] | (gam[0x41] << 8);
+}
+
+static uint32_t game_data_offset(const uint8_t *gam)
+{
+    return gam[0x42] | (gam[0x43] << 8) | (gam[0x44] << 16) | ((uint32_t)gam[0x45] << 24);
+}
+
 static int sys_load(const uint8_t *gam, size_t size)
 {
-    uint16_t start = gam[0x40] | (gam[0x41] << 8);
-    uint32_t data = gam[0x42] | gam[0x43] << 8 | gam[0x44] << 16 | gam[0x45] << 24;
+    uint16_t start = game_entry(gam);
+    uint32_t data = game_data_offset(gam);
     uint8_t sys_hdr[16] = {
         0xc0, 0x00,
         0x00, 0x00, 0x00, 0x00, 0x00,
@@ -1413,9 +1438,6 @@ static int sys_load(const uint8_t *gam, size_t size)
     s6502_push(0x02);
     s6502_push(0x60);
     sys.cpu.pc = start;
-    /* 热切换时常处于 HALT 待机态（如停留在主界面），仅改 pc 不会真正执行新游戏：
-       sys_step 见 halt 位即跳过 s6502_exec，画面停在旧帧，直到按键触发中断才唤醒。
-       这里清除 halt 位（同 sys_keydown / sys_timer 的唤醒写法），让游戏立即起跑。 */
     sys.ram[_SYSCON] &= 0xf7;
     return 1;
 }
@@ -1438,7 +1460,15 @@ int web_init(const uint8_t *bios, size_t size)
 
 static bool valid_game(const uint8_t *data, size_t size)
 {
-    return data && size >= 0x46 && size <= 0x1e0000 && memcmp(data, "GAM\0", 4) == 0;
+    if (!data || size < 0x46 || size > 0x1e0000 || memcmp(data, "GAM\0", 4) != 0)
+        return false;
+
+    /* sys_load maps the first 16 KiB at $5000 and the declared data bank
+       at $9000 in 4 KiB pages. Check both before writing either Flash image. */
+    uint16_t entry = game_entry(data);
+    uint32_t offset = game_data_offset(data);
+    return entry >= 0x5046 && entry < 0x9000 &&
+           offset >= 0x4000 && (offset & 0xfff) == 0 && offset < size && size - offset >= 0x4000;
 }
 
 EMSCRIPTEN_KEEPALIVE
@@ -1533,22 +1563,21 @@ int web_load_game(const uint8_t *data, size_t size)
     /* sys_load reads through byte 0x45 and only accepts native GAM packages.
        Validate before clearing the current Flash image so a bad local import
        cannot destroy the game that is already running. */
-    if (!valid_game(data, size))
+    if (!valid_game(data, size) || !sys.bk_sys_d)
         return 0;
-    if (web_device_asleep()) {
-        sys_keydown(KEY_ON_OFF);
-        sys_step();
-    }
-    /* The web UI can hot-switch ROMs inside one wasm instance. Start every ROM from a
-       clean Flash image, then let glue.js restore that ROM's isolated native save. */
+    /* Each launch needs its own firmware stack, bank mappings and timers.
+       Keep the hardware clock running across resets. glue.js restores the
+       selected ROM's Flash and optional quick snapshot after this boot. */
+    uint8_t rtc[_RTCDAYH - _RTCSEC + 1];
+    memcpy(rtc, sys.ram + _RTCSEC, sizeof(rtc));
     memset(sys.flash, 0xff, sizeof(sys.flash));
+    sys_boot();
+    memcpy(sys.ram + _RTCSEC, rtc, sizeof(rtc));
+    /* Direct launches skip the calendar setup. 幸运花 waits for a one-based day. */
+    if (!sys.ram[_RTCDAYL] && !sys.ram[_RTCDAYH]) sys.ram[_RTCDAYL] = 1;
     if (!sys_load(data, size)) return 0;
     sys.game_loaded = true;
     sys.ram[AUTO_POWER_COUNT] = 0xff;
-    reset_peripherals();
-    save_ram_revision = 0;
-    lcd_snapshot_valid = false;
-    key_queue_clear();
     return 1;
 }
 
