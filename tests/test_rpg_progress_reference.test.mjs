@@ -442,7 +442,7 @@ test("脚本读写异常回合、免疫、合击和每回合回复，读档后�
     assert.equal(q.speed,99);
 });
 
-test("新版存档保留完整随机状态，重复读档不影响后面的剧情变量", () => {
+test("同一存档每次读取都换种子，保留后面的剧情变量并沿用原版随机算法", () => {
     const { fmj, sandbox } = battle();
     const { ObjectOutputStream, ObjectInputStream } = sandbox["game.core"].java;
     const rng = fmj.combat.CombatRandom;
@@ -463,17 +463,16 @@ test("新版存档保留完整随机状态，重复读档不影响后面的剧�
         scripts.write_vcd9jg$(out);
         out.close();
         assert.equal(bytes[6], 11);
-        const sequence = () => Array.from({length: 12}, () => rng.next());
-        const expected = sequence();
-        for (let i=0; i<2; i++) {
+        for (const [seed, expected] of [[1, [830, 507]], [3295386429, [1788, 376]]]) {
+            sandbox.sysRandom = () => seed / 2 ** 32;
             scripts.setVariable_vux9f0$(239, 0);
             const input = new ObjectInputStream({ readAll: () => bytes });
             assert.ok(save.read_r7hctu$(game, input));
             scripts.read_setnfj$(input);
             assert.equal(input.cur_0, bytes.length);
             assert.equal(scripts.getVariable_za3lpa$(239), 0xbeef);
-            assert.equal(rng.state >>> 0, state);
-            assert.deepEqual(sequence(), expected);
+            assert.deepEqual([rng.state >>> 0, rng.calls], [seed, 0]);
+            assert.deepEqual([rng.next(), rng.next()], expected);
         }
     }
 });

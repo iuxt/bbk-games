@@ -255,16 +255,15 @@ object SaveLoadGame {
             p.turnHpAdjustment = coder.readByte().toInt() and 255
             p.turnMpAdjustment = coder.readByte().toInt() and 255
         }
-        if (version >= 9) {
-            val randomState = coder.readLong().toInt()
-            if (apply) CombatRandom.restore(randomState)
-        }
+        // 保留 v9 起的随机状态字段以兼容旧引擎，读档时跳过它。
+        if (version >= 9) coder.readLong()
         val disabled = version >= 11 && coder.readBoolean()
         val elapsed = if (version >= 11) coder.readInt() else 0
         if (elapsed >= NPC_EVENT_INTERVAL) return false
         if (apply) {
             Global.disableSave = disabled
             npcEventElapsed = elapsed.toLong()
+            CombatRandom.reseed()
         }
         return true
     }

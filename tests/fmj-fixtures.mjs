@@ -38,7 +38,7 @@ export function matchedGames(libraries) {
     return games;
 }
 
-export function loadEngine(lib) {
+export function loadEngine(lib, random) {
     const sandbox = {
         BBKRomHex: lib.toString("hex"),
         localStorage: { getItem: () => null, setItem() {} },
@@ -46,6 +46,7 @@ export function loadEngine(lib) {
         setInterval: () => 1,
         setTimeout: () => 1,
     };
+    if (random) sandbox.Math = Object.assign(Object.create(Math), { random });
     sandbox.window = sandbox;
     engine.runInNewContext(sandbox);
     const { fmj } = sandbox["game.core"];

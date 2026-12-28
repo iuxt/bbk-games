@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { battle, compileReference, extractLibFromGam } from "./fmj-fixtures.mjs";
+import { battle, compileReference, extractLibFromGam, loadEngine, readRpgLib } from "./fmj-fixtures.mjs";
 
 function record(lib, kind, type, id, size) {
     for (let i=16, j=8192; lib[i]!==255; i+=3,j+=3) {
@@ -89,7 +89,16 @@ function replay(ctx, id, [seed, partySize, enemyCount, iq, miss, mode], type = 1
     return rows;
 }
 
-test("伏魔记 1.3 从启动种子连续对照 6502 整场战斗", t => {
+test("RPG 每次启动用浏览器随机数初始化完整的 32 位种子", () => {
+    const lib = readRpgLib("fmj_zsb");
+    for (const seed of [1, 0x89abcdef]) {
+        const sandbox = loadEngine(lib, () => seed / 2 ** 32);
+        const rng = sandbox["game.core"].fmj.combat.CombatRandom;
+        assert.deepEqual([rng.state >>> 0, rng.calls], [seed, 0]);
+    }
+});
+
+test("伏魔记 1.3 从指定种子连续对照 6502 整场战斗", t => {
     const exe = compileReference(t, "battle");
     if (!exe) return;
     const rom = readFileSync("eebbk/gam4988.data.0");
@@ -97,7 +106,6 @@ test("伏魔记 1.3 从启动种子连续对照 6502 整场战斗", t => {
     const lib = extractLibFromGam(gam);
     const ctx = battle(lib);
     const rng = ctx.fmj.combat.CombatRandom;
-    assert.deepEqual([rng.state, rng.calls], [0, 0]);
     // The emulator exports an unsigned word. Resume at the end of the
     // first physical round for seed 1, including the high bit.
     rng.restore(3295386429);

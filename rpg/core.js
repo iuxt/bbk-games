@@ -69259,7 +69259,7 @@ window["game.core"] = function(_, Typescript) {
   MainGame.prototype.start = function () {
     this.setupGlobalWindow_0();
     GameSettings_getInstance().initialize();
-    CombatRandom_getInstance().restore(0);
+    CombatRandom_getInstance().reseed();
     sysSetSaveValidator(MainGame$start$lambda(this));
     this.listenUIEvents();
     var scr = new ScreenAnimation(this, 247);
@@ -74694,6 +74694,11 @@ window["game.core"] = function(_, Typescript) {
       this.calls_xjp4x9$_0 = calls;
     }
   });
+  CombatRandom.prototype.reseed = function () {
+    var tmp$;
+    var seed = random() * 4.294967296E9;
+    this.restore(typeof (tmp$ = seed | 0) === 'number' ? tmp$ : throwCCE());
+  };
   CombatRandom.prototype.restore = function (value) {
     this.state = value;
     this.calls = 0;
@@ -85367,11 +85372,8 @@ window["game.core"] = function(_, Typescript) {
         p_0.turnMpAdjustment = coder.readByte() & 255;
       }
     }
-    if (version >= 9) {
-      var randomState = coder.readLong().toInt();
-      if (apply)
-        CombatRandom_getInstance().restore(randomState);
-    }
+    if (version >= 9)
+      coder.readLong();
     var disabled = version >= 11 && coder.readBoolean();
     var elapsed = version >= 11 ? coder.readInt() : 0;
     if (elapsed >= 450)
@@ -85379,6 +85381,7 @@ window["game.core"] = function(_, Typescript) {
     if (apply) {
       Global_getInstance().disableSave = disabled;
       this.npcEventElapsed_8be2vx$ = Typescript.Long.fromInt(elapsed);
+      CombatRandom_getInstance().reseed();
     }
     return true;
   };

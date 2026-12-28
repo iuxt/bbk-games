@@ -177,6 +177,7 @@ test("导入会完整试读，不改当前队伍、剧情和随机数，单个�
         assert.equal(screen.mText_0[0], "存档损坏");
         assert.notEqual(screen.mText_0[1], "存档损坏");
     }
+    assert.equal(fmj.combat.CombatRandom.state, 1234567);
     const input = new sandbox["game.core"].java.ObjectInputStream({readAll: () => raw});
     assert.ok(save.read_r7hctu$(game, input));
     vars.read_setnfj$(input);
@@ -206,7 +207,7 @@ function saveV10({ game, vars, sandbox, save }) {
     return Buffer.concat([core.subarray(0, -3), scripts.subarray(0, -2)]);
 }
 
-test("第 9 版仍按双字节读取计时器，旧存档未保存的扩展变量清零", () => {
+test("第 8、9 版存档读入时换种子，按双字节读取计时器，清零扩展变量", () => {
     const ctx = engine("fmj_zsb");
     const { game, vars, sandbox, save } = ctx;
     const { ObjectInputStream } = sandbox["game.core"].java;
@@ -215,15 +216,22 @@ test("第 9 版仍按双字节读取计时器，旧存档未保存的扩展变�
     const raw = saveV10(ctx);
     // 空场景名、空队伍。第 10 版将两个计时字段各增加了两个字节，并在末尾追加扩展数。
     const legacy = Buffer.concat([raw.subarray(0, 24), raw.subarray(26, 28), raw.subarray(30, -2)]);
-    legacy.writeUInt16LE(9, 6);
-    assert.ok(sandbox.BBKValidateSave(legacy.toString("hex")));
-    vars.variables[999] = 15;
-    const input = new ObjectInputStream({readAll: () => legacy});
-    assert.ok(save.read_r7hctu$(game, input));
-    vars.read_setnfj$(input);
-    assert.deepEqual([save.scriptProcess.timer, save.scriptProcess.timerCounter, save.scriptProcess.timerEventId], [10000,10000,42]);
-    assert.equal(vars.variables[999], 0);
-    assert.equal(input.cur_0, legacy.length);
+    // v8 在 2400 个事件和 240 个双字节变量之前没有随机状态字段。
+    const scriptStart = legacy.length - 2400 - 240 * 2;
+    const v8 = Buffer.concat([legacy.subarray(0, scriptStart - 4), legacy.subarray(scriptStart)]);
+    for (const [version, data] of [[9, legacy], [8, v8]]) {
+        data.writeUInt16LE(version, 6);
+        sandbox.sysRandom = () => version / 2 ** 32;
+        assert.ok(sandbox.BBKValidateSave(data.toString("hex")));
+        vars.variables[999] = 15;
+        const input = new ObjectInputStream({readAll: () => data});
+        assert.ok(save.read_r7hctu$(game, input));
+        vars.read_setnfj$(input);
+        assert.equal(ctx.fmj.combat.CombatRandom.state, version);
+        assert.deepEqual([save.scriptProcess.timer, save.scriptProcess.timerCounter, save.scriptProcess.timerEventId], [10000,10000,42]);
+        assert.equal(vars.variables[999], 0);
+        assert.equal(input.cur_0, data.length);
+    }
 });
 
 test("百草地穿墙不能越界，旧档 -1 坐标恢复到可行走的空格，v10 缺失的状态不会串档", () => {
@@ -363,8 +371,8 @@ test("空槽和覆盖写入失败均提示，保留原档和选槽页，可直�
     }
 });
 
-test("伏魔记 1.3，NPC 暂停和行走中存读档，逐帧位置与下一次随机数一致", () => {
-    const { game, fmj, key, tick } = herbField();
+test("伏魔记 1.3，指定相同种子时，读档保留 NPC 暂停和行走进度", () => {
+    const { game, fmj, key, tick, sandbox } = herbField();
     const rng = fmj.combat.CombatRandom;
     const npc = game.mainScene.createNpc_tjonv8$(7, 1, 8, 3);
     npc.state = fmj.characters.Character.State.PAUSE;
@@ -379,6 +387,8 @@ test("伏魔记 1.3，NPC 暂停和行走中存读档，逐帧位置与下一次
     }
     tick(14);
     key(27, 38, 13, 40, 13, 13);
+    let seed = rng.state >>> 0;
+    sandbox.sysRandom = () => seed / 2 ** 32;
     const paused = trace();
     assert.ok(paused.some(([x]) => x === 6));
     key(27, 38, 13, 13, 13);
@@ -387,6 +397,7 @@ test("伏魔记 1.3，NPC 暂停和行走中存读档，逐帧位置与下一次
     tick(14);
     assert.equal(game.mainScene.getNPC_za3lpa$(7).state, fmj.characters.Character.State.WALKING);
     key(27, 38, 13, 40, 13, 40, 13);
+    seed = rng.state >>> 0;
     const walking = trace();
     key(27, 38, 13, 13, 40, 13);
     assert.deepEqual(trace(), walking);
