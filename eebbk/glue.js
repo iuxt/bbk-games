@@ -122,6 +122,106 @@
     return 'local-' + bytes.length + '-' + (hash >>> 0).toString(16).padStart(8, '0');
   }
 
+  // 按 GAM 内容识别。每对数值是 A4988 固件 $e95c 初始化的 RAM 地址和取值上限。
+  // null 表示记录在栈上或临时初始化，等 $e959 真正取数时再使用实参定位。
+  const randomStates = new Map();
+  function registerRandomStates(records, fingerprints, fixedSeed = false) {
+    for (const fingerprint of fingerprints) randomStates.set(fingerprint, { records, fixedSeed });
+  }
+  // 伏魔记系列及同引擎游戏（47 款）
+  registerRandomStates([0x1928, 2000], [
+    'local-557056-53596004', 'local-770048-a98c5682', 'local-851968-d819eeb8', 'local-606208-775ecd4b',
+    'local-851968-a030fb88', 'local-851968-9ffff397', 'local-966656-f2bee664', 'local-638976-6812b118',
+    'local-737280-9a615db5', 'local-851968-dec906a8', 'local-868352-c75d5411', 'local-933888-238bbea0',
+    'local-720896-b4a04d99', 'local-671744-38a9fe46', 'local-851968-9659b16c', 'local-737280-19a5824a',
+    'local-622592-8cc5fdf3', 'local-999424-7a80cfd6', 'local-720896-912adff8', 'local-704512-a2a7d3b5',
+    'local-425984-bd973ddf', 'local-901120-cac7881c', 'local-835584-dbc0e77f', 'local-835584-6a85a6ba',
+    'local-917504-1cfc2f29', 'local-458752-0b9260e0', 'local-851968-356cc52a', 'local-737280-0d160b33',
+    'local-1064960-a401c0e3', 'local-1261568-f6cb6b27', 'local-1966080-9d4d5706', 'local-688128-4dcad039',
+    'local-835584-05182a71', 'local-1409024-c03ee1f1', 'local-851968-b3333c90', 'local-851968-ea943e0e',
+    'local-868352-03f37034', 'local-671744-06b029d7', 'local-655360-9839b4e6', 'local-819200-29aa3779',
+    'local-802816-25778770', 'local-557056-3d6c1f5a', 'local-770048-6ccfd16c', 'local-622592-b46aa036',
+    'local-573440-11970966', 'local-819200-a718d27d', 'local-589824-f2618844'
+  ]);
+  // 比大小、钓鲨鱼、钓鱼、二十一点、海盗船、接龙、潜艇大战、贪食蛇、幸运花
+  registerRandomStates([0x1800, 200], [
+    'local-49152-ff8ef0b6', 'local-49152-02aef18b', 'local-49152-3bc11282', 'local-49152-fc9bb20b',
+    'local-49152-904b3028', 'local-49152-9c85d77e', 'local-49152-62adb263', 'local-49152-3e822610',
+    'local-114688-185e3a07'
+  ], true);
+  // 公路快车、乒乓球
+  registerRandomStates([0x1800, 200], ['local-49152-4ff9e143', 'local-32768-092351ae']);
+  // 伏魔记系列及同引擎游戏（38 款）
+  registerRandomStates([0x192a, 2000], [
+    'local-966656-1a6ab2e1', 'local-966656-c86285a1', 'local-966657-f58cb64f', 'local-819200-a2c9dc70',
+    'local-671744-3e0bf4cb', 'local-606208-7ec6ad22', 'local-573440-2dbab934', 'local-851968-8cbb2f04',
+    'local-966656-c10bd998', 'local-638976-b8fa582e', 'local-638976-b1ad602b', 'local-638976-d1e0f495',
+    'local-933889-aa303b31', 'local-933889-d5464d05', 'local-458752-50accc4e', 'local-770048-33f6832f',
+    'local-720896-63866b4b', 'local-737280-3071c5dc', 'local-671744-0d7bda26', 'local-851968-efc47914',
+    'local-835585-9ab71850', 'local-1048576-31f833c1', 'local-950272-0552460b', 'local-1064960-1f9ea18c',
+    'local-720896-c1ffab3e', 'local-1163264-7ff28edf', 'local-589824-b09b1f8e', 'local-1409025-34b4420e',
+    'local-655360-bba9a8c8', 'local-655361-c374d47d', 'local-655361-646a8a41', 'local-851968-fc18d506',
+    'local-983040-68769e7e', 'local-868352-e1f5c787', 'local-851969-3767d620', 'local-819200-90e5c0af',
+    'local-1327104-6fec92dd', 'local-606208-87d6e6ff'
+  ]);
+  // 宠物精灵
+  registerRandomStates([0x1800, 1000], ['local-491520-86b311fd']);
+  // 电子宠物
+  registerRandomStates([0x1806, 200], ['local-81920-a6231488']);
+  // 对对碰、恶龙传说、二十四点、泡泡侠、泡泡侠 加速版、平面魔方、扫雷、坦克大战、
+  // 投篮游戏、碰碰车、体闲麻将。后两款会复用取值上限所在的内存。
+  registerRandomStates(null, [
+    'local-49152-75ede762', 'local-438779-4311e09b', 'local-49152-2e44d674', 'local-65536-1204e172',
+    'local-65536-6093c9d3', 'local-49152-320e4c43', 'local-65536-5123fb08', 'local-65536-898d855a',
+    'local-32768-89eae77d', 'local-65536-7fc4be67', 'local-65536-debd08e1'
+  ]);
+  // Eros方块
+  registerRandomStates([0x18e7, 17], ['local-32768-39e66bec']);
+  // 飞行特训
+  registerRandomStates([0x182e, 2], ['local-49152-88ff1095'], true);
+  // 丰收
+  registerRandomStates([0x18df, 53], ['local-49152-a466c00c']);
+  // 伏魔记-1.0
+  registerRandomStates([0x1928, 400], ['local-851968-f1627371']);
+  // 跟花
+  registerRandomStates([0x1883, 51], ['local-49152-73559e1b']);
+  // 拱猪
+  registerRandomStates([0x1893, 51], ['local-49152-20d28915']);
+  // 豪斯
+  registerRandomStates([0x1802, 200], ['local-49152-925e3691']);
+  // 阶梯小子
+  registerRandomStates([0x1881, 200], ['local-49152-8b464e99'], true);
+  // 猫狗大战初始化 7 组，只有 6 组传给取数例程。
+  registerRandomStates([0x1877, 3, 0x187d, 40, 0x1889, 2, 0x188f, 29, 0x1895, 21, 0x189b, 1], ['local-49152-36064f2d']);
+  // 赛马
+  registerRandomStates([0x18a1, 50, 0x18a7, 50], ['local-49152-555e5f9a']);
+  // 三国霸业
+  registerRandomStates([0x1805, 65000], ['local-622874-c844ef33']);
+  // 升级
+  registerRandomStates([0x18aa, 53], ['local-49152-8a1b03dd']);
+  // 炸弹小子
+  registerRandomStates([0x1800, 100], ['local-49152-95bf6249'], true);
+  // 智多星
+  registerRandomStates([0x1904, 100], ['local-98305-022f8b49']);
+  // 猪小弟
+  registerRandomStates([0x1d5e, 2], ['local-49152-734de36c']);
+
+  // 只改校验通过后解码得到的副本。返回 true 表示需要由核心延迟换种子。
+  function reseedGameSnapshot(bytes, fingerprint, random = Math.random) {
+    const records = randomStates.get(fingerprint)?.records;
+    if (records === undefined || bytes.length < 0x8000 + 43) return false;
+    if (records === null) return true;
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    // sys_state.bk_tab[1] 必须将 $1000..$1fff 映射到 RAM 的同一页。
+    if (view.getUint16(0x8000 + 9 + 2, true) !== 1) return false;
+    for (let i = 0; i < records.length; i += 2) {
+      const addr = records[i];
+      if (view.getUint16(addr + 4, true) !== records[i + 1]) continue;
+      view.setUint32(addr, random() * 0x100000000, true);
+    }
+    return false;
+  }
+
   // 伏魔记 1.3 的随机数状态。快照前 32 KiB 对应 sys.ram，后两字节为取值上限。
   function fmjRandomState(bytes, romFingerprint) {
     if (romFingerprint !== 'local-851968-8cbb2f04' || !bytes || bytes.length < 0x1930) return null;
@@ -543,6 +643,7 @@
     snapshotRecord: snapshotRecord,
     romStorageId: romStorageId,
     fmjRandomState: fmjRandomState,
+    reseedGameSnapshot: reseedGameSnapshot,
     slotKey: slotKey,
     slotScreenshotKey: slotScreenshotKey,
     isValidScreenshotDataUrl: isValidScreenshotDataUrl,
@@ -977,7 +1078,7 @@
     if (runtimeScriptPromise) return runtimeScriptPromise;
     runtimeScriptPromise = new Promise(function (resolve, reject) {
       const script = document.createElement('script');
-      script.src = 'gam4988.js?v=15';
+      script.src = 'gam4988.js?v=16';
       script.async = true;
       script.onload = function () { resolve(); };
       script.onerror = function () { reject(new Error('模拟器核心下载失败')); };
@@ -1008,7 +1109,7 @@
       .then(function () {
         return global.Gam4988Module({
           locateFile: function (path) {
-            return path === 'gam4988.wasm' ? 'gam4988.wasm?v=15' : path;
+            return path === 'gam4988.wasm' ? 'gam4988.wasm?v=16' : path;
           },
           onDictionarySpeech: speakDictionaryWord,
           onSpeaker: playSpeakerNotes,
@@ -1764,7 +1865,7 @@
       setSaveMsg('error', '存档与当前游戏版本不匹配，请使用原版本读取。');
       return;
     }
-    if (gameLoaded && currentRom.id === nativeSaveRomId && !record.invalid && restoreState(record)) {
+    if (gameLoaded && currentRom.id === nativeSaveRomId && !record.invalid && restoreState(record, true)) {
       pendingScreenPreview = record.screenshot || '';
       setSaveMsg('status', '已读取槽位 ' + (slot + 1) + ' 的存档。');
     } else {
@@ -2274,12 +2375,13 @@
       if (snapshotSession && !ownsSnapshots(currentRom.id)) throw new Error(SNAPSHOT_CONFLICT);
       const resume = snapshots && readResumeSnapshots(romId, snapshots.isReload, archive);
       const size = data.byteLength;
+      const now = new Date();
       const ptr = Module._malloc(size);
       if (!ptr) throw new Error('载入游戏时内存不足。');
       let loaded = false;
       try {
         Module.HEAPU8.set(new Uint8Array(data), ptr);
-        loaded = !!Module._web_load_game(ptr, size);
+        loaded = !!Module._web_start_game(ptr, size, now.getSeconds());
       } finally {
         Module._free(ptr);
       }
@@ -2287,6 +2389,8 @@
 
       currentRomData = data.slice(0);
       currentRomFingerprint = BBK.romStorageId(new Uint8Array(data));
+      // 少量游戏向固件传常数，首次取数时才替换它。恢复续玩快照会清除此请求。
+      if (randomStates.get(currentRomFingerprint)?.fixedSeed) Module._web_defer_game_seed(now.getTime() >>> 0);
       if (deviceAsleep) showDevicePowerState(false);
 
       nativeSaveSession += 1;
@@ -2331,14 +2435,17 @@
     return cap ? { b64: BBK.bytesToBase64(cap.bytes), size: cap.size } : null;
   }
 
-  function restoreState(snapshot) {
+  function restoreState(snapshot, manual = false) {
     if (exited || !Module) return false;
     const bytes = BBK.decodeSnapshot(snapshot, Module._web_save_size(), currentRomFingerprint);
     if (!bytes) return false;
+    const deferSeed = manual && BBK.reseedGameSnapshot(bytes, currentRomFingerprint);
     const ptr = Module._malloc(bytes.byteLength);
     try {
       Module.HEAPU8.set(bytes, ptr);
-      return !!Module._web_load(ptr, bytes.byteLength);
+      if (!Module._web_load(ptr, bytes.byteLength)) return false;
+      if (deferSeed) Module._web_defer_game_seed(Math.random() * 0x100000000);
+      return true;
     } finally {
       Module._free(ptr);
     }

@@ -9,7 +9,7 @@ import {
 } from "./eebbk-fixtures.mjs";
 import "../eebbk/glue.js";
 
-test("伏魔记 1.3 冷启动使用模拟器初始 RTC 秒数，快照能读取随机数状态", async () => {
+test("伏魔记 1.3 底层直接载入沿用模拟器初始 RTC 秒数，快照能读取随机数状态", async () => {
   const mod = await createDictionary();
   const rom = fs.readFileSync("eebbk/roms/伏魔记-1.3.gam");
   const glue = globalThis.BBK4988Glue;
@@ -964,6 +964,10 @@ async function gamePage({ home = false, storage = new Map(), indexedDB } = {}) {
     },
   });
   const context = {
+    // 固定网页的启动秒数，避免两次 RESET 跨过一秒时影响整机快照比较。
+    Date: class extends Date {
+      constructor(...args) { super(...(args.length ? args : [1700000017000])); }
+    },
     mod, Uint8Array, btoa, atob, indexedDB, TextDecoder, console: { log: noop, warn: noop }, addEventListener: noop,
     BBK4988Skin: { mount: () => ({ layer: element(), show: noop }) },
     ImageData: class { constructor(data) { this.data = data; } },
@@ -1000,6 +1004,61 @@ async function gamePage({ home = false, storage = new Map(), indexedDB } = {}) {
   stepDictionaries(150, mod);
   return { ui, mod, context, storage, byId };
 }
+
+function assertManualFmjLoad(actual, stored, expectedSeed) {
+  const bytes = Buffer.from(stored, 'base64');
+  bytes.writeUInt32LE(expectedSeed, 0x192a);
+  assert.deepEqual(Buffer.from(actual, 'base64'), bytes);
+}
+
+test('网页启动使用系统秒数，同槽反复手动读取只替换随机状态，不修改原档和自动续玩', async () => {
+  const { ui, context, storage, mod } = await gamePage();
+  const G = globalThis.BBK4988Glue;
+  const initial = ui.captureState().b64;
+  const bytes = G.base64ToBytes(initial);
+  assert.equal(bytes[0x234], new context.Date().getSeconds());
+  assert.equal(G.fmjRandomState(bytes, ui.fingerprint), bytes[0x234]);
+  ui.saveToSlot(0);
+  const key = G.slotKey(fmj, 0);
+  const stored = storage.get(key);
+  for (const seed of [1, 0xfedcba98]) {
+    context.Math = Object.assign(Object.create(Math), { random: () => seed / 2 ** 32 });
+    stepDictionaries(10, mod);
+    ui.loadFromSlot(0);
+    assertManualFmjLoad(ui.captureState().b64, initial, seed);
+    assert.equal(storage.get(key), stored);
+  }
+  const resume = ui.captureState().b64;
+  ui.select('扫雷');
+  await flushPage();
+  ui.select(fmj);
+  await flushPage();
+  assert.equal(ui.captureState().b64, resume);
+});
+
+test('钓鱼的常数种子在首次取数前换为启动时间，碰碰车手动读档延迟到固件取数', async () => {
+  const { ui, context, mod } = await gamePage({ home: true });
+  const state = () => Buffer.from(ui.captureState().b64, 'base64');
+  const next = seed => (Math.imul(seed, 1103515245) + 12345) >>> 0;
+  async function open(id) {
+    const bytes = new Uint8Array(fs.readFileSync('eebbk/roms/' + id + '.gam'));
+    await ui.openLocalGame({ name: id + '.gam', arrayBuffer: async () => bytes.buffer }, false);
+  }
+  await open('钓鱼');
+  stepDictionaries(10, mod);
+  assert.equal(state().readUInt32LE(0x1800), next(new context.Date().getTime()));
+  await open('碰碰车');
+  stepDictionaries(3, mod);
+  ui.saveToSlot(0);
+  const original = state();
+  for (const seed of [1, 0xabcd1234]) {
+    context.Math = Object.assign(Object.create(Math), { random: () => seed / 2 ** 32 });
+    ui.loadFromSlot(0);
+    assert.deepEqual(state(), original);
+    stepDictionaries(1, mod);
+    assert.equal(state().readUInt32LE(0x1803), next(next(seed)));
+  }
+});
 
 test('选择器关闭或重选后，过期的 ROM 下载和 Flash 读取都不能再替换当前游戏', async () => {
   const { ui, context, byId } = await gamePage();
@@ -1228,7 +1287,7 @@ test('手动槽快照与保存的校验不符时，不能覆盖运行状态或�
 
 test('旧版分键存档可读取与转存，导出和再次导入不会给旧档补上当前 ROM 指纹', async () => {
   const page = await gamePage();
-  const { ui, mod, storage } = page;
+  const { ui, mod, storage, context } = page;
   const G = globalThis.BBK4988Glue;
   const key = G.slotKey(fmj, 0);
   const legacy = ui.captureState().b64;
@@ -1237,8 +1296,9 @@ test('旧版分键存档可读取与转存，导出和再次导入不会给旧�
   storage.set(key + '.ts', '123');
   storage.set(key + '.screenshot', screenshot);
   stepDictionaries(60, mod);
+  context.Math = Object.assign(Object.create(Math), { random: () => 0.5 });
   ui.loadFromSlot(0);
-  assert.equal(ui.captureState().b64, legacy);
+  assertManualFmjLoad(ui.captureState().b64, legacy, 0x80000000);
   assert.equal(storage.get(key), legacy);
   const backup = await exportedBackup(page, 0);
   assert.equal(backup.romFingerprint, undefined);
@@ -1252,7 +1312,7 @@ test('旧版分键存档可读取与转存，导出和再次导入不会给旧�
 });
 
 test('读档后暂停期间另存沿用所读截图，旧档无图时不截前一个画面，恢复渲染后使用新图', async () => {
-  const { ui, mod, storage, byId } = await gamePage();
+  const { ui, mod, storage, byId, context } = await gamePage();
   const G = globalThis.BBK4988Glue;
   const data = slot => JSON.parse(storage.get(G.slotKey(fmj, slot))).data;
   const preview = slot => JSON.parse(storage.get(G.slotKey(fmj, slot))).screenshot;
@@ -1265,9 +1325,10 @@ test('读档后暂停期间另存沿用所读截图，旧档无图时不截前�
   ui.openSaveManager();
   ui.saveToSlot(1);
   assert.ok(preview(0) && preview(1) && preview(0) !== preview(1));
+  context.Math = Object.assign(Object.create(Math), { random: () => 0.25 });
   ui.loadFromSlot(0);
   ui.saveToSlot(2);
-  assert.equal(data(2), data(0));
+  assertManualFmjLoad(data(2), data(0), 0x40000000);
   assert.equal(preview(2), preview(0));
   storage.set(G.slotKey(fmj, 0), data(0)); // 只有 Base64、没有截图的旧槽
   ui.loadFromSlot(0);

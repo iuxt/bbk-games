@@ -137,6 +137,8 @@ static uint8_t  ghost_level[LCD_HEIGHT][LCD_WIDTH];
 static uint32_t ghost_palette[256];
 static uint8_t  fade_remaining[LCD_HEIGHT];
 static uint32_t save_ram_revision = 0;
+static bool game_seed_pending;
+static uint32_t pending_game_seed;
 static uint8_t key_queue[KEY_QUEUE_CAPACITY];
 static uint8_t key_queue_head = 0;
 static uint8_t key_queue_size = 0;
@@ -515,12 +517,30 @@ static void game_lcd_service(uint16_t service)
     }
 }
 
+/* Some games put the six-byte RNG record on the software stack. Its address
+   is only meaningful when the game actually passes it to A4988 Random. */
+static void seed_next_game_roll(void)
+{
+    unsigned sp = ram_word(0x28);
+    if (sys.bk_tab[1] != 1 || sp < 0x1000 || sp > 0x17fe) return;
+    unsigned addr = ram_word(sp);
+    if (addr < sp + 2 || addr > 0x1ffa || !ram_word(addr + 4)) return;
+    /* Leave the upper bound, return value and firmware code untouched. */
+    for (unsigned i = 0; i < 4; ++i)
+        sys.ram[addr + i] = pending_game_seed >> (8 * i);
+    game_seed_pending = false;
+}
+
 static bool firmware_call(uint16_t caller, uint16_t target)
 {
     if (sys.game_loaded) {
         /* Observe the A4988 banked service dispatcher. Always let it run. */
-        if (target == 0xd2f6 && PA(target) == 0xe882f6 && sys.bk_tab[0xe] == 0x0e89)
-            game_lcd_service(ram_word(__addr_reg));
+        if (target == 0xd2f6 && PA(target) == 0xe882f6 && sys.bk_tab[0xe] == 0x0e89) {
+            unsigned service = ram_word(__addr_reg);
+            if (game_seed_pending && service == 0xe959)
+                seed_next_game_roll();
+            game_lcd_service(service);
+        }
         return false;
     }
     if (sys.bk_sys_d != 0x0e88)
@@ -1351,6 +1371,7 @@ static bool render_lcd(void)
 
 static void sys_boot(void)
 {
+    game_seed_pending = false;
     memset(&timing, 0, sizeof(timing));
     memset(sys.ram, 0, sizeof(sys.ram));
     memset(sys.bk_tab, 0, sizeof(sys.bk_tab));
@@ -1622,6 +1643,24 @@ int web_load_game(const uint8_t *data, size_t size)
     return 1;
 }
 
+/* The web page supplies wall-clock seconds before the first GAM instruction.
+   Raw launches and replay tests retain their emulated RTC. */
+EMSCRIPTEN_KEEPALIVE
+int web_start_game(const uint8_t *data, size_t size, unsigned seconds)
+{
+    if (seconds >= 60 || !web_load_game(data, size)) return 0;
+    sys.ram[_RTCSEC] = seconds;
+    return 1;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void web_defer_game_seed(uint32_t seed)
+{
+    if (!sys.game_loaded) return;
+    pending_game_seed = seed;
+    game_seed_pending = true;
+}
+
 EMSCRIPTEN_KEEPALIVE
 int web_run_frame(void)
 {
@@ -1834,6 +1873,7 @@ int web_load(const uint8_t *buf, size_t size)
        overshoot the frame, leaving a signed debt smaller than one frame. */
     if (state.clock.timers[4] > 0xfff || state.clock.cycles < -(4000000 / 60) ||
         state.clock.cycles > 400 || state.clock.ticked >= 400) return 0;
+    game_seed_pending = false;
     timing = state.clock;
     memcpy(sys.ram, &state.ram, sizeof(sys.ram));
     sys.cpu = state.cpu;
